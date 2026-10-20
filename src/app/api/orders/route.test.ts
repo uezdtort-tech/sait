@@ -281,3 +281,54 @@ describe("POST /api/orders: published-check и невалидные позици
     expect(state.orders).toHaveLength(0);
   });
 });
+
+describe("POST /api/orders: серверная валидация deliveryCost (G6-c)", () => {
+  beforeEach(resetState);
+
+  it("доставка выше потолка (5001₽) → 422, заказ НЕ создаётся (раньше — молчаливый clamp до 5000)", async () => {
+    const body = baseBody();
+    body.deliveryCost = 5001;
+    const res = await POST(makePostRequest(body));
+    expect(res.status).toBe(422);
+    const payload = await res.json();
+    expect(payload.error).toContain("стоимость доставки");
+    expect(state.orders).toHaveLength(0);
+  });
+
+  it("отрицательная доставка и нечисловое значение → 422 (раньше −5 превращался в 0)", async () => {
+    const neg = baseBody();
+    neg.deliveryCost = -5;
+    const resNeg = await POST(makePostRequest(neg));
+    expect(resNeg.status).toBe(422);
+    expect(state.orders).toHaveLength(0);
+
+    resetState();
+    const nan = baseBody();
+    nan.deliveryCost = "дорого";
+    const resNan = await POST(makePostRequest(nan));
+    expect(resNan.status).toBe(422);
+    expect(state.orders).toHaveLength(0);
+  });
+
+  it("граница диапазона: 0 и 5000 принимаются; отсутствие поля → 0", async () => {
+    const zero = baseBody();
+    zero.deliveryCost = 0;
+    const resZero = await POST(makePostRequest(zero));
+    expect(resZero.status).toBe(201);
+    expect(state.orders[0].delivery_cost).toBe(0);
+
+    resetState();
+    const max = baseBody();
+    max.deliveryCost = 5000;
+    const resMax = await POST(makePostRequest(max));
+    expect(resMax.status).toBe(201);
+    expect(state.orders[0].delivery_cost).toBe(5000);
+
+    resetState();
+    const absent = baseBody();
+    delete absent.deliveryCost;
+    const resAbsent = await POST(makePostRequest(absent));
+    expect(resAbsent.status).toBe(201);
+    expect(state.orders[0].delivery_cost).toBe(0);
+  });
+});

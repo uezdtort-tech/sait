@@ -189,6 +189,18 @@ export const DELIVERY = {
   extendedPerKm: 25,
 };
 
+/**
+ * Максимально допустимая стоимость доставки (₽), принимаемая ОТ КЛИЕНТА в
+ * POST /api/orders (Gate 20 G6-c). Значение вне 0..MAX → 422.
+ *
+ * Источник истины: табличные зоны delivery_zones (0008) кодом не читаются и
+ * не сидируются — «спящая» зона (worklog 20-d), поэтому потолок выводим из
+ * DELIVERY-конфига: baseCost 300₽ + запас на дальнюю зону extendedPerKm
+ * 25₽/км × 188 км = 4700₽. Итого 5000₽ — тот же потолок, что был в коде
+ * (безмолвный clamp), теперь явная константа с отказом вместо подмены.
+ */
+export const MAX_DELIVERY_COST_RUB = DELIVERY.baseCost + 188 * DELIVERY.extendedPerKm; // 5000
+
 // Лояльность
 export const LOYALTY = {
   BRONZE: { name: "Бронзовый", minSpent: 0, discount: 0, multiplier: 1 },

@@ -43,6 +43,7 @@ import { safeJsonBody, HttpError, handleRouteError } from "@/lib/http-helpers";
 import { emitEvent } from "@/lib/n8n";
 import { recordEvent } from "@/lib/ops/events";
 import { resolveConfectionerTariff } from "@/lib/confectioner-tariff";
+import { MAX_DELIVERY_COST_RUB } from "@/lib/finance";
 
 export const runtime = "nodejs";
 
@@ -453,8 +454,23 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     commissionRateSnapshot = snap.commissionRate;
     legalStatusSnapshot = snap.legalStatus;
 
-    // 5. Валидация deliveryCost (серверный фикс диапазона — G6-c, отдельный коммит)
-    const safeDeliveryCost = Math.max(0, Math.min(Number(deliveryCost) || 0, 5000));
+    // 5. Валидация deliveryCost (Gate 20 G6-c): серверная истина — константа
+    //    MAX_DELIVERY_COST_RUB (выведена из DELIVERY-конфига в finance.ts;
+    //    табличные зоны delivery_zones — спящая зона без читателей/сидов).
+    //    Раньше: безмолвный clamp Math.max(0, Math.min(x, 5000)) — клиент мог
+    //    подсунуть ЛЮБУЮ стоимость (0₽ или 4999₽) и она молча попадала в заказ.
+    //    Теперь: значение вне 0..MAX → 422; отсутствие поля → 0 (как раньше).
+    const rawDeliveryCost =
+      deliveryCost === undefined || deliveryCost === null ? 0 : Number(deliveryCost);
+    if (!Number.isFinite(rawDeliveryCost) || rawDeliveryCost < 0 || rawDeliveryCost > MAX_DELIVERY_COST_RUB) {
+      return NextResponse.json(
+        {
+          error: `Некорректная стоимость доставки: допустимо 0–${MAX_DELIVERY_COST_RUB}₽`,
+        },
+        { status: 422 }
+      );
+    }
+    const safeDeliveryCost = Math.round(rawDeliveryCost);
 
     // 7. Серверная валидация промокода
     let promoCodeId: string | null = null;
