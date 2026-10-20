@@ -40,6 +40,20 @@ for c in "${CHUNKS[@]}"; do
   p=$(grep -oE "[0-9]+ passed" "$logf" | grep -oE "[0-9]+" | head -1); p=${p:-0}
   f=$(grep -oE "[0-9]+ failed" "$logf" | grep -oE "[0-9]+" | head -1); f=${f:-0}
   s=$(grep -oE "[0-9]+ skipped" "$logf" | grep -oE "[0-9]+" | head -1); s=${s:-0}
+  # Анти-ложный-PASS (Gate 17.1B): (1) «No tests found» — паттерн не совпал ни с
+  # одним тестом (иначе p=f=s=0 → exit 0 = ложный PASS); (2) rc≠0 при failed=0 —
+  # сбой раннера/сервера без failed-записей (OOM-креш посреди чанка, ECONNREFUSED).
+  # Оба случая считаются FAILED-чанком. Счётчики парсятся ДО проверок (set -u).
+  if grep -q "No tests found" "$logf"; then
+    echo "  !! HARNESS FAIL: 'No tests found' — чанк не содержит тестов"
+    TOTAL_F=$((TOTAL_F+1))
+    continue
+  fi
+  if [ "$rc" -ne 0 ] && [ "$f" -eq 0 ]; then
+    echo "  !! HARNESS FAIL: exit=$rc при failed=0 (passed=$p) — сбой раннера/сервера без сводки"
+    TOTAL_F=$((TOTAL_F+1))
+    continue
+  fi
   TOTAL_P=$((TOTAL_P+p)); TOTAL_F=$((TOTAL_F+f)); TOTAL_S=$((TOTAL_S+s))
 done
 echo "=== SPEC $SPEC TOTAL: passed=$TOTAL_P failed=$TOTAL_F skipped=$TOTAL_S ==="
