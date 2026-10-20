@@ -301,19 +301,23 @@ export async function cleanupAbandonedCarts(daysOld: number): Promise<CleanupRes
     const userIds = [...new Set(oldCarts.map((c) => c.user_id))];
     const usersWithRecentOrders = new Set<string>();
 
-    // Single query: count recent orders per user
+    // Single query: count recent orders per user.
+    // G9.9: канон — checkout (src/app/api/checkout/route.ts) и /api/orders
+    // пишут в orders.user_id; колонки customer_id в orders НЕТ (см. миграцию
+    // 0002_marketplace.sql), фильтр по ней валил защиту «не удалять корзины
+    // активных пользователей» (query падал → защита молча отключалась).
     if (userIds.length > 0) {
       const { data: recentOrders, error: recentErr } = await supabaseAdmin
         .from("orders")
-        .select("customer_id")
-        .in("customer_id", userIds)
-        .gte("created_at", cutoff.toISOString()) as { data: Array<{ customer_id: string }> | null; error: SupabaseError | null };
+        .select("user_id")
+        .in("user_id", userIds)
+        .gte("created_at", cutoff.toISOString()) as { data: Array<{ user_id: string }> | null; error: SupabaseError | null };
 
       if (recentErr) {
         console.warn("[cleanup] recent orders query failed:", recentErr.message);
       } else if (recentOrders) {
         for (const r of recentOrders) {
-          usersWithRecentOrders.add(r.customer_id);
+          usersWithRecentOrders.add(r.user_id);
         }
       }
     }

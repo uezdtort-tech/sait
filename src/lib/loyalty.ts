@@ -389,7 +389,8 @@ export async function recalcUserLevel(userId: string): Promise<{
   const { data: orders, error: ordersErr } = await supabaseAdmin
     .from("orders")
     .select("total, payment_status")
-    .eq("customer_id", userId)
+    // G9.9: orders пишется с user_id (checkout, /api/orders), customer_id в orders нет
+    .eq("user_id", userId)
     .eq("payment_status", "succeeded") as { data: OrderRow[] | null; error: SupabaseError | null };
 
   if (ordersErr) {

@@ -31,7 +31,6 @@ interface UnpaidOrder {
   id: string;
   number: string | null;
   total: number;
-  customer_id: string;
   created_at: string;
 }
 
@@ -53,7 +52,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
     const { data: orders, error } = await supabaseAdmin
       .from("orders")
-      .select("id, number, total, customer_id, created_at")
+      .select("id, number, total, created_at") // G9.9: customer_id в orders нет (канон — user_id)
       .eq("status", "PENDING")
       .eq("payment_status", "pending")
       .lt("created_at", hourAgoIso)

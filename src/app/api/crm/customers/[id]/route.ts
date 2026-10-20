@@ -104,7 +104,8 @@ export async function GET(request: NextRequest, { params }: RouteParams): Promis
       supabaseAdmin
         .from("orders")
         .select("id, number, total, status, payment_status, created_at")
-        .eq("customer_id", customerId)
+        // G9.9: orders пишется с user_id (checkout, /api/orders), customer_id в orders нет
+        .eq("user_id", customerId)
         .order("created_at", { ascending: false })
         .limit(20),
       supabaseAdmin

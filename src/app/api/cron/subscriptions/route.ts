@@ -102,7 +102,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         const { data: order, error: orderErr } = await supabaseAdmin
           .from("orders")
           .insert({
-            customer_id: sub.customer_id,
+            // G9.9: orders пишется с user_id (канон checkout и /api/orders)
+            user_id: sub.customer_id,
             confectioner_id: sub.confectioner_id,
             status: "PENDING",
             total: sub.price_per_delivery,
