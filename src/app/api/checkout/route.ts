@@ -16,6 +16,10 @@
  *      free_delivery → delivery_cost = 0; orders.promo_code/promo_discount.
  *   5. Доставка: calculateDelivery (единая формула с клиентом); pickup → 0.
  *   6. Суммы в РУБЛЯХ. order + order_items (снапшот цен + selected_attributes).
+ *      G3 (Gate 20): order также получает tariff_snapshot/commission_rate_snapshot/
+ *      legal_status_snapshot — ОДНА выборка confectioners по userId (auth-UUID из
+ *      products.confectioner_id, канон 0034). Кондитер не найден → НЕ блокируем
+ *      checkout, снапшоты null (fallback DEFAULT_COMMISSION_RATE 0.15).
  *   7. Платёж через lib/yookassa — детерминированный Idempotence-Key.
  *   8. Корзину чистим ТОЛЬКО после успешного создания платежа.
  *
@@ -46,6 +50,7 @@ import {
   mergeBuilderFillings,
   type CakeBuilderConfig,
 } from "@/lib/cake-builder-pricing";
+import { resolveConfectionerTariff } from "@/lib/confectioner-tariff";
 
 /** Разрешённые ключи кастомизации товара (product-page: filling/coating/decoration/inscription). */
 const ALLOWED_ATTR_KEYS = new Set(["filling", "coating", "decoration", "inscription"]);
@@ -400,6 +405,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         ? productsMap.get(productItems[0].product_id)?.confectioner_id ?? null
         : null) ?? null;
 
+    // G3 (Gate 20): снапшот тарифа/комиссии — та же логика, что в /api/orders.
+    // products.confectioner_id — auth-UUID пользователя; профиль ищем ТОЛЬКО по
+    // confectioners.userId (канон 0034, образец products/route.ts). Fail-open:
+    // кондитер не найден/БД недоступна → снапшоты null, checkout НЕ блокируем
+    // (fallback DEFAULT_COMMISSION_RATE=0.15 при расчёте выплаты).
+    const tariffSnapshot = await resolveConfectionerTariff(confectionerId);
+
     // 3.5 P0.5 §29: Acceptance Engine — проверка выполнимости ДО создания заказа.
     // Блокируем ТОЛЬКО недоступность; предупреждения не блокируют оплату.
     // Custom-позиции конструктора не имеют product_id — в гейт не попадают.
@@ -521,6 +533,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         payment_method: paymentMethod || "card",
         promo_code: appliedPromoCode,
         promo_discount: discount,
+        // G3: снапшоты тарифа/комиссии/юрстатуса для эскроу-крона и payouts
+        tariff_snapshot: tariffSnapshot.tariff,
+        commission_rate_snapshot: tariffSnapshot.commissionRate,
+        legal_status_snapshot: tariffSnapshot.legalStatus,
         metadata: {
           cart_items: cartItems.map((c) => c.id ?? c.product_id ?? "custom").slice(0, 50),
           idempotency_key: idempotencyKey ?? null,
@@ -557,6 +573,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       }
       console.error("[checkout] Order create error:", orderError?.message);
       return NextResponse.json({ error: "Ошибка создания заказа" }, { status: 500 });
+    }
+
+    // G3: снапшот недоступен при известном кондитере — server-side warn с orderId.
+    // Не блокируем заказ: эскроу/payout посчитают по DEFAULT_COMMISSION_RATE (0.15).
+    if (confectionerId && tariffSnapshot.tariff === null) {
+      console.warn(
+        `[checkout] confectioner profile not found by userId=${confectionerId} — tariff/commission snapshots left null (payout fallback 0.15) for order ${order.id}`
+      );
     }
 
     // 5b. Создаём order_items

@@ -31,6 +31,17 @@ describe("payout-math: базовая формула", () => {
     expect(r.payout).toBe(1000 - 150 - 25);
   });
 
+  it("PREMIUM-снапшот 0.05 → комиссия по 5% (G3: без снапшота кондитер платил 15%)", () => {
+    // total 1000, delivery 0 → itemsTotal 1000; commission = 50; fee = 25; payout = 925
+    const r = computeOrderPayout({ total: 1000, deliveryCost: 0, commissionRateSnapshot: 0.05 });
+    expect(r.commission).toBe(50);
+    expect(r.yookassaFee).toBe(25);
+    expect(r.payout).toBe(925);
+    // Regression G3: тот же заказ БЕЗ снапшота даёт 15% — разница 100₽ на каждый 1000₽
+    const noSnapshot = computeOrderPayout({ total: 1000, deliveryCost: 0, commissionRateSnapshot: null });
+    expect(noSnapshot.commission - r.commission).toBe(100);
+  });
+
   it("округление half-up: fee 0.5 копеек от 10₽ → 0", () => {
     const r = computeOrderPayout({ total: 10, deliveryCost: 0, commissionRateSnapshot: 0 });
     expect(r.yookassaFee).toBe(Math.round(10 * YOOKASSA_RATE)); // 0.25 → 0
