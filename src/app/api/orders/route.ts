@@ -37,6 +37,7 @@
  *  - через @/lib/yandex-metrika: trackEventServer
  */
 import { NextRequest, NextResponse } from "next/server";
+import { createHash, randomBytes } from "crypto";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { getUserFromRequest } from "@/lib/auth";
 import { safeJsonBody, HttpError, handleRouteError } from "@/lib/http-helpers";
@@ -44,6 +45,7 @@ import { emitEvent } from "@/lib/n8n";
 import { recordEvent } from "@/lib/ops/events";
 import { resolveConfectionerTariff } from "@/lib/confectioner-tariff";
 import { MAX_DELIVERY_COST_RUB } from "@/lib/finance";
+import { extractIdempotencyKey } from "@/lib/promo-codes";
 
 export const runtime = "nodejs";
 
@@ -65,6 +67,109 @@ interface OrderItemRecord {
 // Ставки тарифов/дефолт комиссии — единый источник в src/lib/confectioner-tariff.ts
 // (раньше карта TARIFF_RATES дублировалась здесь; значения не менялись:
 // START 0.15, PROFI 0.10, PREMIUM 0.05, BASIC 0.15, BUSINESS 0.08, fallback 0.15).
+
+/**
+ * Идемпотентность POST /api/orders (Gate 20 G6-a) — паттерн checkout (P1-A6 + 0060):
+ *   • клиентский Idempotency-Key (заголовок, 8..100 символов) — TTL 15 минут;
+ *   • БЕЗ ключа — авто-ключ из отпечатка корзины (items + адрес + дата): дедуп
+ *     двойного клика в окне 60 секунд (минутный бакет в ключе);
+ *   • уникальный индекс 0060 uq_orders_idempotency (user_id, metadata->>'idempotency_key')
+ *     закрывает гонку двух параллельных POST: 23505 у проигравшего →
+ *     race-resolution (поиск победителя в JS — JSON-arrow фильтры в локальном
+ *     PostgREST-шим не поддерживаются) → повтор существующего заказа, не два.
+ */
+const IDEMPOTENCY_TTL_MINUTES = 15;
+const AUTO_DEDUP_WINDOW_MS = 60_000;
+
+interface ReplayableOrderRow {
+  id: string;
+  number: string;
+  status: string;
+  total: number;
+  bonus_points_redeemed?: number | null;
+  promo_code_applied?: string | null;
+  metadata?: Record<string, unknown> | null;
+  created_at?: string;
+}
+
+/** Стабильный отпечаток содержимого заказа: позиции (сортированные) + адрес/дата/время. */
+function computeOrderFingerprint(
+  items: OrderItemInput[],
+  deliveryAddress: unknown,
+  deliveryDate: unknown,
+  deliveryTime: unknown
+): string {
+  const normalizedItems = (Array.isArray(items) ? items : [])
+    .map((item) => ({
+      p: typeof item?.productId === "string" ? item.productId : "",
+      q: Number(item?.quantity) || 0,
+    }))
+    .sort((a, b) => (a.p < b.p ? -1 : a.p > b.p ? 1 : 0));
+  return JSON.stringify({
+    items: normalizedItems,
+    addr: typeof deliveryAddress === "string" ? deliveryAddress.trim() : null,
+    date: typeof deliveryDate === "string" ? deliveryDate : null,
+    time: typeof deliveryTime === "string" ? deliveryTime : null,
+  });
+}
+
+/** Авто-ключ дедупа без клиентского ключа: sha256(отпечаток) + минутный бакет. */
+function deriveAutoIdempotencyKey(fingerprint: string): string {
+  const hash = createHash("sha256").update(fingerprint).digest("hex").slice(0, 24);
+  const minuteBucket = Math.floor(Date.now() / AUTO_DEDUP_WINDOW_MS);
+  return `auto-${hash}-${minuteBucket}`;
+}
+
+/**
+ * Найти существующий заказ, который можно вернуть как повтор POST.
+ * Клиентский ключ — parity с checkout: любой статус в пределах TTL.
+ * Авто-ключ — только живые (PENDING) заказы в 60-секундном окне: повтор
+ * отменённого/завершённого заказа дедупом не считается.
+ */
+async function findReplayableOrder(
+  userId: string,
+  activeKey: string,
+  isClientKey: boolean
+): Promise<ReplayableOrderRow | null> {
+  const since = new Date(Date.now() - IDEMPOTENCY_TTL_MINUTES * 60_000).toISOString();
+  const { data: recent, error } = await supabaseAdmin
+    .from("orders")
+    .select(
+      "id, number, status, total, bonus_points_redeemed, promo_code_applied, metadata, created_at"
+    )
+    .eq("user_id", userId)
+    .gte("created_at", since)
+    .order("created_at", { ascending: false })
+    .limit(50);
+  if (error || !recent) return null; // идемпотентность best-effort — не блокирует создание
+  return (
+    (recent as ReplayableOrderRow[]).find((o) => {
+      const meta = o.metadata as { idempotency_key?: unknown } | null;
+      if (!meta || meta.idempotency_key !== activeKey) return false;
+      if (isClientKey) return true;
+      if (o.status !== "PENDING") return false;
+      const createdAt = o.created_at ? new Date(o.created_at).getTime() : 0;
+      return createdAt >= Date.now() - AUTO_DEDUP_WINDOW_MS;
+    }) ?? null
+  );
+}
+
+/** Ответ на повторный POST с тем же ключом: существующий заказ, без создания нового. */
+function buildOrderReplay(existing: ReplayableOrderRow): Record<string, unknown> {
+  const meta = (existing.metadata ?? null) as { items_count?: unknown } | null;
+  return {
+    order: {
+      id: existing.id,
+      number: existing.number,
+      status: existing.status,
+      total: existing.total,
+      items_count: typeof meta?.items_count === "number" ? meta.items_count : null,
+      bonus_points_redeemed: existing.bonus_points_redeemed ?? 0,
+      promo_code_applied: existing.promo_code_applied ?? null,
+    },
+    idempotentReplay: true,
+  };
+}
 
 /**
  * GET /api/orders — список заказов текущего пользователя.
@@ -271,23 +376,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       );
     }
 
-    // 1. Anti-fraud: не более 5 заказов в час с IP
-    const { checkFraudLimit } = await import("@/lib/anti-fraud");
-    const fraudCheck = await checkFraudLimit(request, "order_create", user.userId as string);
-    if (!fraudCheck.allowed) {
-      const retryAfter = Math.ceil((fraudCheck.resetAt - Date.now()) / 1000);
-      return NextResponse.json(
-        {
-          error: fraudCheck.reason,
-          retryAfter,
-        },
-        {
-          status: 429,
-          headers: { "Retry-After": String(retryAfter) },
-        }
-      );
-    }
-
     const body = (await safeJsonBody<Record<string, unknown>>(request)).data;
     const {
       items,
@@ -309,6 +397,48 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       return NextResponse.json(
         { error: "Корзина пуста" },
         { status: 400 }
+      );
+    }
+
+    // 1. Идемпотентность (G6-a): повторный POST с тем же ключом (клиентским
+    //    или авто-ключом отпечатка корзины) возвращает СУЩЕСТВУЮЩИЙ заказ
+    //    вместо создания нового. До anti-fraud — повтор не расходует лимит.
+    const clientKey = extractIdempotencyKey(request);
+    const orderFingerprint = computeOrderFingerprint(
+      items as OrderItemInput[],
+      deliveryAddress,
+      deliveryDate,
+      deliveryTime
+    );
+    const activeKeyInitial = clientKey ?? deriveAutoIdempotencyKey(orderFingerprint);
+    let activeKey = activeKeyInitial; // может быть перечекан на 23505 с «мёртвым» заказом
+    let autoKeyRegenerated = false;
+
+    const replayCandidate = await findReplayableOrder(
+      user.userId as string,
+      activeKey,
+      clientKey != null
+    );
+    if (replayCandidate) {
+      console.info("[orders] idempotency replay for key", clientKey ? "client" : "auto");
+      return NextResponse.json(buildOrderReplay(replayCandidate), { status: 200 });
+    }
+
+    // 1a. Anti-fraud: не более 5 заказов в час с IP (после идемпотентности —
+    //     повтор того же заказа не расходует лимит)
+    const { checkFraudLimit } = await import("@/lib/anti-fraud");
+    const fraudCheck = await checkFraudLimit(request, "order_create", user.userId as string);
+    if (!fraudCheck.allowed) {
+      const retryAfter = Math.ceil((fraudCheck.resetAt - Date.now()) / 1000);
+      return NextResponse.json(
+        {
+          error: fraudCheck.reason,
+          retryAfter,
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(retryAfter) },
+        }
       );
     }
 
@@ -554,37 +684,72 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const totalDiscount = promoDiscount + bonusDiscountRub;
     let finalTotal = Math.max(1, itemsTotal + safeDeliveryCost - totalDiscount);
 
-    // 9. Генерация номера заказа
-    const orderNumber = `UK-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`;
+    // 9. Создание заказа в БД (номер заказа — см. G6-f; retry коллизий ниже)
+    const buildInsertPayload = (orderNumber: string) => ({
+      number: orderNumber,
+      user_id: user.userId as string,
+      confectioner_id: confectionerId,
+      status: "PENDING",
+      total: finalTotal,
+      delivery_address: typeof deliveryAddress === "string" ? deliveryAddress : null,
+      delivery_date: deliveryDateStr ? new Date(deliveryDateStr).toISOString() : null,
+      delivery_time: typeof deliveryTime === "string" ? deliveryTime : null,
+      delivery_cost: safeDeliveryCost,
+      payment_method: typeof paymentMethod === "string" ? paymentMethod : "card",
+      payment_status: "pending",
+      comment: typeof comment === "string" ? comment : null,
+      tariff_snapshot: tariffSnapshot,
+      commission_rate_snapshot: commissionRateSnapshot,
+      legal_status_snapshot: legalStatusSnapshot,
+      bonus_points_redeemed: bonusPointsToApply,
+      bonus_discount_rub: bonusDiscountRub,
+      promo_code_applied: promoCodeApplied,
+      promo_code_id: promoCodeId,
+      promo_discount: promoDiscount,
+      // G6-a: ключ идемпотентности в metadata — уникальный индекс 0060
+      // (user_id, metadata->>'idempotency_key') закрывает гонку параллельных POST
+      metadata: {
+        items_count: orderItems.length,
+        idempotency_key: activeKey,
+        order_fingerprint: orderFingerprint,
+      },
+    });
 
-    // Создание заказа в БД
-    const { data: order, error: orderErr } = await supabaseAdmin
-      .from("orders")
-      .insert({
-        number: orderNumber,
-        user_id: user.userId as string,
-        confectioner_id: confectionerId,
-        status: "PENDING",
-        total: finalTotal,
-        delivery_address: typeof deliveryAddress === "string" ? deliveryAddress : null,
-        delivery_date: deliveryDateStr ? new Date(deliveryDateStr).toISOString() : null,
-        delivery_time: typeof deliveryTime === "string" ? deliveryTime : null,
-        delivery_cost: safeDeliveryCost,
-        payment_method: typeof paymentMethod === "string" ? paymentMethod : "card",
-        payment_status: "pending",
-        comment: typeof comment === "string" ? comment : null,
-        tariff_snapshot: tariffSnapshot,
-        commission_rate_snapshot: commissionRateSnapshot,
-        legal_status_snapshot: legalStatusSnapshot,
-        bonus_points_redeemed: bonusPointsToApply,
-        bonus_discount_rub: bonusDiscountRub,
-        promo_code_applied: promoCodeApplied,
-        promo_code_id: promoCodeId,
-        promo_discount: promoDiscount,
-        metadata: { items_count: orderItems.length },
-      })
-      .select("id, number")
-      .single();
+    const insertOrderOnce = async (orderNumber: string) =>
+      (await supabaseAdmin
+        .from("orders")
+        .insert(buildInsertPayload(orderNumber))
+        .select("id, number")
+        .single()) as { data: { id: string; number: string } | null; error: { code?: string; message: string } | null };
+
+    const firstOrderNumber = `UK-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`;
+    let { data: order, error: orderErr } = await insertOrderOnce(firstOrderNumber);
+
+    if (orderErr || !order) {
+      const pgCode = (orderErr as { code?: string } | null)?.code;
+      if (pgCode === "23505") {
+        // Гонка двух параллельных POST с одним ключом: уникальный индекс 0060
+        // отдал 23505 проигравшему — возвращаем СУЩЕСТВУЮЩИЙ заказ (replay),
+        // не два (паттерн checkout P1.1 §8).
+        const winner = await findReplayableOrder(
+          user.userId as string,
+          activeKey,
+          clientKey != null
+        );
+        if (winner) {
+          console.info("[orders] idempotency race resolved via unique index (0060)");
+          return NextResponse.json(buildOrderReplay(winner), { status: 200 });
+        }
+        // Победитель не нашёлся: либо коллизия номера заказа (см. G6-f),
+        // либо авто-ключ указывает на «мёртвый» заказ (напр. CANCELLED после
+        // бонус-сбоя в ту же минуту) — перечеканиваем авто-ключ и пробуем ещё раз.
+        if (!clientKey && !autoKeyRegenerated) {
+          autoKeyRegenerated = true;
+          activeKey = `${activeKeyInitial}-x${randomBytes(6).toString("hex")}`;
+          ({ data: order, error: orderErr } = await insertOrderOnce(firstOrderNumber));
+        }
+      }
+    }
 
     if (orderErr || !order) {
       console.error("[orders] POST create error:", orderErr?.message);

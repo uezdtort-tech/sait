@@ -29,6 +29,8 @@ export const state = {
   deletedOrderIds: [] as string[],
   /** число обращений к promo_codes из РОУТА (validatePromoCode замокан) */
   promoCodesTouched: 0,
+  /** хук перед каждым insert в orders (эмуляция параллельного победителя); fire-once */
+  onOrdersInsert: null as null | ((payload: Record<string, unknown>) => void),
 };
 
 export const productRow = {
@@ -54,6 +56,11 @@ vi.mock("@/lib/supabase/admin", () => ({
 
       const handleSingle = (): Promise<{ data: unknown; error: unknown }> => {
         if (table === "orders" && rec.insertPayload) {
+          if (state.onOrdersInsert) {
+            const hook = state.onOrdersInsert;
+            state.onOrdersInsert = null; // fire-once
+            hook(rec.insertPayload as Record<string, unknown>);
+          }
           const err = state.orderInsertErrors.shift() ?? null;
           if (err) return Promise.resolve({ data: null, error: err });
           const id = `order-${state.orders.length + 1}`;
@@ -231,6 +238,7 @@ export function resetState() {
   state.orderItemsInserts = [];
   state.deletedOrderIds = [];
   state.promoCodesTouched = 0;
+  state.onOrdersInsert = null;
 }
 
 describe("POST /api/orders: published-check и невалидные позиции (G6-b)", () => {
@@ -330,5 +338,126 @@ describe("POST /api/orders: серверная валидация deliveryCost (
     const resAbsent = await POST(makePostRequest(absent));
     expect(resAbsent.status).toBe(201);
     expect(state.orders[0].delivery_cost).toBe(0);
+  });
+});
+
+describe("POST /api/orders: идемпотентность (G6-a)", () => {
+  beforeEach(resetState);
+
+  it("повтор с тем же Idempotency-Key → replay существующего заказа (200, без новой вставки)", async () => {
+    const headers = { "content-type": "application/json", "Idempotency-Key": "idem-key-12345" };
+    const first = await POST(
+      new NextRequest("http://localhost:3000/api/orders", { method: "POST", headers, body: JSON.stringify(baseBody()) })
+    );
+    expect(first.status).toBe(201);
+    const firstBody = await first.json();
+
+    const second = await POST(
+      new NextRequest("http://localhost:3000/api/orders", { method: "POST", headers, body: JSON.stringify(baseBody()) })
+    );
+    expect(second.status).toBe(200);
+    const secondBody = await second.json();
+    expect(secondBody.idempotentReplay).toBe(true);
+    expect(secondBody.order.id).toBe(firstBody.order.id);
+    // заказ по-прежнему один
+    expect(state.orders).toHaveLength(1);
+  });
+
+  it("разные Idempotency-Key → два разных заказа", async () => {
+    const h1 = { "content-type": "application/json", "Idempotency-Key": "idem-key-aaaaaa" };
+    const h2 = { "content-type": "application/json", "Idempotency-Key": "idem-key-bbbbbb" };
+    const r1 = await POST(new NextRequest("http://localhost:3000/api/orders", { method: "POST", headers: h1, body: JSON.stringify(baseBody()) }));
+    const r2 = await POST(new NextRequest("http://localhost:3000/api/orders", { method: "POST", headers: h2, body: JSON.stringify(baseBody()) }));
+    expect(r1.status).toBe(201);
+    expect(r2.status).toBe(201);
+    expect(state.orders).toHaveLength(2);
+  });
+
+  it("без ключа: двойной клик (то же тело в пределах минуты) → replay авто-дедупа", async () => {
+    const first = await POST(makePostRequest(baseBody()));
+    expect(first.status).toBe(201);
+    const firstBody = await first.json();
+
+    const second = await POST(makePostRequest(baseBody()));
+    expect(second.status).toBe(200);
+    const secondBody = await second.json();
+    expect(secondBody.idempotentReplay).toBe(true);
+    expect(secondBody.order.id).toBe(firstBody.order.id);
+    expect(state.orders).toHaveLength(1);
+  });
+
+  it("без ключа: другая корзина в ту же минуту → новый заказ (дедуп не срабатывает)", async () => {
+    const first = await POST(makePostRequest(baseBody()));
+    expect(first.status).toBe(201);
+    const different = baseBody();
+    different.items = [{ productId: "prod-1", quantity: 3 }];
+    const second = await POST(makePostRequest(different));
+    expect(second.status).toBe(201);
+    expect(state.orders).toHaveLength(2);
+    // авто-ключи разные
+    const [o1, o2] = state.orders as Array<{ metadata: { idempotency_key: string } }>;
+    expect(o1.metadata.idempotency_key).not.toBe(o2.metadata.idempotency_key);
+    expect(o1.metadata.idempotency_key.startsWith("auto-")).toBe(true);
+  });
+
+  it("гонка параллельных POST: pre-check промахнулся, 23505 от индекса 0060 → race-resolution возвращает заказ-победитель", async () => {
+    state.orderInsertErrors = [
+      {
+        code: "23505",
+        message: 'duplicate key value violates unique constraint "uq_orders_idempotency"',
+      },
+    ];
+    // Параллельный победитель фиксируется МЕЖДУ pre-check и insert:
+    // хук вставляет его в БД перед обработкой нашей вставки
+    state.onOrdersInsert = (payload) => {
+      state.orders.push({
+        ...(payload as Record<string, unknown>),
+        id: "order-winner",
+        number: "UK-2026-000042",
+        created_at: new Date().toISOString(),
+      });
+    };
+    const res = await POST(
+      new NextRequest("http://localhost:3000/api/orders", {
+        method: "POST",
+        headers: { "content-type": "application/json", "Idempotency-Key": "race-key-12345" },
+        body: JSON.stringify(baseBody()),
+      })
+    );
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.idempotentReplay).toBe(true);
+    expect(body.order.id).toBe("order-winner");
+  });
+
+  it("авто-ключ указывает на «мёртвый» заказ (CANCELLED) → ключ перечеканивается, заказ создаётся (не 500)", async () => {
+    state.orderInsertErrors = [
+      {
+        code: "23505",
+        message: 'duplicate key value violates unique constraint "uq_orders_idempotency"',
+      },
+    ];
+    // В ту же минуту уже был заказ с этим авто-ключом, но он CANCELLED
+    state.onOrdersInsert = (payload) => {
+      state.orders.push({
+        ...(payload as Record<string, unknown>),
+        id: "order-dead",
+        status: "CANCELLED",
+        created_at: new Date().toISOString(),
+      });
+    };
+    const res = await POST(makePostRequest(baseBody()));
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(body.idempotentReplay).toBeUndefined();
+    const created = state.orders.find((o) => o.id === body.order.id) as {
+      metadata: { idempotency_key: string };
+    };
+    const dead = state.orders.find((o) => o.id === "order-dead") as {
+      metadata: { idempotency_key: string };
+    };
+    // новый ключ — продолжение прежнего (перечекан), не совпадает с мёртвым
+    expect(created.metadata.idempotency_key.startsWith(dead.metadata.idempotency_key)).toBe(true);
+    expect(created.metadata.idempotency_key).not.toBe(dead.metadata.idempotency_key);
   });
 });
