@@ -9255,3 +9255,25 @@ Stage Summary:
 - Единственный путь к снятию P0: git push origin aec9094:refs/heads/release-candidate/gate-18 + PR → main → зелёный CI на headSHA aec9094 (разрешение владельца)
 - Продуктовых P0-дефектов не найдено; 2 UX-дефекта исправлены с 24 новыми тест-кейсами (1103 vs 1079)
 - Рекомендация: NOT READY — FIX THESE ITEMS FIRST (build-верификация + домен/env + разрешение публикации)
+
+---
+Task ID: gate-19
+Agent: Z.ai Code (main)
+Task: GATE 19 — завершение и развитие: B2B-расширение (флористика/кейтеринг/event-услуги), Event Planner, n8n-надёжность, системные фиксы
+
+Work Log:
+- 19.0 checkpoint: HEAD main=5ad34c6; Gate 17/18 найдены на release-candidate/gate-18 (3d0cb54, 1103/1103); drift #14: 4 upload-файла удалены в working tree → restore по прецеденту self-heal; создана release-candidate/gate-19 от 3d0cb54
+- Этап A (3 Explore-агента): B2B-карта (27 ролей в enum, VENUE_OWNER/ANIMATOR_AGENCY/FOOD_SERVICE уже есть; service_products TEXT category покрывает новые направления без миграций; страницы /venues /services-shop существуют); Supabase-карта (PostgREST-шим на pg.Pool, GoTrue-стаб, Storage-шим на диск, RLS через шим WORKING, realtime=socket.io); n8n-аудит (emitEvent fire-and-forget без res.ok, domain_events не подключён к доставке, мёртвые env-имена N8N_WEBHOOK_URL/N8N_API_KEY, Telegram-workflow несовместим с emitEvent, auth-разрыв /api/notifications/send)
+- B1 (81d5e67): emitEvent проверяет res.ok → dead-letter на не-2xx + eventId/dedup; env-шаблоны .env*.example исправлены (N8N_WEBHOOK_BASE_URL/N8N_WEBHOOK_SECRET вместо мёртвых); email-ссылки из EMAIL_APP_BASE_URL (NEXT_PUBLIC_APP_URL→APP_URL→conditera.ru) в email.ts+email-confectioner.ts; returnUrl allowlist уважает NEXT_PUBLIC_APP_URL; /api/notifications/send service-auth (X-N8N-Secret timing-safe / X-Cron-Secret); Telegram-workflow переписан на контракт conditera-order.created; +5 тестов n8n
+- B2 (601973b): роль FLORIST (ALTER TYPE 0061 + TS-зеркала + ROLE_LABELS/ROLE_GROUPS + регистрация + header/fallback/dashboard-маппинги); FloristDashboard (реальный ServicesManager + /api/services/bookings, без mock-статистики); 13 категорий услуг (florist_* ×6, catering ×2, equipment_rental, organization, recreation, wholesale, photobooth) в ServiceCategory+SERVICE_CATEGORIES; выравнивание категорий сидов с TS-словарём ('animators'→'animator_hero', 'show'→'animator_show' — чипы фильтров были всегда 0); server-side provider_role enforcement в POST /api/services (клиент больше не может пометить услугу чужой ролью); 7 новых сид-услуг + florist@demo.ru; +8 тестов (словарь 3 + enforcement 5)
+- B3 (9408fa9): Event Planner MVP — миграция 0062 (event_plans/event_plan_items, RLS owner-only, CHECK-статусы, ON DELETE CASCADE), API /api/event-plans (CRUD + items с ownership-проверками, переход статусов с terminal 'cancelled', суммы только планирующие без финансового эффекта), таб «План праздника» в customer-dashboard-v2 (EventPlannerManager — реальный API, никаких mock); PORT-aware resolveSupabaseServerUrl (worktree/мультиинстанс); +14 тестов; live-verified: login→create plan 201 (budget ₽→копейки, user_id из JWT)→3 items 201→confirm 200→cancel 200→cancelled-terminal 422→totals 61500→53500 ₽ (отменённый исключён)→чужой пользователь 404
+- Инцидент флиппера: B2 ушёл на main (guard-checkout прерван конфликтом route-fallback) → восстановление по прецеденту Gate 17.10 (branch -f + cherry-pick, без rewrite): финальная цепочка 3d0cb54→81d5e67→601973b→9408fa9→a3a0218 на gate-19; main возвращён на 5ad34c6
+- Регрессия на a3a0218: tsc 0, eslint 0, Vitest 1131/1131 (64 файла; +31 новых Gate 19; счётчик ролей 30→31), redline 9/9, protected blobs 4/4 baseline, секрет-скан exit 0 real=0, chat runtime 48/48 (после чистки stale chat-серверов и сброса rate-limit счётчика в dev-БД), E2E: smoke 11/11 (1 транзиент OOM перепроверен), auth-flow 14/14, payment-webhook-idempotency 12/12, full-flow 37/38 чанками (1 fail = 'dashboard redirects unauthenticated' — контрольным экспериментом доказана ENV-зависимость: воспроизводится на чистом 5ad34c6 под playwright-managed env, код редиректа diff=0)
+- OOM-инциденты: ~6 (два concurrent dev-сервера невозможны в 4GB; E2E только чанками с рестартами — известная модель Gate 9/10)
+- E2E api-v2/integration/regional/recipe/onboarding в этом гейте не запускались → UNVERIFIED (зоны кода дифф-пусты vs верифицированных прогонов)
+
+Stage Summary:
+- FINAL SHA: a3a0218 (release-candidate/gate-19); main НЕ изменён (5ad34c6); push/PR/merge/deploy НЕ выполнялись
+- Продукт: флористика/кейтеринг/event-услуги — полноценные направления (роль, категории, дашборд, сиды, заявки); Event Planner объединяет компоненты с независимыми статусами поставщиков; n8n-доставка больше не теряет события молча; email/returnUrl конфигурируются доменом
+- Финполитика не менялась; возвраты (P-11 admin-модерация) — по-прежнему решение владельца
+- Production build: UNVERIFIED (политика); публикация: BLOCKED BY OWNER
