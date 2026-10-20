@@ -1,6 +1,7 @@
 "use client";
 
 import { useAppStore } from "@/lib/store";
+import { buildProductShareUrl } from "@/lib/view-url";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -893,7 +894,29 @@ export function ProductPage() {
               >
                 <Heart className={`h-5 w-5 ${isFavorite ? "fill-primary" : ""}`} />
               </Button>
-              <Button size="lg" variant="outline" aria-label="Поделиться">
+              <Button
+                size="lg"
+                variant="outline"
+                aria-label="Поделиться"
+                onClick={async () => {
+                  // Gate 18.3 (fix D1): раньше кнопка была no-op — покупатель
+                  // не мог поделиться товаром (URL при SPA-навигации тоже не
+                  // менялся). Теперь: Web Share API, иначе копирование в буфер
+                  // + toast-подтверждение.
+                  const shareUrl = buildProductShareUrl(product.id);
+                  try {
+                    if (typeof navigator !== "undefined" && navigator.share) {
+                      await navigator.share({ title: product.title, url: shareUrl });
+                      return;
+                    }
+                    await navigator.clipboard.writeText(shareUrl);
+                    toast.success("Ссылка на товар скопирована", { description: shareUrl });
+                  } catch (err) {
+                    if ((err as DOMException)?.name === "AbortError") return; // пользователь отменил share
+                    toast.error("Не удалось скопировать ссылку", { description: shareUrl });
+                  }
+                }}
+              >
                 <Share2 className="h-5 w-5" />
               </Button>
             </div>
