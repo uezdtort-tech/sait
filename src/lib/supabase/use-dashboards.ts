@@ -64,7 +64,8 @@ export interface ConfectionerDashboardData {
     activeOrders: number;
     completedOrders: number;
     totalEarnings: number;
-    rating: number;
+    /** null = ещё нет агрегации по reviews (нужен API/запрос) — UI показывает «—», а не фейковый 0.0 (Gate 20 G8.5) */
+    rating: number | null;
     productsCount: number;
     publishedProducts: number;
   };
@@ -106,7 +107,8 @@ export interface SupplierDashboardData {
     totalProducts: number;
     lowStockItems: number;
     revenue: number;
-    rating: number;
+    /** null = агрегации рейтинга нет — «—» вместо фейкового 0.0 (Gate 20 G8.5) */
+    rating: number | null;
   };
   recentOrders: Array<{
     id: string;
@@ -132,7 +134,8 @@ export interface CourierDashboardData {
     completedToday: number;
     earningsToday: number;
     earningsMonth: number;
-    rating: number;
+    /** null = агрегации рейтинга нет — «—» вместо фейкового 0.0 (Gate 20 G8.5) */
+    rating: number | null;
   };
   activeDeliveries: Array<{
     id: string;
@@ -159,9 +162,10 @@ export interface AdminDashboardData {
     totalOrders: number;
     revenueToday: number;
     revenueMonth: number;
-    activeTickets: number;
-    pendingPayouts: number;
-    fraudAlerts: number;
+    /** null = TODO-заглушки без запроса — «—» вместо выглядящих настоящими нулей (Gate 20 G8.5) */
+    activeTickets: number | null;
+    pendingPayouts: number | null;
+    fraudAlerts: number | null;
   };
   recentOrders: Array<{
     id: string;
@@ -356,7 +360,9 @@ export function useConfectionerDashboard() {
           activeOrders: activeOrdersRes.data?.length || 0,
           completedOrders: completedOrdersRes.count || 0,
           totalEarnings,
-          rating: 0, // TODO: считать из reviews
+          // Gate 20 G8.5: агрегации рейтинга по reviews нет (нужен API) —
+          // честный null (UI покажет «—»), а не выглядящий настоящим 0.0
+          rating: null,
           productsCount: productsRes.data?.length || 0,
           publishedProducts: (productsRes.data || []).filter(
             (p: { status: string }) => p.status === "published"
@@ -444,7 +450,8 @@ export function useSupplierDashboard() {
           totalProducts,
           lowStockItems,
           revenue,
-          rating: 0,
+          // Gate 20 G8.5: честный null — агрегации рейтинга нет
+          rating: null,
         },
         recentOrders: (ordersRes.data || []).map((o: { id: string; number: string; items: unknown[]; total: number; status: string; created_at: string }) => ({
           id: o.id,
@@ -523,7 +530,8 @@ export function useCourierDashboard() {
           completedToday: todayRes.data?.length || 0,
           earningsToday,
           earningsMonth,
-          rating: 0, // TODO: считать из reviews
+          // Gate 20 G8.5: честный null — агрегации рейтинга нет
+          rating: null,
         },
         activeDeliveries: (activeRes.data || []) as unknown as CourierDashboardData["activeDeliveries"],
         recentCompleted: (todayRes.data || []) as unknown as CourierDashboardData["recentCompleted"],
@@ -628,9 +636,11 @@ export function useAdminDashboard() {
           totalOrders: ordersCountRes.count || 0,
           revenueToday,
           revenueMonth,
-          activeTickets: 0, // TODO: из CRM миграции
-          pendingPayouts: 0, // TODO: из payouts
-          fraudAlerts: 0, // TODO: из fraud_logs
+          // Gate 20 G8.5: честные null — запросов к CRM/payouts/fraud_logs
+          // в этом хуке нет, нули выглядели бы как настоящие показатели
+          activeTickets: null, // TODO: из CRM миграции
+          pendingPayouts: null, // TODO: из payouts
+          fraudAlerts: null, // TODO: из fraud_logs
         },
         recentOrders: (recentOrdersRes.data || []).map((o: Record<string, unknown>) => ({
           id: o.id as string,

@@ -70,7 +70,7 @@ export function CourierDashboard() {
               <SidebarStat icon={Truck} label="Активные доставки" value={String(stats?.activeDeliveries || 0)} color="text-blue-600 bg-blue-100" />
               <SidebarStat icon={CheckCircle2} label="Завершено сегодня" value={String(stats?.completedToday || 0)} color="text-emerald-600 bg-emerald-100" />
               <SidebarStat icon={Coins} label="Заработано сегодня" value={formatCurrency(stats?.earningsToday || 0)} color="text-amber-600 bg-amber-100" />
-              <SidebarStat icon={Star} label="Рейтинг" value={String(stats?.rating || 0)} color="text-purple-600 bg-purple-100" />
+              <SidebarStat icon={Star} label="Рейтинг" value={String(stats?.rating ?? "—")} color="text-purple-600 bg-purple-100" />
             </div>
 
             <Card className="p-4">
@@ -212,7 +212,7 @@ export function CourierDashboard() {
               </div>
               <div>
                 <div className="text-xs text-muted-foreground">Рейтинг</div>
-                <div className="font-medium">⭐ {stats?.rating || 0}</div>
+                <div className="font-medium">⭐ {stats?.rating ?? "—"}</div>
               </div>
               <div>
                 <div className="text-xs text-muted-foreground">Статус</div>

@@ -196,7 +196,7 @@ export function AdminDashboard() {
               <SidebarStat icon={Users} label="Пользователей" value={String(stats?.totalUsers || 0)} color="text-primary bg-primary/10" />
               <SidebarStat icon={ShoppingCart} label="Заказов" value={String(stats?.totalOrders || 0)} color="text-amber-600 bg-amber-100" />
               <SidebarStat icon={Coins} label="Доход за месяц" value={formatCurrency(stats?.revenueMonth || 0)} color="text-emerald-600 bg-emerald-100" />
-              <SidebarStat icon={ShieldAlert} label="Фрод-алерты" value={String(stats?.fraudAlerts || 0)} color="text-red-600 bg-red-100" />
+              <SidebarStat icon={ShieldAlert} label="Фрод-алерты" value={String(stats?.fraudAlerts ?? "—")} color="text-red-600 bg-red-100" />
             </div>
 
             <Card className="p-4">
