@@ -134,17 +134,30 @@ export async function PATCH(
     if (newStatus === "COMPLETED") updateData.completed_at = new Date().toISOString();
     if (newStatus === "CANCELLED") updateData.cancelled_at = new Date().toISOString();
 
-    const { data: updatedOrder, error: updateError } = await supabaseAdmin
+    // Обновляем заказ. Optimistic lock (Gate 20 E1): CAS-условие
+    // .eq("status", order.status) — конкурентный переход (например CONFIRMED vs
+    // CANCELLED) не перетирает чужое изменение, а возвращает 409 (паритет
+    // с cancel-роутом). Прежде update шёл только по id: обе гонки проходили,
+    // история писала ложный status_from.
+    const { data: updatedRows, error: updateError } = await supabaseAdmin
       .from("orders")
       .update(updateData)
       .eq("id", orderId)
-      .select()
-      .single();
+      .eq("status", order.status)
+      .select();
 
     if (updateError) {
       console.error("[orders/[id]] Update error:", updateError.message);
       return NextResponse.json({ error: "Ошибка обновления" }, { status: 500 });
     }
+
+    if (!updatedRows || updatedRows.length === 0) {
+      return NextResponse.json(
+        { error: "Статус заказа изменился, обновите страницу и повторите" },
+        { status: 409 }
+      );
+    }
+    const updatedOrder = updatedRows[0];
 
     // Этап 10 §A2: аудит-паритет с движком lifecycle (order_status_history
     // писался только transition-роутами P0.5, PATCH-путь историю терял).

@@ -5,6 +5,10 @@
  * Проверяются: успешный переход пишет историю (status_from/to, changed_by,
  * comment); ошибка журнала НЕ роняет уже выполненный переход (status —
  * источник истины); запрещённый переход историю не пишет.
+ *
+ * Gate 20 E1: добавлен optimistic lock (CAS) — update … .eq("status", текущий);
+ * конкурентный переход (0 обновлённых строк) → 409, история НЕ пишется,
+ * ложный status_from не появляется.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
@@ -22,6 +26,10 @@ const orderRow = {
 const updateCalls: Array<Record<string, unknown>> = [];
 const historyInserts: Array<Record<string, unknown>> = [];
 let historyInsertError: { message: string } | null = null;
+// имитация конкурентного перехода: CAS-update не находит строк (0 rows)
+let casConflict = false;
+// имена колонок .eq() после update — для проверки CAS-условия
+const updateEqColumns: string[] = [];
 
 vi.mock("@/lib/supabase/admin", () => ({
   supabaseAdmin: {
@@ -35,17 +43,22 @@ vi.mock("@/lib/supabase/admin", () => ({
           }),
           update: (payload: Record<string, unknown>) => {
             updateCalls.push(payload);
-            return {
-              eq: () => ({
-                select: () => ({
-                  single: () =>
-                    Promise.resolve({
-                      data: { ...orderRow, ...(payload as { status: string }) },
-                      error: null,
-                    }),
-                }),
-              }),
+            const builder: {
+              eq: (col: string) => typeof builder;
+              select: () => Promise<{ data: Array<Record<string, unknown>> | null; error: null }>;
+            } = {
+              eq: (col: string) => {
+                updateEqColumns.push(col);
+                return builder;
+              },
+              select: () =>
+                Promise.resolve(
+                  casConflict
+                    ? { data: [], error: null }
+                    : { data: [{ ...orderRow, ...payload }], error: null }
+                ),
             };
+            return builder;
           },
         };
         return b;
@@ -103,6 +116,8 @@ beforeEach(() => {
   updateCalls.length = 0;
   historyInserts.length = 0;
   historyInsertError = null;
+  updateEqColumns.length = 0;
+  casConflict = false;
   orderRow.status = "PENDING";
   getUserFromRequest.mockResolvedValue(USER);
 });
@@ -146,5 +161,24 @@ describe("PATCH /api/orders/[id] — аудит order_status_history (Этап 1
     expect(res.status).toBe(400);
     expect(historyInserts).toHaveLength(0);
     expect(updateCalls).toHaveLength(0);
+  });
+});
+
+describe("PATCH /api/orders/[id] — optimistic lock (Gate 20 E1)", () => {
+  it("update содержит CAS-условие .eq(status, текущий)", async () => {
+    const res = await callPatch("CONFIRMED");
+    expect(res.status).toBe(200);
+    expect(updateEqColumns).toContain("status");
+  });
+
+  it("конкурентный переход (0 обновлённых строк) → 409, история НЕ пишется", async () => {
+    // имитация гонки CONFIRMED vs CANCELLED: статус уже изменился,
+    // CAS-update находит 0 строк
+    casConflict = true;
+    const res = await callPatch("CONFIRMED");
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toMatch(/изменился|повтор/i);
+    expect(historyInserts).toHaveLength(0);
   });
 });
