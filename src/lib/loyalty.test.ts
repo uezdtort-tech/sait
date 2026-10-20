@@ -84,6 +84,7 @@ import {
   getLevelForSpent,
   calculateEarnedPoints,
   calculateMaxRedeemable,
+  resolveRedeemablePoints,
 } from "@/lib/loyalty-config";
 
 beforeEach(() => {
@@ -139,6 +140,54 @@ describe("loyalty-config: чистые функции", () => {
   it("calculateMaxRedeemable возвращает 0 для orderAmount = 0", () => {
     const max = calculateMaxRedeemable(0, 5000);
     expect(max).toBe(0);
+  });
+});
+
+describe("resolveRedeemablePoints — фактическое списание до создания заказа (Gate 20 C3)", () => {
+  it("баланс 200, запрошено 5000 → спишется 200 (capped)", () => {
+    const res = resolveRedeemablePoints({ requestedPoints: 5000, orderAmount: 10000, balance: 200 });
+    expect(res.points).toBe(200);
+    expect(res.capped).toBe(true);
+  });
+
+  it("запрос в пределах баланса и лимита → списывается запрошенное", () => {
+    const res = resolveRedeemablePoints({ requestedPoints: 100, orderAmount: 10000, balance: 5000 });
+    expect(res.points).toBe(100);
+    expect(res.capped).toBe(false);
+  });
+
+  it("лимит 50% суммы ограничивает даже при большом балансе", () => {
+    const res = resolveRedeemablePoints({ requestedPoints: 5000, orderAmount: 4000, balance: 10000 });
+    expect(res.points).toBe(2000); // floor(4000 * 50 / 100)
+    expect(res.capped).toBe(true);
+  });
+
+  it("инвариант с redeemPoints: points >= MIN ⇒ redeemPoints не отклонит по лимиту/балансу", () => {
+    // Роут применяет points из resolveRedeemablePoints, redeemPoints заново
+    // валидирует по calculateMaxRedeemable — функции не должны расходиться.
+    for (const [requested, amount, balance] of [
+      [5000, 10000, 200],
+      [100, 10000, 5000],
+      [700, 1200, 9999],
+      [250, 800, 300],
+    ] as const) {
+      const { points } = resolveRedeemablePoints({ requestedPoints: requested, orderAmount: amount, balance });
+      if (points >= MIN_REDEMPTION_POINTS) {
+        expect(points).toBeLessThanOrEqual(calculateMaxRedeemable(amount, balance));
+        expect(points).toBeLessThanOrEqual(requested);
+      }
+    }
+  });
+
+  it("невозможное списание (0/отрицательное/дробное) → 0 баллов", () => {
+    expect(resolveRedeemablePoints({ requestedPoints: 0, orderAmount: 10000, balance: 5000 }).points).toBe(0);
+    expect(resolveRedeemablePoints({ requestedPoints: -50, orderAmount: 10000, balance: 5000 }).points).toBe(0);
+    expect(resolveRedeemablePoints({ requestedPoints: 99.9, orderAmount: 10000, balance: 5000 }).points).toBe(99);
+  });
+
+  it("нулевая сумма заказа или нулевой баланс → 0 (роут откажет до insert)", () => {
+    expect(resolveRedeemablePoints({ requestedPoints: 500, orderAmount: 0, balance: 5000 }).points).toBe(0);
+    expect(resolveRedeemablePoints({ requestedPoints: 500, orderAmount: 10000, balance: 0 }).points).toBe(0);
   });
 });
 

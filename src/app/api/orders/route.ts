@@ -439,22 +439,55 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       }
     }
 
-    // 8. Заглушка для бонусов — реальное списание после создания заказа
+    // 8. Бонусы (Gate 20 C3): предрасчёт фактического списания ДО создания заказа.
+    // Раньше total фиксировался по ЗАПРОШЕННЫМ баллам, а redeemPoints (после insert)
+    // валидировал запрос по балансу/лимиту — заказ создавался с завышенной скидкой
+    // и отменялся постфактум. Теперь до insert вычисляем, сколько баллов реально
+    // спишется (тот же calculateMaxRedeemable, что внутри redeemPoints), и считаем
+    // total от фактического списания.
     let bonusPointsRedeemed = 0;
     let bonusDiscountRub = 0;
-    // Проверяем валидность только (positive number) — реальное списание через redeemPoints
-    // делаем после создания заказа (требуется orderId для идемпотентности)
     const bonusPointsRequested =
       bonusPointsToRedeem && Number(bonusPointsToRedeem) > 0
         ? Number(bonusPointsToRedeem)
         : 0;
 
-    // 1 бонус = 1 рубль — это значение запишем в заказ
-    bonusDiscountRub = bonusPointsRequested;
+    let bonusPointsToApply = 0;
+    if (bonusPointsRequested > 0) {
+      const { resolveRedeemablePoints, MIN_REDEMPTION_POINTS: MIN_REDEEM, MAX_REDEMPTION_PERCENT: MAX_REDEEM_PCT } =
+        await import("@/lib/loyalty-config");
+      const { data: bonusProfile } = await supabaseAdmin
+        .from("profiles")
+        .select("bonus_balance")
+        .eq("id", user.userId as string)
+        .maybeSingle();
+      const bonusBalance =
+        (bonusProfile as { bonus_balance?: number | null } | null)?.bonus_balance || 0;
+      const amountAfterPromo = Math.max(0, itemsTotal + safeDeliveryCost - promoDiscount);
+      const resolved = resolveRedeemablePoints({
+        requestedPoints: bonusPointsRequested,
+        orderAmount: amountAfterPromo,
+        balance: bonusBalance,
+      });
+      if (resolved.points < MIN_REDEEM) {
+        // Честный отказ ДО insert — никаких CANCELLED-заготовок, откатов промокода
+        // и фантомных событий order.created.
+        return NextResponse.json(
+          {
+            error: `Недостаточно бонусов: запрошено ${bonusPointsRequested}, доступно к списанию ${resolved.points} (минимум ${MIN_REDEEM} баллов, не более ${MAX_REDEEM_PCT}% суммы заказа)`,
+          },
+          { status: 400 }
+        );
+      }
+      bonusPointsToApply = resolved.points;
+    }
+
+    // 1 балл = 1 рубль — скидка закладывается в заказ по ФАКТИЧЕСКОМУ списанию
+    bonusDiscountRub = bonusPointsToApply;
 
     // Итоговая сумма: товары + доставка − промо-скидка − бонусная скидка
     const totalDiscount = promoDiscount + bonusDiscountRub;
-    const finalTotal = Math.max(1, itemsTotal + safeDeliveryCost - totalDiscount);
+    let finalTotal = Math.max(1, itemsTotal + safeDeliveryCost - totalDiscount);
 
     // 9. Генерация номера заказа
     const orderNumber = `UK-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`;
@@ -478,7 +511,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         tariff_snapshot: tariffSnapshot,
         commission_rate_snapshot: commissionRateSnapshot,
         legal_status_snapshot: legalStatusSnapshot,
-        bonus_points_redeemed: bonusPointsRequested,
+        bonus_points_redeemed: bonusPointsToApply,
         bonus_discount_rub: bonusDiscountRub,
         promo_code_applied: promoCodeApplied,
         promo_code_id: promoCodeId,
@@ -532,17 +565,34 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       // Заказ создан, но без items — не откатываем
     }
 
-    // 8.5. Реальное списание бонусов через redeemPoints (с реальным orderId)
-    if (bonusPointsRequested > 0) {
+    // 8.5. Реальное списание бонусов через redeemPoints (с реальным orderId).
+    // Размер списания предрасчитан на шаге 8 и заложен в total — расхождение
+    // возможно только в гонке (баланс изменился между шагами 8 и RPC); в этом
+    // случае redeemPoints бросает ошибку и заказ отменяется ниже.
+    if (bonusPointsToApply > 0) {
       try {
         const { redeemPoints } = await import("@/lib/loyalty");
         const result = await redeemPoints(
           user.userId as string,
           order.id,
           finalTotal,
-          bonusPointsRequested
+          bonusPointsToApply
         );
         bonusPointsRedeemed = result.redeemedPoints;
+        // Защита от дрейфа: если фактически списано не то, что заложено в total,
+        // пересчитываем заказ по факту — инвариант «скидка == списание».
+        if (result.redeemedPoints !== bonusPointsToApply) {
+          bonusDiscountRub = result.discountRub;
+          finalTotal = Math.max(1, itemsTotal + safeDeliveryCost - promoDiscount - bonusDiscountRub);
+          await supabaseAdmin
+            .from("orders")
+            .update({
+              total: finalTotal,
+              bonus_points_redeemed: result.redeemedPoints,
+              bonus_discount_rub: bonusDiscountRub,
+            })
+            .eq("id", order.id);
+        }
         console.info(
           `[orders] Redeemed ${bonusPointsRedeemed} bonus points for order ${order.number}`
         );

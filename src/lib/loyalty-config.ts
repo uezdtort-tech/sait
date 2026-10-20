@@ -113,6 +113,31 @@ export function calculateMaxRedeemable(amount: number, balance: number): number 
   return Math.min(balance, capByPercent, Math.floor(amount / POINT_TO_RUBLE_RATE));
 }
 
+/**
+ * Gate 20 C3: сколько баллов реально спишется — предрасчёт ДО создания заказа.
+ *
+ * POST /api/orders раньше фиксировал total по ЗАПРОШЕННЫМ баллам, а redeemPoints
+ * (уже после insert заказа) валидировал запрос по балансу/лимиту — при отказе
+ * заказ создавался с завышенной скидкой и отменялся постфактум. Теперь роут
+ * заранее вычисляет фактическое списание этой функцией и считает total от него;
+ * redeemPoints после insert валидирует те же правила через тот же
+ * calculateMaxRedeemable — расхождение возможно только в гонке по балансу
+ * (тогда redeemPoints бросает ошибку и заказ отменяется).
+ *
+ * points — 0..min(requested, balance, MAX_REDEMPTION_PERCENT% суммы);
+ * capped — true, если применено меньше запрошенного.
+ */
+export function resolveRedeemablePoints(params: {
+  requestedPoints: number;
+  orderAmount: number; // рубли (после промо-скидки)
+  balance: number;
+}): { points: number; capped: boolean } {
+  const requested = Math.max(0, Math.floor(Number(params.requestedPoints) || 0));
+  const maxRedeemable = calculateMaxRedeemable(params.orderAmount, params.balance);
+  const points = Math.min(requested, maxRedeemable);
+  return { points: Math.max(0, points), capped: points < requested };
+}
+
 export function formatPoints(points: number): string {
   const n = Math.abs(points);
   const lastTwo = n % 100;
