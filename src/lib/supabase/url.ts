@@ -25,7 +25,10 @@ export function isLocalSupabaseUrl(url: string | undefined): boolean {
 export function resolveSupabaseServerUrl(): string {
   const envUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   if (envUrl && !LOCAL_PATTERN.test(envUrl)) return envUrl;
-  return envUrl || "http://127.0.0.1:3000"; // локальный рантайм: /rest/v1 обслуживает сам Next.js
+  // Локальный рантайм: /rest/v1 обслуживает сам Next.js. Порт берём из PORT
+  // (worktree/мультиинстанс-запуски «next dev -p 3100» раньше ломались:
+  // сервер фетчил сам себя на захардкоженный 3000 — Gate 19).
+  return envUrl || `http://127.0.0.1:${process.env.PORT || 3000}`;
 }
 
 /**

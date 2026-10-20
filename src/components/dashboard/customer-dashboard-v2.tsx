@@ -18,7 +18,7 @@ import {
 } from "recharts";
 import {
   Package, Heart, Coins, TrendingUp, Clock, Star, Settings, LogOut,
-  ChevronLeft, ShoppingBag, Gift, MessageSquare, Calendar, CalendarDays,
+  ChevronLeft, ShoppingBag, Gift, MessageSquare, Calendar, CalendarDays, PartyPopper,
 } from "lucide-react";
 import { formatCurrency, formatDate, ORDER_STATUS_LABELS } from "@/lib/finance";
 import {
@@ -26,6 +26,7 @@ import {
 } from "@/components/dashboard/_shared";
 import { useCustomerDashboard } from "@/lib/supabase/use-dashboards";
 import { VenueBookingsManager } from "@/components/dashboard/venue-bookings-manager";
+import { EventPlannerManager } from "@/components/dashboard/event-planner-manager";
 
 const TABS = [
   { id: "overview", label: "Обзор", icon: Package },
@@ -34,6 +35,7 @@ const TABS = [
   { id: "inquiries", label: "Запросы", icon: MessageSquare, badge: "0" },
   { id: "bonuses", label: "Бонусы", icon: Coins },
   { id: "venues", label: "Брони площадок", icon: CalendarDays },
+  { id: "event-plan", label: "План праздника", icon: PartyPopper },
   { id: "settings", label: "Настройки", icon: Settings },
 ];
 
@@ -295,6 +297,8 @@ export function CustomerDashboardV2(): React.JSX.Element {
           </div>
         );
 
+      case "event-plan":
+        return <EventPlannerManager />;
       case "venues":
         return <VenueBookingsManager mode="customer" />;
 
