@@ -99,12 +99,16 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       .filter(Boolean);
     let confMap = new Map<string, string>();
     if (confectionerIds.length > 0) {
+      // G7 (Gate 20): orders.confectioner_id — auth-UUID пользователя
+      // (канон 0034), у confectioners он в «userId», а «id» — 'conf_*'-PK.
+      // Прежде .in("id", …) всегда промахивался → businessName в списке
+      // B2B-заказов был всегда пустым.
       const { data: confs } = await supabaseAdmin
         .from("confectioners")
-        .select("id, businessName")
-        .in("id", confectionerIds);
+        .select("userId, businessName")
+        .in("userId", confectionerIds);
       for (const c of confs || []) {
-        confMap.set(c.id, c.businessName);
+        confMap.set(c.userId, c.businessName);
       }
     }
 
