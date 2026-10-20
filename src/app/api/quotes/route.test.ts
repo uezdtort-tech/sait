@@ -179,8 +179,16 @@ describe("POST /api/quotes — уведомления кондитерам (Gate
     }
   });
 
-  it("кондитер без резолвленного userId НЕ получает insert с user_id: null", async () => {
-    state.confectionersInResult = { data: [{ id: "conf_1", userId: "user-conf-1" }], error: null };
+  it("кондитер с пустым userId НЕ получает insert с user_id: null (defensive-фильтр)", async () => {
+    // B4 проверяет существование профиля (оба известны), но защита B1
+    // остаётся: строка без userId не превращается в insert с null.
+    state.confectionersInResult = {
+      data: [
+        { id: "conf_1", userId: "user-conf-1" },
+        { id: "conf_2", userId: "" },
+      ],
+      error: null,
+    };
 
     const res = await POST(makePostRequest(validBody()));
     expect(res.status).toBe(201);
@@ -204,5 +212,78 @@ describe("POST /api/quotes — уведомления кондитерам (Gate
     const res = await POST(makePostRequest(validBody()));
     expect(res.status).toBe(201);
     expect(consoleErrorSpy).toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/quotes — валидация тела (Gate 20 B4)", () => {
+  it("estimated_price отрицательный → 422, запрос не создаётся", async () => {
+    const res = await POST(makePostRequest({ ...validBody(), estimated_price: -5 }));
+    expect(res.status).toBe(422);
+    expect(state.quoteInserts).toHaveLength(0);
+    expect(state.notificationInserts).toHaveLength(0);
+  });
+
+  it("estimated_price дробный / нечисловой → 422 (копейки — целые)", async () => {
+    const fractional = await POST(makePostRequest({ ...validBody(), estimated_price: 1500.5 }));
+    expect(fractional.status).toBe(422);
+
+    const notNumber = await POST(makePostRequest({ ...validBody(), estimated_price: "много" }));
+    expect(notNumber.status).toBe(422);
+
+    const badDelivery = await POST(
+      makePostRequest({ ...validBody(), estimated_delivery_cost: -1 })
+    );
+    expect(badDelivery.status).toBe(422);
+    expect(state.quoteInserts).toHaveLength(0);
+  });
+
+  it("неизвестный confectioner_id → 422, уведомления не шлются", async () => {
+    state.confectionersInResult = { data: [{ id: "conf_1", userId: "user-conf-1" }], error: null };
+
+    const res = await POST(makePostRequest(validBody()));
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toMatch(/кондитер/i);
+    expect(state.quoteInserts).toHaveLength(0);
+    expect(state.notificationInserts).toHaveLength(0);
+  });
+
+  it("текстовые поля сверх лимита → 422", async () => {
+    const longComment = await POST(
+      makePostRequest({ ...validBody(), comment: "ж".repeat(2001) })
+    );
+    expect(longComment.status).toBe(422);
+
+    const longInscription = await POST(
+      makePostRequest({ ...validBody(), inscription: "и".repeat(101) })
+    );
+    expect(longInscription.status).toBe(422);
+
+    const longCity = await POST(makePostRequest({ ...validBody(), city: "г".repeat(201) }));
+    expect(longCity.status).toBe(422);
+
+    const longAddress = await POST(
+      makePostRequest({ ...validBody(), address: "а".repeat(501) })
+    );
+    expect(longAddress.status).toBe(422);
+
+    expect(state.quoteInserts).toHaveLength(0);
+  });
+
+  it("discount_percent вне 0..100 → 422", async () => {
+    const res = await POST(makePostRequest({ ...validBody(), discount_percent: 120 }));
+    expect(res.status).toBe(422);
+    expect(state.quoteInserts).toHaveLength(0);
+  });
+
+  it("валидное тело → 201 и запрос создаётся (валидация не ломает golden path)", async () => {
+    const res = await POST(makePostRequest(validBody()));
+    expect(res.status).toBe(201);
+    expect(state.quoteInserts).toHaveLength(1);
+    expect(state.quoteInserts[0]).toMatchObject({
+      city: "Тула",
+      estimated_price: 350000,
+      confectioner_ids: ["conf_1", "conf_2"],
+    });
   });
 });

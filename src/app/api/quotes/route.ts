@@ -49,6 +49,87 @@ interface QuoteRequestBody {
   confectioner_ids: string[];
 }
 
+// =====================================================================
+// Валидация тела POST (Gate 20 B4): estimated_price — целые неотрицательные
+// копейки (0023), текстовые поля ограничены, числа — целые. 422 на невалидных.
+// =====================================================================
+
+const TEXT_LIMITS: Array<[keyof QuoteRequestBody, number]> = [
+  ["product_type", 100],
+  ["product_type_label", 100],
+  ["event_type", 100],
+  ["base", 100],
+  ["filling", 100],
+  ["filling_id", 100],
+  ["coating", 100],
+  ["shape", 100],
+  ["inscription", 100],
+  ["delivery_date", 32],
+  ["delivery_type", 32],
+  ["address", 500],
+  ["discount_comment", 500],
+  ["city", 200],
+  ["comment", 2000],
+];
+
+const INTEGER_LIMITS: Array<[keyof QuoteRequestBody, number]> = [
+  ["estimated_price", Number.MAX_SAFE_INTEGER],
+  ["estimated_delivery_cost", Number.MAX_SAFE_INTEGER],
+  ["servings", 1000],
+  ["quantity", 1000],
+  ["tiers", 20],
+];
+
+export function validateQuoteBody(body: QuoteRequestBody): void {
+  for (const [field, max] of TEXT_LIMITS) {
+    const value = body[field];
+    if (value === undefined || value === null) continue;
+    if (typeof value !== "string") {
+      throw new HttpError(422, `Поле "${field}" должно быть строкой`);
+    }
+    if (value.length > max) {
+      throw new HttpError(422, `Поле "${field}" слишком длинное (макс ${max} символов)`);
+    }
+  }
+
+  for (const field of ["decorations", "dietary"] as const) {
+    const value = body[field];
+    if (value === undefined || value === null) continue;
+    if (!Array.isArray(value) || value.some((v) => typeof v !== "string")) {
+      throw new HttpError(422, `Поле "${field}" должно быть массивом строк`);
+    }
+    if (value.length > 30 || value.some((v) => (v as string).length > 100)) {
+      throw new HttpError(422, `Поле "${field}": не более 30 значений по 100 символов`);
+    }
+  }
+
+  for (const [field, max] of INTEGER_LIMITS) {
+    const value = body[field];
+    if (value === undefined || value === null) continue;
+    if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > max) {
+      throw new HttpError(
+        422,
+        `Поле "${field}" должно быть целым неотрицательным числом (макс ${max})`
+      );
+    }
+  }
+
+  if (
+    body.discount_percent !== undefined &&
+    body.discount_percent !== null &&
+    (typeof body.discount_percent !== "number" ||
+      !Number.isInteger(body.discount_percent) ||
+      body.discount_percent < 0 ||
+      body.discount_percent > 100)
+  ) {
+    throw new HttpError(422, "Поле \"discount_percent\" должно быть целым числом 0..100");
+  }
+
+  if (body.confectioner_ids.some((id) => typeof id !== "string" || id.length === 0 || id.length > 100)) {
+    throw new HttpError(422, "Поле \"confectioner_ids\" должно быть массивом непустых id (≤100 символов)");
+  }
+}
+
 export async function POST(req: NextRequest): Promise<NextResponse> {
   try {
     const user = await getUserFromRequest(req);
@@ -68,6 +149,31 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     }
     if (!body.city) {
       throw new HttpError(400, "Укажите город");
+    }
+
+    // Валидация тела (Gate 20 B4): 422 на невалидных данных.
+    validateQuoteBody(body);
+
+    // Проверка существования кондитеров (Gate 20 B4): прежде любые строки
+    // принимались как confectioner_ids — запрос уходил в пустоту. Профиль
+    // кондитера = evidence роли (confectioners.id, канон 0034).
+    // Одновременно резолвим получателей уведомлений для B1 (одна выборка).
+    const { data: recipientRows, error: recipientsError } = await supabaseAdmin
+      .from("confectioners")
+      .select("id, userId")
+      .in("id", body.confectioner_ids);
+
+    if (recipientsError) {
+      throw new HttpError(500, "DB error", recipientsError.message);
+    }
+
+    const knownIds = new Set((recipientRows || []).map((r) => r.id));
+    const unknownIds = body.confectioner_ids.filter((id) => !knownIds.has(id));
+    if (unknownIds.length > 0) {
+      throw new HttpError(
+        422,
+        `Некоторые кондитеры не найдены или более недоступны: ${unknownIds.join(", ")}`
+      );
     }
 
     // Создать запрос
@@ -113,20 +219,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     // Уведомить кондитеров. Gate 20 B1: прежде insert шёл с user_id: null
     // (NOT NULL по 0010) и колонкой `data` (в схеме `metadata`) внутри
     // forEach без await — все уведомления молча падали. Теперь получатели
-    // резолвятся через confectioners (confectioner_ids → userId), ошибки
-    // фиксируются в server-side логе, но основной ответ не роняется.
-    const { data: recipientRows, error: recipientsError } = await supabaseAdmin
-      .from("confectioners")
-      .select("id, userId")
-      .in("id", body.confectioner_ids);
-
-    if (recipientsError) {
-      console.error(
-        `[quotes] recipients lookup failed for quote_request ${quoteRequest.id}:`,
-        recipientsError.message
-      );
-    }
-
+    // резолвятся через confectioners (confectioner_ids → userId, выборка
+    // выше — там же валидация B4), ошибки фиксируются в server-side логе,
+    // но основной ответ не роняется.
     const recipients = (recipientRows || []).filter((r) => Boolean(r.userId));
     if (recipients.length < body.confectioner_ids.length) {
       console.warn(

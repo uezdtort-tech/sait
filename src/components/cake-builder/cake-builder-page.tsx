@@ -35,7 +35,7 @@ import {
   CAKE_BUILDER_OPTIONS,
   MOCK_CONFECTIONERS,
 } from "@/lib/mock-data";
-import { formatCurrency, calculateDelivery } from "@/lib/finance";
+import { formatCurrency, calculateDelivery, rubToKop } from "@/lib/finance";
 import { calculateRegionalPriceSync } from "@/lib/regional-pricing";
 import {
   Cake,
@@ -295,8 +295,11 @@ export function CakeBuilderPage() {
         discount_requested: requestDiscount,
         discount_percent: requestDiscount ? discountPercent : 0,
         discount_comment: requestDiscount ? discountComment : undefined,
-        estimated_price: regionalPrice + deliveryCost,
-        estimated_delivery_cost: deliveryCost,
+        // Gate 20 B4: quotes.estimated_price / estimated_delivery_cost — КОПЕЙКИ
+        // (миграция 0023), сервер валидирует целые неотрицательные копейки;
+        // UI оперирует рублями — конвертация на границе (канон Fix-A A3).
+        estimated_price: rubToKop(regionalPrice + deliveryCost),
+        estimated_delivery_cost: rubToKop(deliveryCost),
         confectioner_ids: selectedConfectioners,
       };
 
