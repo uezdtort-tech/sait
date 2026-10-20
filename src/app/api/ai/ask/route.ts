@@ -212,7 +212,10 @@ export async function POST(request: NextRequest): Promise<Response> {
           const { data: conf } = await supabaseAdmin
             .from("confectioners")
             .select("businessName, city")
-            .eq("id", row.confectioner_id)
+            // G7 (Gate 20): products.confectioner_id — auth-UUID (канон 0034),
+            // профиль ищем по «userId»; прежде .eq("id", …) промахивался и
+            // карточка товара в AI-чате оставалась без имени кондитера.
+            .eq("userId", row.confectioner_id)
             .maybeSingle();
           if (conf) confectioner = conf as { businessName: string; city: string | null };
         }

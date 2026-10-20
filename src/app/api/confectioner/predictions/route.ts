@@ -124,7 +124,11 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       throw new HttpError(404, "Профиль кондитера не найден");
     }
 
-    const confectionerId = conf.id;
+    // G7 (Gate 20): orders.confectioner_id — auth-UUID (канон 0034),
+    // поэтому заказы фильтруем по user.userId; прежде здесь фильтровали по
+    // conf.id ('conf_*'-PK) → выборка всегда была пустой и маршрут уходил
+    // в mock-данные прогнозов.
+    const confectionerId = user.userId;
 
     // Загружаем заказы за последние 90 дней
     let orders: OrderRow[] = [];

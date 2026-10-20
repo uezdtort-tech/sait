@@ -111,8 +111,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       confIds.length > 0
         ? supabaseAdmin
             .from("confectioners")
-            .select("id, businessName, city")
-            .in("id", confIds)
+            .select("userId, businessName, city")
+            // G7 (Gate 20): orders.confectioner_id — auth-UUID (канон 0034),
+            // у confectioners он в «userId»; прежде .in("id", …) промахивался.
+            .in("userId", confIds)
         : Promise.resolve({ data: [], error: null }),
     ]);
 
@@ -130,7 +132,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     }
     const confMap = new Map<string, any>();
     for (const c of confResult.data || []) {
-      confMap.set(c.id, c);
+      // ключ — userId: ищем по orders.confectioner_id (auth-UUID), см. G7
+      confMap.set(c.userId, c);
     }
 
     const result = deliveries.map((o: any) => ({

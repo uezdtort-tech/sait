@@ -312,8 +312,11 @@ export async function reindexAllProducts(): Promise<number> {
   const confectionerIds = [...new Set(products.map((p) => p.confectioner_id))];
   const { data: confectioners, error: confErr } = await supabaseAdmin
     .from("confectioners")
-    .select("id, businessName, city")
-    .in("id", confectionerIds) as { data: Array<{ id: string } & ConfectionerForProductRow> | null; error: SupabaseError | null };
+    // G7 (Gate 20): products.confectioner_id — auth-UUID (канон 0034),
+    // у confectioners он в «userId»; прежде .in("id", …) промахивался и
+    // в поисковый индекс писались пустые confectionerName/city.
+    .select("userId, businessName, city")
+    .in("userId", confectionerIds) as { data: Array<{ userId: string } & ConfectionerForProductRow> | null; error: SupabaseError | null };
 
   if (confErr) {
     console.warn("[meilisearch] confectioners load failed:", confErr.message);
@@ -322,7 +325,7 @@ export async function reindexAllProducts(): Promise<number> {
   // Мапа confectioner_id → { businessName, city }
   const confMap = new Map<string, { businessName: string; city: string }>();
   for (const c of confectioners || []) {
-    confMap.set(c.id, {
+    confMap.set(c.userId, {
       businessName: c.businessName || "",
       city: c.city || "",
     });

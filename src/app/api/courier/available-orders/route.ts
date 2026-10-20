@@ -96,8 +96,11 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         .in("id", unassigned.map((o: any) => o.user_id).filter(Boolean)),
       supabaseAdmin
         .from("confectioners")
-        .select("id, businessName, city")
-        .in("id", unassigned.map((o: any) => o.confectioner_id).filter(Boolean)),
+        .select("userId, businessName, city")
+        // G7 (Gate 20): orders.confectioner_id — auth-UUID (канон 0034),
+        // у confectioners он в «userId»; прежде .in("id", …) промахивался и
+        // кондитер в карточке курьера был всегда null.
+        .in("userId", unassigned.map((o: any) => o.confectioner_id).filter(Boolean)),
     ]);
 
     // Сгруппировать items по order_id
@@ -115,7 +118,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     }
     const confMap = new Map<string, any>();
     for (const c of confectioners || []) {
-      confMap.set(c.id, c);
+      // ключ — userId: ищем по orders.confectioner_id (auth-UUID), см. G7
+      confMap.set(c.userId, c);
     }
 
     // Собрать итоговый массив

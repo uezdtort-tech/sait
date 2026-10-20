@@ -190,10 +190,13 @@ async function findProducts(
     if (city) {
       const { data: confs } = await supabaseAdmin
         .from("confectioners")
-        .select("id")
+        // G7 (Gate 20): products.confectioner_id — auth-UUID (канон 0034),
+        // поэтому для фильтра товаров нужен «userId» кондитера; прежде
+        // брали PK «id» → фильтр по городу давал всегда 0 товаров.
+        .select("userId")
         .ilike("city", `%${city}%`)
         .limit(200);
-      confectionerIds = (confs || []).map((c: { id: string }) => c.id);
+      confectionerIds = (confs || []).map((c: { userId: string }) => c.userId);
       if (confectionerIds.length === 0) return [];
     }
 

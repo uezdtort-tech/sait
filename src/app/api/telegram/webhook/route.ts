@@ -198,7 +198,10 @@ async function handleCommand(
           const { data: conf } = await supabaseAdmin
             .from("confectioners")
             .select("businessName")
-            .eq("id", order.confectioner_id)
+            // G7 (Gate 20): orders.confectioner_id — auth-UUID (канон 0034),
+            // профиль ищем по «userId»; прежде .eq("id", …) промахивался и
+            // кондитер в ответе бота был всегда «не указан».
+            .eq("userId", order.confectioner_id)
             .maybeSingle();
           confectionerName = conf?.businessName || null;
         }

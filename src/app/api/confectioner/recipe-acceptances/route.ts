@@ -36,10 +36,24 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     }
 
     try {
+      // G7 (Gate 20): recipe_acceptances.confectioner_id хранит PK профиля
+      // ('conf_*', так пишет POST /api/recipes/[id]/accept), а user.id —
+      // auth-UUID. Прежде фильтр по user.id всегда давал пустой список.
+      // Разрешаем профиль по «userId» (канон 0034) и фильтруем по его PK.
+      const { data: conf } = await supabaseAdmin
+        .from("confectioners")
+        .select("id")
+        .eq("userId", user.id)
+        .maybeSingle();
+
+      if (!conf) {
+        return NextResponse.json({ acceptances: [], total: 0 });
+      }
+
       const { data: acceptances, error } = await supabaseAdmin
         .from("recipe_acceptances")
         .select("*")
-        .eq("confectioner_id", user.id)
+        .eq("confectioner_id", conf.id)
         .eq("status", "active")
         .order("created_at", { ascending: false });
 

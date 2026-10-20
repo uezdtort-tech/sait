@@ -85,11 +85,14 @@ async function attachImageToProduct(
 
     if (error || !product) return false;
 
-    // Проверить владение: получить кондитера по confectioner_id и сравнить user_id
+    // Проверить владение: кондитер профиля ищется по «userId» —
+    // products.confectioner_id это auth-UUID (канон 0034), а «id» — 'conf_*'-PK.
+    // Прежде .eq("id", …) промахивался → conf был null → проверка всегда
+    // возвращала false и сгенерированное изображение не прикреплялось к товару.
     const { data: conf } = await supabaseAdmin
       .from("confectioners")
       .select("userId")
-      .eq("id", product.confectioner_id)
+      .eq("userId", product.confectioner_id)
       .maybeSingle();
     if (!conf || conf.userId !== userId) return false;
 

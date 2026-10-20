@@ -184,7 +184,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       const { data: allOrders, error } = await supabaseAdmin
         .from("orders")
         .select("id, status, total, created_at, metadata")
-        .eq("confectioner_id", confectionerId)
+        // G7 (Gate 20): orders.confectioner_id — auth-UUID (канон 0034),
+        // фильтруем по user.userId; прежде фильтровали по conf.id
+        // ('conf_*'-PK) → заказы всегда были пустыми.
+        .eq("confectioner_id", user.userId)
         .order("created_at", { ascending: false })
         .limit(500) as { data: OrderRow[] | null; error: SupabaseError | null };
 
