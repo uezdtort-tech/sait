@@ -124,6 +124,7 @@ const dashboardByRole: Record<user_role, string> = {
   ANIMATOR_AGENCY: "dashboard-extra",
   RECREATION_CENTER: "dashboard-extra",
   KIDS_CLUB: "dashboard-extra",
+  FLORIST: "dashboard-extra",
   INSPECTOR: "dashboard-extra",
   GUEST: "dashboard-customer",
   AI_ASSISTANT: "dashboard-extra",

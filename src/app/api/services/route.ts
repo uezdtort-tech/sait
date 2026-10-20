@@ -16,7 +16,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { getUserFromRequest } from "@/lib/auth";
-import { requireAnyRole } from "@/lib/role-guards";
+import { requireAnyRole, getUserRoles } from "@/lib/role-guards";
 import { safeJsonBody, requireField } from "@/lib/http-helpers";
 import type { user_role } from "@/lib/supabase/types";
 
@@ -33,11 +33,39 @@ export const SERVICE_PROVIDER_ROLES: user_role[] = [
   "VENUE_OWNER",
   "EVENT_ORGANIZER",
   "FOOD_SERVICE",
+  "FLORIST",
   "ADMIN",
 ];
 
 const PRICE_TYPES = ["fixed", "per_hour", "per_event", "per_guest"] as const;
 const SERVICE_FORMATS = ["venue", "travel", "both"] as const;
+
+/**
+ * Server-side resolution provider_role (Gate 19).
+ * Раньше значение приходило от клиента без проверки: провайдер мог пометить
+ * объявление чужой ролью (например FOOD_SERVICE → provider_role="VENUE_OWNER"),
+ * что ломало фильтры и профили провайдеров.
+ *
+ * Правила:
+ *  - роль принимается ТОЛЬКО если она входит в фактические активные роли пользователя;
+ *  - иначе берётся первая роль пользователя из SERVICE_PROVIDER_ROLES;
+ *  - ничего не подошло → "ANIMATOR_AGENCY" (исторический дефолт схемы).
+ */
+export async function resolveProviderRole(
+  userId: string,
+  requested: unknown
+): Promise<user_role> {
+  const roles = await getUserRoles(userId);
+  const providerRoles = roles.filter((r) => SERVICE_PROVIDER_ROLES.includes(r));
+  if (
+    typeof requested === "string" &&
+    requested.length <= 40 &&
+    roles.includes(requested as user_role)
+  ) {
+    return requested as user_role;
+  }
+  return providerRoles[0] ?? "ANIMATOR_AGENCY";
+}
 
 const MAX_PRICE = 100_000_000; // 1 000 000 ₽ в копейках
 const MAX_TITLE = 200;
@@ -229,10 +257,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     const insertData = {
       provider_id: user.id,
-      provider_role:
-        typeof body.provider_role === "string" && body.provider_role.length <= 40
-          ? body.provider_role
-          : "ANIMATOR_AGENCY",
+      // Server-side enforcement (Gate 19): provider_role больше не доверяем клиенту —
+      // принимаем только роль из фактических активных ролей пользователя (иначе
+      // провайдер мог пометить объявление чужой ролью). ADMIN может выбрать роль явно.
+      provider_role: await resolveProviderRole(user.id, body.provider_role),
       title,
       description,
       category: String(body.category).trim(),

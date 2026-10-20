@@ -15,6 +15,7 @@ import {
   RecreationCenterDashboard,
   KidsClubDashboard,
   InspectorDashboard,
+  FloristDashboard,
 } from "@/components/dashboard/extra-dashboards-v2";
 import {
   LayoutDashboard, Settings, LogOut, Star, TrendingUp, DollarSign,
@@ -868,6 +869,8 @@ export function ExtraDashboards() {
     INSPECTOR: () => <InspectorDashboard />,
     // ВЛАДЕЛЕЦ ПЛОЩАДКИ — полноценный дашборд с CRUD услуг/прайсов (был осиротевшим)
     VENUE_OWNER: () => <VenueOwnerDashboard />,
+    // ФЛОРИСТ (Gate 19, P1) — реальные объявления + входящие брони
+    FLORIST: () => <FloristDashboard />,
   };
 
   const DashboardComponent = roleMap[role];

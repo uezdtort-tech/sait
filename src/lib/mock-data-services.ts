@@ -791,6 +791,23 @@ export const SERVICE_CATEGORIES = [
   { slug: "masterclass", name: "Мастер-классы", icon: "🧑‍🍳", group: "Площадки и развлечения" },
   { slug: "trampoline", name: "Батуты и аттракционы", icon: "🤸", group: "Площадки и развлечения" },
   { slug: "kids_room", name: "Детские комнаты", icon: "🧸", group: "Площадки и развлечения" },
+  { slug: "recreation", name: "Загородные клубы и базы отдыха", icon: "🌲", group: "Площадки и развлечения" },
+  // — Флористика (Gate 19, P1) —
+  { slug: "florist_bouquets", name: "Букеты", icon: "💐", group: "Флористика" },
+  { slug: "florist_wedding", name: "Свадебная флористика", icon: "👰", group: "Флористика" },
+  { slug: "florist_table", name: "Оформление столов", icon: "🕯️", group: "Флористика" },
+  { slug: "florist_photozone", name: "Оформление фотозон", icon: "🌸", group: "Флористика" },
+  { slug: "florist_arch", name: "Арки и церемонии", icon: "⛩️", group: "Флористика" },
+  { slug: "florist_corporate", name: "Корпоративная флористика", icon: "🏢", group: "Флористика" },
+  // — Кейтеринг (Gate 19, P1) —
+  { slug: "catering", name: "Кейтеринг", icon: "🍽️", group: "Кейтеринг" },
+  { slug: "catering_mobile_bar", name: "Мобильные бары", icon: "🍹", group: "Кейтеринг" },
+  // — Event-услуги (Gate 19, §6.6) —
+  { slug: "organization", name: "Организация праздников под ключ", icon: "🎪", group: "Event-услуги" },
+  { slug: "equipment_rental", name: "Аренда мебели и оборудования", icon: "🪑", group: "Event-услуги" },
+  { slug: "wholesale", name: "Опт и поставки для HoReCa", icon: "📦", group: "Event-услуги" },
+  // — Фото (Gate 19, §6.7) —
+  { slug: "photobooth", name: "Фотобудки и моментальная печать", icon: "📸", group: "Профессионалы" },
 ] as const;
 
 export const SERVICE_GROUPS = [
@@ -800,6 +817,9 @@ export const SERVICE_GROUPS = [
   "Профессионалы",
   "Площадки и развлечения",
   "Печать на пряниках и бумаге",
+  "Флористика",
+  "Кейтеринг",
+  "Event-услуги",
 ];
 
 export const PRICE_UNIT_LABELS: Record<string, string> = {

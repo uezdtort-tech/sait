@@ -29,6 +29,7 @@ import {
   Users, Calendar, MapPin, Package, Eye, Edit, Plus, AlertTriangle,
   ShieldCheck, FileText, Building2, Cake, Gift, Award, CheckCircle2,
   Clock, Sparkles, Building, Baby, Users2, Music, Gamepad2,
+  Flower2,
   Database, Lock, ShieldAlert, FileSearch, AlertCircle,
 } from "lucide-react";
 import { formatCurrency, formatDate } from "@/lib/finance";
@@ -1015,6 +1016,147 @@ export function InspectorDashboard() {
               <div className="font-medium text-emerald-600">✓ Разрешено</div>
             </div>
           </div>
+        </Card>
+      )}
+    </DashboardShell>
+  );
+}
+
+// ==================== FLORIST (Gate 19, P1 — флористика как полноценное направление) ====================
+/**
+ * Кабинет флориста — без вымышленной статистики (в отличие от старых
+ * extra-дашбордов): обзор считает реальные объявления и брони через API,
+ * объявления — общий ServicesManager (CRUD /api/services), брони —
+ * GET /api/services/bookings (mine + incoming).
+ */
+type ServiceBookingRow = {
+  id: string;
+  service_product_id: string;
+  user_id: string;
+  provider_id: string;
+  booking_date: string;
+  start_time?: string | null;
+  status: string;
+  service_products?: { title?: string; price?: number } | null;
+};
+
+export function FloristDashboard() {
+  const { user, logout } = useAppStore();
+  const [tab, setTab] = useState("overview");
+  const [servicesCount, setServicesCount] = useState<number | null>(null);
+  const [incoming, setIncoming] = useState<ServiceBookingRow[]>([]);
+  const [mineBookings, setMineBookings] = useState<ServiceBookingRow[]>([]);
+  const [bookingsLoading, setBookingsLoading] = useState(false);
+
+  const loadOverview = React.useCallback(async () => {
+    try {
+      const res = await fetch("/api/services?mine=1&limit=100");
+      const data = (await res.json()) as { services?: unknown[] };
+      setServicesCount(Array.isArray(data.services) ? data.services.length : 0);
+    } catch {
+      setServicesCount(0);
+    }
+  }, []);
+
+  const loadBookings = React.useCallback(async () => {
+    setBookingsLoading(true);
+    try {
+      const res = await fetch("/api/services/bookings");
+      const data = (await res.json()) as { mine?: ServiceBookingRow[]; incoming?: ServiceBookingRow[] };
+      setMineBookings(Array.isArray(data.mine) ? data.mine : []);
+      setIncoming(Array.isArray(data.incoming) ? data.incoming : []);
+    } catch {
+      setIncoming([]);
+      setMineBookings([]);
+    } finally {
+      setBookingsLoading(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (!user) return;
+    if (tab === "overview") void loadOverview();
+    if (tab === "bookings") void loadBookings();
+  }, [tab, user, loadOverview, loadBookings]);
+
+  if (!user) {
+    return (
+      <div className="container mx-auto px-4 py-20 text-center">
+        <Button onClick={() => useAppStore.getState().setAuthModalOpen(true)}>Войти</Button>
+      </div>
+    );
+  }
+
+  const tabs = [
+    { id: "overview", label: "Обзор", icon: LayoutDashboard },
+    { id: "listings", label: "Объявления", icon: Package },
+    { id: "bookings", label: "Заявки", icon: Calendar },
+  ];
+
+  return (
+    <DashboardShell
+      user={user}
+      logout={logout}
+      title="Кабинет флориста"
+      role="FLORIST"
+      icon={Flower2}
+      gradient="from-emerald-500 via-green-500 to-lime-500"
+      tabs={tabs}
+      activeTab={tab}
+      onTab={setTab}
+    >
+      {tab === "overview" && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+            <StatCard icon={Package} label="Активных объявлений" value={servicesCount === null ? "…" : String(servicesCount)} color="text-emerald-500" />
+            <StatCard icon={Calendar} label="Входящие заявки" value={String(incoming.length)} color="text-amber-500" />
+            <StatCard icon={CheckCircle2} label="Мои брони" value={String(mineBookings.length)} color="text-blue-500" />
+          </div>
+          <Card className="p-5 border-border/60">
+            <h3 className="font-semibold mb-2">Как это работает</h3>
+            <ul className="text-sm text-muted-foreground space-y-1.5 list-disc pl-5">
+              <li>Создавайте объявления (букеты, оформление, фотозоны) во вкладке «Объявления» — фото загружаются в Storage.</li>
+              <li>Покупатели отправляют заявки на дату — они появляются во вкладке «Заявки» со статусом pending.</li>
+              <li>Подтверждение брони — вручную после согласования: платформа не подтверждает дату автоматически.</li>
+            </ul>
+          </Card>
+        </div>
+      )}
+
+      {tab === "listings" && <ServicesManager />}
+
+      {tab === "bookings" && (
+        <Card className="p-5 border-border/60">
+          <h3 className="font-semibold mb-3">Заявки и брони</h3>
+          {bookingsLoading ? (
+            <div className="text-sm text-muted-foreground py-6 text-center">Загрузка…</div>
+          ) : incoming.length === 0 && mineBookings.length === 0 ? (
+            <EmptyState
+              icon={Calendar}
+              title="Заявок пока нет"
+              text="Заявки покупателей на ваши услуги появятся здесь. Убедитесь, что объявления активны."
+            />
+          ) : (
+            <div className="space-y-2">
+              {[
+                ...incoming.map((b) => ({ ...b, kind: "incoming" as const })),
+                ...mineBookings.map((b) => ({ ...b, kind: "mine" as const })),
+              ].map((b) => (
+                <div key={`${b.kind}-${b.id}`} className="flex items-center gap-3 p-3 border-b last:border-0">
+                  <Calendar className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <div className="flex-1 min-w-0">
+                    <div className="text-sm font-medium truncate">
+                      {b.service_products?.title || "Услуга"}
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      {formatDate(b.booking_date)} {b.start_time ? `• ${b.start_time}` : ""} • {b.kind === "incoming" ? "входящая заявка" : "ваша бронь"}
+                    </div>
+                  </div>
+                  <Badge variant="outline">{b.status}</Badge>
+                </div>
+              ))}
+            </div>
+          )}
         </Card>
       )}
     </DashboardShell>

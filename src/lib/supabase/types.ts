@@ -36,6 +36,7 @@ export type user_role =
   | "EVENT_ORGANIZER"
   | "PICKUP_POINT"
   | "WHOLESALER"
+  | "FLORIST"
   | "INSPECTOR"
   // Новые роли v2.0 (PDF-спецификация «Архитектура ролевой экосистемы»):
   | "RECIPE_DEVELOPER"   // Создаёт авторские рецепты, получает роялти с продаж
@@ -49,7 +50,7 @@ export type user_role =
  */
 export const ROLE_GROUPS = {
   CUSTOMERS: ["CUSTOMER", "CORPORATE_CLIENT", "GUEST"] as const,
-  EXECUTORS: ["CONFECTIONER", "COURIER", "STUDIO", "ANIMATOR_AGENCY", "RECREATION_CENTER", "KIDS_CLUB"] as const,
+  EXECUTORS: ["CONFECTIONER", "COURIER", "STUDIO", "ANIMATOR_AGENCY", "RECREATION_CENTER", "KIDS_CLUB", "FLORIST"] as const,
   PARTNERS: ["SUPPLIER", "WHOLESALER", "VENUE_OWNER"] as const,
   CONTROL: ["MODERATOR", "QUALITY_INSPECTOR", "NUTRITIONIST", "CERTIFICATION_AGENT", "INSPECTOR"] as const,
   CONTENT: ["BLOGGER", "COPYWRITER", "TASTER"] as const,

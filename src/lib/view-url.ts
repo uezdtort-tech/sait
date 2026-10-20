@@ -154,5 +154,6 @@ export const dashboardViewByRole: Partial<Record<Role, string>> = {
   ANIMATOR_AGENCY: "dashboard-extra",
   RECREATION_CENTER: "dashboard-extra",
   KIDS_CLUB: "dashboard-extra",
+  FLORIST: "dashboard-extra",
   INSPECTOR: "dashboard-extra",
 };

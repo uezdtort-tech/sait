@@ -156,6 +156,7 @@ const DASHBOARD_MAP: Record<string, ViewKey> = {
   ANIMATOR_AGENCY: "dashboard-animator-agency",
   RECREATION_CENTER: "dashboard-recreation-center",
   KIDS_CLUB: "dashboard-kids-club",
+  FLORIST: "dashboard-extra",
 };
 
 const ROLE_LABELS: Record<string, string> = {
@@ -185,6 +186,7 @@ const ROLE_LABELS: Record<string, string> = {
   ANIMATOR_AGENCY: "Агентство аниматоров",
   RECREATION_CENTER: "Развлекательный центр",
   KIDS_CLUB: "Детский клуб",
+  FLORIST: "Кабинет флориста",
 };
 
 export function Header() {

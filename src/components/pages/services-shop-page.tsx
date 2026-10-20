@@ -265,7 +265,11 @@ export function ServicesShopPage() {
             ? Math.round(product.price * (1 - shop.platformDiscount / 100))
             : product.price;
           const inCart = cart.some((c) => c.productId === product.id);
-          const isService = ["animator_clown", "animator_hero", "animator_show", "animator_facepaint", "animator_quest", "photographer", "videographer", "music", "host"].includes(product.category);
+          // Gate 19: список больше не хардкод — всё, что не «печать» (товар),
+          // является услугой, бронируемой на дату (флористика/кейтеринг/фото и т.д.)
+          const isService =
+            SERVICE_CATEGORIES.some((c) => c.slug === product.category) &&
+            !String(product.category).startsWith("print_");
           return (
             <Card key={product.id} className="overflow-hidden p-0 hover:shadow-lg transition-shadow flex flex-col">
               <div className="relative aspect-video bg-muted overflow-hidden">

@@ -27,6 +27,7 @@ export type Role =
   | "ANIMATOR_AGENCY"
   | "RECREATION_CENTER"
   | "KIDS_CLUB"
+  | "FLORIST"
   | "INSPECTOR";
 
 export interface User {
@@ -390,6 +391,7 @@ export type ServiceCategory =
   | "animator_quest" // квесты
   | "photographer" // фотограф
   | "videographer" // видеограф
+  | "photobooth" // фотобудки и моментальная печать
   | "music" // музыканты, диджей
   | "host" // ведущий
   | "print_gingerbread" // печать на пряниках
@@ -404,6 +406,18 @@ export type ServiceCategory =
   | "masterclass" // мастер-классы (кондитерские, творческие)
   | "trampoline" // батуты и аттракционы
   | "kids_room" // детские комнаты
+  | "florist_bouquets" // букеты
+  | "florist_wedding" // свадебная флористика
+  | "florist_table" // оформление столов
+  | "florist_photozone" // оформление фотозон
+  | "florist_arch" // арки и церемониальные композиции
+  | "florist_corporate" // корпоративная флористика
+  | "catering" // кейтеринг (банкетный фуршет)
+  | "catering_mobile_bar" // мобильные бары и безалкогольные станции
+  | "equipment_rental" // аренда мебели и оборудования
+  | "organization" // организация праздников под ключ (категория из seed/API)
+  | "recreation" // загородные клубы и базы отдыха (категория из seed/API)
+  | "wholesale" // опт и поставки для HoReCa (категория из seed/API)
   | "other";
 
 export type ServiceUnit = "hour" | "item" | "set" | "event" | "sqm" | "sheet";
