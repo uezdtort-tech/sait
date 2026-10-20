@@ -685,3 +685,126 @@ Build verification: PENDING exact-SHA build verification (требуется pus
 Production configuration: READY-AS-TEMPLATE — robots/noindex гейт корректен; нужен домен + NEXT_PUBLIC_APP_URL при сборке + таблица env из 18.5
 Release permission: BLOCKED BY OWNER — команда: git push origin aec9094:refs/heads/release-candidate/gate-18 + PR → main (ci.yml 7 jobs + e2e.yml на headSHA)
 ```
+
+---
+
+# GATE 19 — Завершение и развитие: B2B-расширение, Event Planner, n8n-надёжность
+
+Дата: 2026-10-20 · Ветка: release-candidate/gate-19 · BASE: 3d0cb54 (Gate 18) · FINAL: f29d7aa (код: a3a0218)
+
+## A. Executive summary
+
+```text
+Actual HEAD: a3a0218 (release-candidate/gate-19; docs f29d7aa)
+Working branch: release-candidate/gate-19 (main не изменён = 5ad34c6)
+Product verdict: GO WITH CONDITIONS (код/тесты завершены; build+публикация — за владельцем)
+Production build: UNVERIFIED (локальный build запрещён политикой sandbox; CI требует push)
+Supabase database: WORKING (embedded PG; +миграции 0061, 0062 применены; RLS owner-only подтверждён)
+Supabase storage: WORKING (шим на диск; upload-пути 4/4 baseline)
+n8n: WORKING IN TEST (доставка исправлена: res.ok→dead-letter, eventId; env-контракт в шаблонах)
+B2B expansion: IMPLEMENTED — флористика (роль+категории+дашборд+сиды), кейтеринг/event-услуги/фото (категории+сиды), Event Planner MVP (БД+API+UI, live-verified)
+```
+
+## B. Root causes (группировка)
+
+1. **RC1 — «два словаря категорий»**: TS ServiceCategory (animator_*) vs сиды БД (animators/show/catering) — чипы фильтров /services-shop всегда 0, бейджи без имён. Фикс: выравнивание сидов (0061) + расширение TS-словаря + тест консистентности.
+2. **RC2 — «доверие клиенту в provider_role»**: POST /api/services принимал provider_role из тела без проверки → услуги под чужой ролью. Фикс: server-side enforcement по фактическим ролям пользователя.
+3. **RC3 — «тихая потеря событий n8n»**: emitEvent не проверял res.ok (404/500 = «успех»); dead-letter только на сетевых сбоях. Фикс: res.ok→dead-letter + eventId.
+4. **RC4 — «хардкод домена/порта»**: email-ссылки https://conditera.ru; returnUrl-allowlist без NEXT_PUBLIC_APP_URL; resolveSupabaseServerUrl захардкожен на :3000 (ломает не-3000 инстансы). Фикс: env-первоисточники везде.
+5. **RC5 — «auth-разрыв автоматизации»**: JSON-workflows n8n получали 401 на /api/notifications/send. Фикс: service-ветки X-N8N-Secret/X-Cron-Secret.
+
+## C. Исправления и добавления (fix-report)
+
+```text
+1. Problem: услуги теряли категорию фильтра / чужая provider_role
+   Root cause: RC1+RC2
+   Files: supabase/migrations/0061, seed_vitrine.sql, types.ts, mock-data-services.ts, api/services/route.ts, services-shop-page.tsx
+   Commit: 601973b (B2)
+   Regression: service-categories.test.ts (3), services-provider-role.test.ts (5); Vitest 1131/1131
+   Result: чипы фильтров работают (live: category=florist_bouquets→200), роль выводится из JWT
+
+2. Problem: нет флористики как направления; Event Planner отсутствует
+   Root cause: функциональный гэп
+   Files: 0061 (роль), 0062 (event_plans+items RLS), api/event-plans/*, extra-dashboards-v2 (FloristDashboard), customer-dashboard-v2 (таб), seed_vitrine (7 услуг), setup.mjs (florist@demo.ru)
+   Commit: 601973b, 9408fa9 (B3)
+   Regression: event-plans.test.ts (14); live: create 201/confirm 200/cancelled-terminal 422/stranger 404
+   Result: флористика/кейтеринг/event-услуги/фото — полноценные сценарии; план праздника с независимыми статусами компонентов
+
+3. Problem: n8n-доставка теряла события молча; env-шаблон вводил в заблуждение
+   Root cause: RC3+RC5+мёртвые env-имена
+   Files: src/lib/n8n.ts, .env*.example, api/notifications/send/route.ts, automation/n8n-webhook-order-telegram.json
+   Commit: 81d5e67 (B1)
+   Regression: n8n.test.ts (5)
+   Result: не-2xx → dead-letter c eventId; служебная auth для n8n/cron; workflow совместим с emitEvent
+
+4. Problem: email/returnUrl/supabase-URL прибиты к домену/порту
+   Root cause: RC4
+   Files: src/lib/email.ts, email-confectioner.ts, validation-schemas.ts, supabase/url.ts
+   Commit: 81d5e67 + 9408fa9
+   Regression: существующие 62 теста validation-schemas — зелёные
+   Result: NEXT_PUBLIC_APP_URL управляет ссылками/allowlist; PORT уважается шимом
+
+5. Problem (найдено, НЕ исправлено — вне полномочий): refund-модерация admin (P-11)
+   Root cause: финполитика = владелец
+   Files: — (план готов в отчёте Gate 18.4)
+   Result: UNCHANGED — требует решения владельца
+```
+
+## D. Что добавлено для бизнеса
+
+- **Флористика** (P1, §6.3): роль FLORIST с саморегистрацией, кабинет с реальными объявлениями/заявками, 6 категорий (букеты, свадебная, столы, фотозоны, арки, корпоративная), 4 демо-предложения, заявки через существующий service_bookings (честный pending — без фиктивного подтверждения дат).
+- **Кейтеринг и event-услуги** (P1, §6.6): категории catering/catering_mobile_bar/equipment_rental/organization/recreation/wholesale + 3 демо-предложения.
+- **Фото** (§6.7): photobooth-категория + демо.
+- **Event Planner** (§10, упрощённый этап): план праздника из компонентов (услуга/площадка/товар/заявка/своё) с независимыми статусами поставщиков (draft→requested→confirmed/declined; cancelled терминален; повтор заявки после отказа), целевой бюджет с контролем превышения, суммы считаются сервером; НЕ единый checkout (финансового эффекта нет — осознанное ограничение этапа).
+- **Ограничения**: глубокая витрина площадок (типы/банкетные пакеты) — venues-модель существует, подтипы не формализованы (BACKLOG); рейтиги/availability не фиктивны — только реальные данные.
+
+## E. Состояние интеграций
+
+| Компонент | Статус |
+|---|---|
+| PostgreSQL/Supabase DATABASE | WORKING (embedded PG 54329; +0061/0062; RLS подтверждён) |
+| Supabase Storage | WORKING (шим на диск; 4/4 upload baseline) |
+| API (PostgREST-шим) | WORKING; PORT-aware (фикс 9408fa9) |
+| n8n (исходящие) | WORKING IN TEST — emitEvent с res.ok+eventId; без N8N_WEBHOOK_BASE_URL — честный no-op |
+| n8n (входящие) | WORKING IN TEST (X-N8N-Secret; обработка = audit_log) |
+| Уведомления | in_app WORKING; email/push/sms — NO-OP WITHOUT CREDS (graceful); service-auth для n8n добавлен |
+| Платежи YooKassa | WORKING IN TEST (sandbox; live-ключи → владелец); зоны diff-пусты vs Gate 16 |
+| Realtime (socket.io :3030) | WORKING — chat gate 48/48 |
+| OAuth | NOT IMPLEMENTED (501-stub без кредов) |
+
+## F. Production blockers
+
+1. **Exact-SHA production build** — UNVERIFIED: локальный build запрещён политикой; CI (ci.yml 7 jobs + e2e.yml) запускается только после push+PR. Действие владельца: push release-candidate/gate-19 → PR → зелёный CI на headSHA.
+2. **Release permission** — BLOCKED BY OWNER (push/PR/merge/deploy).
+3. **Прод-домен + env** — OWNER INPUT: NEXT_PUBLIC_APP_URL (управляет robots/noindex-гейтом, email-ссылками, returnUrl-allowlist), N8N_WEBHOOK_BASE_URL(+ /webhook)/N8N_WEBHOOK_SECRET, SMTP_*, YOOKASSA live-ключи. Таблица — Gate 18.5 (актуальна).
+
+## G. Рекомендации владельцу (максимум 5)
+
+| # | Приоритет | Решение | Обоснование / Evidence |
+|---|---|---|---|
+| 1 | P0 | Разрешить push release-candidate/gate-19 → PR → main; CI снимет build-блокер на точном SHA | 1131/1131 Vitest, E2E 74+ прохождений, chat 48/48, scan real=0 на a3a0218 |
+| 2 | P0 | Задать прод-домен + NEXT_PUBLIC_APP_URL при сборке | robots/noindex-гейт запекается на build; email/returnUrl теперь следуют env (Gate 19 фиксы) |
+| 3 | P1 | Решить финконтур: live-ключи YooKassa + P-11 admin-модерация возвратов (план Gate 18.4) | sandbox ≠ production; модерация возвратов — недостающее звено requested→rejected |
+| 4 | P1 | Отключить внешний «flipper» (auto-checkout main) на платформе | 2 инцидента за сессию: B2 ушёл на main; восстановление потребовало cherry-pick |
+| 5 | P2 | BACKLOG: подтипы площадок (venue_type), отложенные категории §6.8 (подарки/полиграфия/транспорт) после анализа спроса |venues-модель готова к расширению; принцип «не создавать пустые категории» соблюдён |
+
+## H. Git report
+
+```text
+BASE SHA: 3d0cb54 (Gate 18 final)
+FINAL SHA: f29d7aa (последний docs; последний код: a3a0218)
+WORKING BRANCH: release-candidate/gate-19
+COMMITS CREATED: 81d5e67 (B1 integrations), 601973b (B2 florist+categories), 9408fa9 (B3 event-planner), a3a0218 (test roles), f29d7aa (docs)
+PRE-EXISTING CHANGES: drift #14 — 4 upload-файла удалены между сессиями (восстановлены по прецеденту self-heal до начала работ)
+PROTECTED FILES: 4/4 blob baseline (cb23e5dd/06b49c3c/f6c52a42/ec9f8efc)
+MAIN MODIFIED: NO (инцидент: B2 попал на main из-за флиппера → восстановлен branch -f + cherry-pick; main = 5ad34c6)
+PUSH: NOT PERFORMED
+PR: NOT PERFORMED
+MERGE: NOT PERFORMED
+DEPLOY: NOT PERFORMED
+WORKTREE: CLEAN (release-candidate/gate-19 @ f29d7aa)
+```
+
+## I. Финальное решение
+
+**GO WITH CONDITIONS** — код/тесты/интеграции завершены и верифицированы на финальном SHA; условия: (1) exact-SHA production build через CI после публикации, (2) прод-домен/env от владельца, (3) финконтур (live-ключи, P-11) — решение владельца. Продукт НЕ объявляется готовым к production до подтверждения сборки на целевом SHA.
