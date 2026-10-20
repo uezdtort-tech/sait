@@ -92,14 +92,22 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<N
     // n8n: order.cancelled (fail-safe, после успешной CAS-отмены)
     void emitEvent("order.cancelled", { orderId }).catch(() => {});
 
-    // Status history
-    await supabaseAdmin.from("order_status_history").insert({
-      order_id: orderId,
-      status: "CANCELLED",
-      changed_by: user.id,
-      comment: reason || null,
-      created_at: new Date().toISOString(),
-    });
+    // Status history — колонки по миграции 0006 (status_from/status_to);
+    // прежде писалась несуществующая колонка `status` → insert падал и отмена
+    // терялась из истории (Gate 20 D1). Ошибка журнала не роняет отмену —
+    // статус заказа источник истины (паритет с PATCH-роутом, Этап 10 §A2).
+    const { error: cancelHistoryError } = await supabaseAdmin
+      .from("order_status_history")
+      .insert({
+        order_id: orderId,
+        status_from: order.status,
+        status_to: "CANCELLED",
+        changed_by: user.id,
+        comment: reason || null,
+      });
+    if (cancelHistoryError) {
+      console.error("[orders/:id/cancel] history insert failed:", cancelHistoryError.message);
+    }
 
     // Refund if paid (non-blocking) — только по реальному платежу провайдера
     // (статуса "paid" не существует; деньги получены = escrow | succeeded)
