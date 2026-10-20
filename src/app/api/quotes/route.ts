@@ -110,16 +110,57 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       throw new HttpError(500, "DB error", insertError.message);
     }
 
-    // Уведомить кондитеров (non-blocking)
-    body.confectioner_ids.forEach((confId) => {
-      supabaseAdmin.from("notifications").insert({
-        user_id: null,
-        type: "new_quote_request",
-        title: "Новый запрос на торт!",
-        body: `Запрос от ${user.name || "покупателя"} в г. ${body.city}. Срок: ${body.delivery_date || "не указан"}`,
-        data: { quote_request_id: quoteRequest.id, confectioner_id: confId },
-      }).then(() => {}, () => {});
-    });
+    // Уведомить кондитеров. Gate 20 B1: прежде insert шёл с user_id: null
+    // (NOT NULL по 0010) и колонкой `data` (в схеме `metadata`) внутри
+    // forEach без await — все уведомления молча падали. Теперь получатели
+    // резолвятся через confectioners (confectioner_ids → userId), ошибки
+    // фиксируются в server-side логе, но основной ответ не роняется.
+    const { data: recipientRows, error: recipientsError } = await supabaseAdmin
+      .from("confectioners")
+      .select("id, userId")
+      .in("id", body.confectioner_ids);
+
+    if (recipientsError) {
+      console.error(
+        `[quotes] recipients lookup failed for quote_request ${quoteRequest.id}:`,
+        recipientsError.message
+      );
+    }
+
+    const recipients = (recipientRows || []).filter((r) => Boolean(r.userId));
+    if (recipients.length < body.confectioner_ids.length) {
+      console.warn(
+        `[quotes] quote_request ${quoteRequest.id}: ${body.confectioner_ids.length - recipients.length} из ${body.confectioner_ids.length} кондитеров без профиля/userId — уведомление не отправлено`
+      );
+    }
+
+    const notificationResults = await Promise.allSettled(
+      recipients.map((recipient) =>
+        supabaseAdmin.from("notifications").insert({
+          user_id: recipient.userId,
+          type: "new_quote_request",
+          title: "Новый запрос на торт!",
+          body: `Запрос от ${user.name || "покупателя"} в г. ${body.city}. Срок: ${body.delivery_date || "не указан"}`,
+          metadata: { quote_request_id: quoteRequest.id, confectioner_id: recipient.id },
+        })
+      )
+    );
+
+    const failedNotifications = notificationResults.filter(
+      (r) => r.status === "rejected" || (r.status === "fulfilled" && r.value.error)
+    );
+    if (failedNotifications.length > 0) {
+      console.error(
+        `[quotes] notifications failed for quote_request ${quoteRequest.id}: ${failedNotifications.length}/${recipients.length}`,
+        JSON.stringify(
+          failedNotifications.map((r) =>
+            r.status === "rejected"
+              ? (r.reason as Error)?.message
+              : (r as PromiseFulfilledResult<{ error: { message: string } }>).value.error?.message
+          )
+        )
+      );
+    }
 
     return NextResponse.json(
       {
