@@ -47,6 +47,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { verifyCronSecret, cronUnauthorized } from "@/lib/cron-auth";
 import { computeOrderPayout } from "@/lib/payout-math";
+import { recordCronRun } from "@/lib/cron-runs";
 
 export const runtime = "nodejs";
 
@@ -303,20 +304,16 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       }
     }
 
-    // Записываем статус в /api/cron/status (non-blocking)
+    // Записываем статус в журнал прогонов — ПРЯМОЙ вызов модуля cron-runs
+    // вместо HTTP self-call на ${NEXT_PUBLIC_APP_URL}/api/cron/status
+    // (Gate 20 G9.8: self-call зависел от env и делал лишний сетевой хоп;
+    // семантика та же — та же строка site_settings, тот же лимит 50).
     try {
-      await fetch(`${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/api/cron/status`, {
-        method: "POST",
-        headers: {
-          "X-Cron-Secret": process.env.CRON_SECRET || "",
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          workflow: "escrow-release",
-          status: "success",
-          duration: 0,
-          sent: results.released,
-        }),
+      await recordCronRun({
+        workflow: "escrow-release",
+        status: "success",
+        duration: 0,
+        sent: results.released,
       });
     } catch {
       // cron-status недоступен — не критично

@@ -3,107 +3,55 @@
  * POST /api/cron/status            — record a cron run (called by n8n after each workflow)
  *
  * Stores the most recent 50 cron run summaries in a `site_settings` row
- * (key: cron_runs), so the admin dashboard can show execution history.
+ * (key: cron_runs) — чтение/запись через общий модуль src/lib/cron-runs.ts
+ * (его же напрямую вызывают серверные cron-роуты вместо HTTP self-call,
+ * Gate 20 G9.8), so the admin dashboard can show execution history.
  *
- * Auth: X-Cron-Secret header (CRON_SECRET env var)
+ * Auth:
+ *   • POST — только X-Cron-Secret (CRON_SECRET env var);
+ *   • GET  — X-Cron-Secret ИЛИ admin-сессия с ролью ADMIN/SUPER_ADMIN
+ *     (Gate 20: прежде достаточно было наличия любого Authorization-заголовка).
  *
  * Соответствует таблице: site_settings (миграция 0001)
- * Использует supabase-js напрямую (v2.0, без Prisma shim).
  */
 import { NextRequest, NextResponse } from "next/server";
-import { supabaseAdmin } from "@/lib/supabase/admin";
-import { verifyCronSecret, cronUnauthorized } from "@/lib/cron-auth";
+import {
+  verifyCronSecret,
+  cronUnauthorized,
+} from "@/lib/cron-auth";
+import {
+  loadCronRuns,
+  recordCronRun,
+  type CronRunRecord,
+} from "@/lib/cron-runs";
+import { getUserFromRequest } from "@/lib/auth";
+import { requireAnyRole } from "@/lib/role-guards";
 
 export const runtime = "nodejs";
-
-const SETTING_KEY = "cron_runs";
-const MAX_LOGS = 50;
-
-interface CronRun {
-  workflow: string;
-  status: "success" | "failed" | "running";
-  timestamp: string;
-  duration?: number;
-  sent?: number;
-  notified?: number;
-  totalPoints?: number;
-  errorMessage?: string;
-}
-
-/**
- * Загрузить последние записи cron из site_settings.
- */
-async function loadCronRuns(): Promise<CronRun[]> {
-  const { data, error } = await supabaseAdmin
-    .from("site_settings")
-    .select("value")
-    .eq("key", SETTING_KEY)
-    .maybeSingle();
-
-  if (error || !data) {
-    return [];
-  }
-
-  try {
-    const parsed = JSON.parse(data.value as string);
-    if (Array.isArray(parsed)) {
-      return parsed as CronRun[];
-    }
-    return [];
-  } catch {
-    return [];
-  }
-}
-
-/**
- * Сохранить массив cron-записей в site_settings через upsert.
- */
-async function saveCronRuns(runs: CronRun[]): Promise<void> {
-  const { error } = await supabaseAdmin
-    .from("site_settings")
-    .upsert(
-      {
-        key: SETTING_KEY,
-        value: JSON.stringify(runs),
-        category: "cron",
-        description: "Cron workflow execution logs (last 50)",
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "key" }
-    );
-
-  if (error) {
-    console.error("[cron/status] save error:", error.message);
-    throw error;
-  }
-}
 
 /**
  * GET /api/cron/status — вернуть список последних cron runs.
  */
 export async function GET(req: NextRequest): Promise<NextResponse> {
-  // Allow both CRON_SECRET and admin JWT for this endpoint
-  const isCron = verifyCronSecret(req);
-  if (!isCron) {
-    const authHeader = req.headers.get("Authorization");
-    if (!authHeader) {
+  if (!verifyCronSecret(req)) {
+    const user = await getUserFromRequest(req);
+    if (!user) {
       return new NextResponse(cronUnauthorized().body, {
         status: 401,
         headers: { "Content-Type": "application/json" },
       });
     }
-    // TODO: verify admin JWT and check role IN ('ADMIN', 'SUPER_ADMIN')
+    const guard = await requireAnyRole(user.id, ["ADMIN", "SUPER_ADMIN"]);
+    if (guard) return guard as unknown as NextResponse;
   }
 
   try {
     const runs = await loadCronRuns();
     return NextResponse.json({ runs, total: runs.length });
-  } catch (error: any) {
-    console.error("GET /api/cron/status error:", error?.message);
-    return NextResponse.json(
-      { error: "Internal error", details: error?.message },
-      { status: 500 }
-    );
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error("GET /api/cron/status error:", message);
+    return NextResponse.json({ error: "Internal error" }, { status: 500 });
   }
 }
 
@@ -129,10 +77,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   try {
     const body = await req.json();
-    const newRun: CronRun = {
+    const run = {
       workflow: String(body.workflow || "unknown"),
-      status: ["success", "failed", "running"].includes(body.status) ? body.status : "success",
-      timestamp: new Date().toISOString(),
+      status: (["success", "failed", "running"].includes(body.status)
+        ? body.status
+        : "success") as CronRunRecord["status"],
       duration: typeof body.duration === "number" ? body.duration : undefined,
       sent: typeof body.sent === "number" ? body.sent : undefined,
       notified: typeof body.notified === "number" ? body.notified : undefined,
@@ -140,21 +89,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       errorMessage: typeof body.errorMessage === "string" ? body.errorMessage : undefined,
     };
 
-    // Load existing logs
-    const runs = await loadCronRuns();
+    await recordCronRun(run);
 
-    // Prepend new run and trim to MAX_LOGS
-    runs.unshift(newRun);
-    const trimmedRuns = runs.slice(0, MAX_LOGS);
-
-    await saveCronRuns(trimmedRuns);
-
-    return NextResponse.json({ success: true, run: newRun });
-  } catch (error: any) {
-    console.error("POST /api/cron/status error:", error?.message);
-    return NextResponse.json(
-      { error: "Internal error", details: error?.message },
-      { status: 500 }
-    );
+    return NextResponse.json({ success: true, run: { ...run, timestamp: new Date().toISOString() } });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error("POST /api/cron/status error:", message);
+    return NextResponse.json({ error: "Internal error" }, { status: 500 });
   }
 }

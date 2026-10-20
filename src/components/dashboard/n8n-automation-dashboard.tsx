@@ -11,6 +11,7 @@
  *   - Import instructions for actual n8n
  */
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -43,11 +44,11 @@ import {
 } from "lucide-react";
 import {
   WORKFLOWS,
-  MOCK_RECENT_RUNS,
   type Workflow,
   type WorkflowNode,
   type CronRun,
 } from "@/lib/n8n-workflows";
+import { getSessionAuthHeaders } from "@/lib/api-client";
 import { toast } from "sonner";
 
 const WORKFLOW_ICONS: Record<string, React.ElementType> = {
@@ -62,6 +63,27 @@ export function N8nAutomationDashboard() {
   const [simulateResult, setSimulateResult] = useState<
     Record<string, { users: number; sample?: unknown[] }>
   >({});
+
+  // Gate 20 G8: «История запусков» — реальные прогоны из GET /api/cron/status
+  // (тот же журнал, куда пишут n8n-воркфлоу и серверные cron-роуты).
+  // Фейковые MOCK_RECENT_RUNS удалены: пусто — честное «нет данных»,
+  // ошибка — честная ошибка с повтором, никаких выдуманных запусков.
+  const runsQuery = useQuery({
+    queryKey: ["cron-runs"],
+    queryFn: async (): Promise<CronRun[]> => {
+      const headers = await getSessionAuthHeaders();
+      const res = await fetch("/api/cron/status", {
+        headers,
+        credentials: "include",
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const body = (await res.json()) as { runs?: CronRun[] };
+      return body.runs || [];
+    },
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+    retry: 1,
+  });
 
   const handleSimulate = async (wf: Workflow) => {
     setSimulating(wf.id);
@@ -260,22 +282,42 @@ export function N8nAutomationDashboard() {
         })}
       </div>
 
-      {/* Recent runs */}
+      {/* Recent runs — реальные данные /api/cron/status (Gate 20 G8) */}
       <Card className="p-4">
         <div className="flex items-center justify-between mb-3">
           <h3 className="font-semibold flex items-center gap-2">
             <Activity className="h-5 w-5 text-primary" />
             История запусков
           </h3>
-          <Badge variant="outline" className="text-xs">
-            Последние 24 часа
-          </Badge>
+          {runsQuery.data && runsQuery.data.length > 0 && (
+            <Badge variant="outline" className="text-xs">
+              Последние {runsQuery.data.length}
+            </Badge>
+          )}
         </div>
-        <div className="space-y-2">
-          {MOCK_RECENT_RUNS.map((run, i) => (
-            <RunRow key={i} run={run} />
-          ))}
-        </div>
+        {runsQuery.isLoading ? (
+          <p className="text-sm text-muted-foreground">Загрузка истории запусков…</p>
+        ) : runsQuery.isError ? (
+          <div className="text-sm">
+            <p className="text-red-600">
+              Не удалось загрузить историю запусков: {String((runsQuery.error as Error)?.message || "ошибка")}
+            </p>
+            <Button variant="outline" size="sm" className="mt-2" onClick={() => runsQuery.refetch()}>
+              Повторить
+            </Button>
+          </div>
+        ) : !runsQuery.data || runsQuery.data.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            Нет данных о запусках: журнал наполняется, когда n8n-воркфлоу или
+            серверные cron-роуты отчитываются через POST /api/cron/status.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {runsQuery.data.map((run, i) => (
+              <RunRow key={`${run.workflow}-${run.timestamp}-${i}`} run={run} />
+            ))}
+          </div>
+        )}
       </Card>
 
       {/* Setup instructions */}

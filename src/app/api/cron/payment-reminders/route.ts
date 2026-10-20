@@ -21,6 +21,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { verifyCronSecret, cronUnauthorized } from "@/lib/cron-auth";
 import { sendPaymentReminder } from "@/lib/chat-automation";
+import { recordCronRun } from "@/lib/cron-runs";
 
 export const runtime = "nodejs";
 
@@ -87,20 +88,14 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       }
     }
 
-    // Записать статус в cron-status (non-blocking)
+    // Записать статус в журнал прогонов — ПРЯМОЙ вызов модуля cron-runs
+    // вместо HTTP self-call через NEXT_PUBLIC_APP_URL (Gate 20 G9.8)
     try {
-      await fetch(`${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/api/cron/status`, {
-        method: "POST",
-        headers: {
-          "X-Cron-Secret": process.env.CRON_SECRET || "",
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          workflow: "payment-reminders",
-          status: "success",
-          duration: 0,
-          sent: results.sent,
-        }),
+      await recordCronRun({
+        workflow: "payment-reminders",
+        status: "success",
+        duration: 0,
+        sent: results.sent,
       });
     } catch {
       // cron-status недоступен — не критично
