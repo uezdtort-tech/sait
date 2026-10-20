@@ -407,3 +407,45 @@ describe("GET /api/quotes?mode=confectioner — листинг без !inner (Ga
     expect(failed.status).toBe(500);
   });
 });
+
+describe("GET /api/quotes?mode=my — ответы видны покупателю (Gate 20 B3)", () => {
+  it("возвращает свои запросы с ответами кондитеров и их именами/аватарами", async () => {
+    state.quoteRequestsListResult = {
+      data: [
+        {
+          id: "qr-1",
+          city: "Тула",
+          estimated_price: 350000,
+          confectioner_quotes: [
+            {
+              id: "cq-1",
+              confectioner_id: "conf_1",
+              total_price: 360000,
+              status: "pending",
+              created_at: "2026-05-01T12:00:00Z",
+            },
+          ],
+        },
+      ],
+      error: null,
+    };
+    state.confectionersInResult = {
+      data: [{ id: "conf_1", businessName: "Торты от Анны", avatar: "a.png" }],
+      error: null,
+    };
+
+    const res = await GET(makeGetRequest("my"));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      quotes: Array<{
+        id: string;
+        confectioner_quotes: Array<{ confectioner_id: string; confectioner_name: string | null; confectioner_avatar: string | null }>;
+      }>;
+    };
+    expect(body.quotes).toHaveLength(1);
+    const response = body.quotes[0].confectioner_quotes[0];
+    expect(response.confectioner_id).toBe("conf_1");
+    expect(response.confectioner_name).toBe("Торты от Анны");
+    expect(response.confectioner_avatar).toBe("a.png");
+  });
+});

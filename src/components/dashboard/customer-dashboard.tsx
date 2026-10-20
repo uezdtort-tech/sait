@@ -52,6 +52,7 @@ import {
   CustomerNotificationsTab,
 } from "@/components/dashboard/customer-loyalty-notifications-tabs";
 import { CustomerNegotiationTab } from "@/components/dashboard/negotiation-tabs";
+import { CustomerQuotesSection } from "@/components/dashboard/customer-quotes-section";
 import { OrderTimeline } from "@/components/dashboard/order-timeline";
 import { OrderSimilarStrip } from "@/components/dashboard/order-similar-strip";
 import { toast } from "sonner";
@@ -1054,7 +1055,14 @@ export function CustomerDashboard() {
             )}
 
             {activeTab === "holidays" && <CustomerHolidaysTab />}
-            {activeTab === "negotiations" && <CustomerNegotiationTab />}
+            {activeTab === "negotiations" && (
+              <>
+                {/* Gate 20 B3: реальные запросы цен из конструктора + ответы кондитеров
+                    (GET /api/quotes?mode=my). Mock-negotiations ниже — легаси-поток inquiries. */}
+                <CustomerQuotesSection />
+                <CustomerNegotiationTab />
+              </>
+            )}
             {activeTab === "referral" && <CustomerReferralTab />}
             {activeTab === "tracking" && <CustomerTrackingTab />}
 

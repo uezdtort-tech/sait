@@ -5,6 +5,9 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Progress } from "@/components/ui/progress";
 import {
@@ -83,10 +86,9 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import {
-  useRealInquiries,
-  useQuoteNegotiation,
-  useDeclineNegotiation,
-} from "@/lib/use-real-inquiries";
+  useConfectionerQuotes,
+  useRespondToQuoteRequest,
+} from "@/lib/use-confectioner-quotes";
 import {
   ORDER_STATUS_LABELS,
   PAYMENT_STATUS_LABELS,
@@ -160,11 +162,12 @@ export function ConfectionerDashboard() {
   const negotiations = useAppStore((s) => s.negotiations);
   const logout = useAppStore((s) => s.logout);
   const updateTaskStatus = useAppStore((s) => s.updateTaskStatus);
-  // Этап 10 §D1: реальные заявки из конструктора (GET /api/inquiries?filter=available)
-  // с фолбэком на store-мок при недоступности API; действия — через negotiations API.
-  const { inquiries, isStale: inquiriesStale, refetch: refetchInquiries } = useRealInquiries();
-  const quoteNegotiation = useQuoteNegotiation();
-  const declineNegotiation = useDeclineNegotiation();
+  // Gate 20 B3: реальные заявки из конструктора (GET /api/quotes?mode=confectioner)
+  // на каноничном конвейере quote_requests/confectioner_quotes; мок-фолбэк
+  // удалён (inquiries больше никто не пишет) — ошибка API честная, пусто —
+  // честное «Пока нет заявок». Действия — POST /api/quotes/[id]/respond.
+  const { quotes: quoteRequests, newCount: newQuotesCount, isError: quotesError, refetch: refetchQuotes } = useConfectionerQuotes();
+  const respondToQuote = useRespondToQuoteRequest();
 
   const [activeTab, setActiveTab] = useState(
     typeof window !== "undefined"
@@ -180,6 +183,11 @@ export function ConfectionerDashboard() {
   const [showTariffDialog, setShowTariffDialog] = useState(false);
   // Разбор заказа (OrderBreakdownDialog): id заказа или null
   const [breakdownOrderId, setBreakdownOrderId] = useState<string | null>(null);
+  // Диалог ответа на заявку (POST /api/quotes/[id]/respond, Gate 20 B3)
+  const [quoteDialogRequestId, setQuoteDialogRequestId] = useState<string | null>(null);
+  const [quotePriceInput, setQuotePriceInput] = useState("");
+  const [quotePrepDaysInput, setQuotePrepDaysInput] = useState("3");
+  const [quoteCommentInput, setQuoteCommentInput] = useState("");
   // Реальные заказы (GET /api/orders — скоуп кондитера решает сервер: user_id ИЛИ confectioner_id).
   // Fallback на store-заказы (mock) только если API недоступен (isStale=true).
   const { orders: apiOrders, isStale: ordersStale, refetch: refetchOrders } = useRealOrders();
@@ -307,7 +315,7 @@ export function ConfectionerDashboard() {
                 <SidebarTab icon={Boxes} label="Склад" badge={String(lowStockCount)} active={activeTab === "inventory"} onClick={() => setActiveTab("inventory")} />
                 <SidebarTab icon={Calendar} label="Производство" badge={String(activeOrdersCount)} active={activeTab === "gantt"} onClick={() => setActiveTab("gantt")} />
                 <SidebarTab icon={BellRing} label="Напоминания" badge={String(unreadRemindersCount)} active={activeTab === "reminders"} onClick={() => setActiveTab("reminders")} />
-                <SidebarTab icon={MessageCircle} label="Заявки" badge={String(inquiries.length)} active={activeTab === "inquiries"} onClick={() => setActiveTab("inquiries")} />
+                <SidebarTab icon={MessageCircle} label="Заявки" badge={String(newQuotesCount)} active={activeTab === "inquiries"} onClick={() => setActiveTab("inquiries")} />
                 <SidebarTab icon={FileText} label="Согласование" badge={String(negotiationsPendingCount)} active={activeTab === "negotiations"} onClick={() => setActiveTab("negotiations")} />
                 <SidebarTab icon={ImageIcon} label="Канал" badge={String(myPosts.length)} active={activeTab === "channel"} onClick={() => setActiveTab("channel")} />
                 <SidebarTab icon={Utensils} label="Где попробовать" active={activeTab === "tasting"} onClick={() => setActiveTab("tasting")} />
@@ -347,7 +355,9 @@ export function ConfectionerDashboard() {
               <BentoDashboard
                 confectioner={confectioner}
                 myOrders={myOrders}
-                inquiries={inquiries}
+                // Gate 20 B3: bento-счётчик «новых заявок» питается реальным
+                // конвейером quotes (заявка новая = ещё нет моего ответа)
+                inquiries={quoteRequests.map((q) => ({ id: q.id, status: q.myQuote ? q.myQuote.status : "new" }))}
                 tariff={tariff}
                 trust={trust}
                 setActiveTab={setActiveTab}
@@ -460,7 +470,7 @@ export function ConfectionerDashboard() {
                   </div>
                 </Card>
 
-                {/* Inquiries */}
+                {/* Заявки (запросы цен из конструктора, Gate 20 B3) */}
                 <Card className="p-4">
                   <div className="flex items-center justify-between mb-3">
                     <h3 className="font-semibold">Новые заявки из конструктора</h3>
@@ -469,7 +479,13 @@ export function ConfectionerDashboard() {
                     </Button>
                   </div>
                   <div className="space-y-2">
-                    {inquiries.slice(0, 3).map((inq) => (
+                    {quoteRequests.filter((q) => !q.myQuote).length === 0 && (
+                      <div className="text-sm text-muted-foreground py-3 text-center">Новых заявок пока нет</div>
+                    )}
+                    {quoteRequests
+                      .filter((q) => !q.myQuote)
+                      .slice(0, 3)
+                      .map((inq) => (
                       <div key={inq.id} className="flex items-center gap-3 p-3 border border-border rounded-lg">
                         <Avatar className="h-9 w-9">
                           <AvatarFallback>{inq.customerName ? inq.customerName[0] : "?"}</AvatarFallback>
@@ -477,7 +493,7 @@ export function ConfectionerDashboard() {
                         <div className="flex-1 min-w-0">
                           <div className="text-sm font-medium truncate">{inq.customerName || "Запрос"}</div>
                           <div className="text-xs text-muted-foreground">
-                            {inq.eventType || "—"} • {inq.servings} порц. • {inq.city || "—"}
+                            {inq.productLabel || "—"} • {inq.servings ? `${inq.servings} порц.` : "—"} • {inq.city || "—"}
                           </div>
                         </div>
                         <div className="text-right">
@@ -999,126 +1015,133 @@ export function ConfectionerDashboard() {
             {activeTab === "inquiries" && (
               <div className="space-y-4">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <h1 className="font-display text-2xl font-bold">Заявки из конструктора</h1>
+                  <h1 className="font-display text-2xl font-bold">Заявки (запросы цен)</h1>
                   <div className="flex items-center gap-2">
-                    {inquiriesStale && (
+                    {quotesError && (
                       <Badge variant="outline" className="text-[10px] bg-amber-50 text-amber-700 border-amber-200">
-                        Офлайн-данные
+                        Не удалось загрузить заявки
                       </Badge>
                     )}
-                    <Button size="sm" variant="outline" onClick={() => refetchInquiries()}>
+                    <Button size="sm" variant="outline" onClick={() => refetchQuotes()}>
                       Обновить
                     </Button>
                   </div>
                 </div>
-                {inquiries.length === 0 && (
+                {quoteRequests.length === 0 && (
                   <Card className="p-8 text-center text-muted-foreground text-sm">
-                    Открытых заявок пока нет — новые появятся здесь автоматически
+                    {quotesError
+                      ? "Заявки не загрузились — проверьте соединение и нажмите «Обновить»"
+                      : "Пока нет заявок — новые запросы цен из конструктора появятся здесь автоматически"}
                   </Card>
                 )}
                 <div className="space-y-3">
-                  {inquiries.map((inq) => (
-                    <Card key={inq.id} className="p-4">
-                      <div className="flex items-start gap-3">
-                        <Avatar className="h-10 w-10">
-                          <AvatarFallback>{inq.customerName ? inq.customerName[0] : "?"}</AvatarFallback>
-                        </Avatar>
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2 mb-1">
-                            <span className="font-semibold">{inq.customerName || "Запрос"}</span>
-                            <Badge variant={inq.status === "new" ? "default" : "secondary"} className="text-[10px]">
-                              {inq.status === "new" ? "Новая" : inq.status === "quoted" ? "Отвечена" : "Отклонена"}
-                            </Badge>
-                          </div>
-                          <div className="text-xs text-muted-foreground mb-2">
-                            {inq.eventType || "—"} • {inq.base || "—"} • {inq.filling || "—"} • {inq.servings} порц. • {inq.city || "—"}
-                          </div>
-                          {inq.comment && (
-                            <div className="text-sm text-muted-foreground mb-2 p-2 bg-muted/50 rounded">
-                              {inq.comment}
-                            </div>
-                          )}
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs text-muted-foreground">Бюджет клиента:</span>
-                            <span className="font-semibold">{formatCurrency(inq.budget)}</span>
-                          </div>
-                        </div>
-                        <div className="flex flex-col gap-2 shrink-0">
-                          <Button
-                            size="sm"
-                            disabled={inq.status !== "new" || !inq.negotiationId || quoteNegotiation.isPending}
-                            title={
-                              !inq.negotiationId
-                                ? "Демо-данные — отклик недоступен"
-                                : `Предложить ${formatCurrency(inq.budget)}`
-                            }
-                            onClick={() => {
-                              if (!inq.negotiationId) return;
-                              quoteNegotiation.mutate(
-                                { negotiationId: inq.negotiationId, priceRub: inq.budget },
-                                {
-                                  onSuccess: () =>
-                                    toast.success("Предложение отправлено!", {
-                                      description: `Цена: ${formatCurrency(inq.budget)}`,
-                                    }),
-                                  onError: (error: Error) =>
-                                    toast.error("Не удалось отправить предложение", {
-                                      description: error.message,
-                                    }),
-                                }
-                              );
-                            }}
-                          >
-                            Откликнуться
-                          </Button>
-                          <AlertDialog>
-                            <AlertDialogTrigger asChild>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                disabled={inq.status !== "new" || !inq.negotiationId || declineNegotiation.isPending}
-                                title={
-                                  !inq.negotiationId
-                                    ? "Демо-данные — отклонение недоступно"
-                                    : undefined
-                                }
+                  {quoteRequests.map((qr) => {
+                    const isNew = !qr.myQuote;
+                    const declinedByMe = qr.myQuote?.status === "rejected";
+                    return (
+                      <Card key={qr.id} className="p-4">
+                        <div className="flex items-start gap-3">
+                          <Avatar className="h-10 w-10">
+                            <AvatarFallback>{qr.customerName ? qr.customerName[0] : "?"}</AvatarFallback>
+                          </Avatar>
+                          <div className="flex-1">
+                            <div className="flex items-center gap-2 mb-1 flex-wrap">
+                              <span className="font-semibold">{qr.customerName || "Запрос"}</span>
+                              <Badge
+                                variant={isNew ? "default" : declinedByMe ? "outline" : "secondary"}
+                                className="text-[10px]"
                               >
-                                Отклонить
-                              </Button>
-                            </AlertDialogTrigger>
-                            <AlertDialogContent>
-                              <AlertDialogHeader>
-                                <AlertDialogTitle>Отклонить заявку?</AlertDialogTitle>
-                                <AlertDialogDescription>
-                                  Заявка {inq.customerName ? `от ${inq.customerName} ` : ""}будет отклонена — покупатель увидит, что вы не участвуете в этом запросе.
-                                </AlertDialogDescription>
-                              </AlertDialogHeader>
-                              <AlertDialogFooter>
-                                <AlertDialogCancel>Вернуться</AlertDialogCancel>
-                                <AlertDialogAction
-                                  onClick={() => {
-                                    if (!inq.negotiationId) return;
-                                    declineNegotiation.mutate(
-                                      { negotiationId: inq.negotiationId },
-                                      {
-                                        onSuccess: () => toast.success("Заявка отклонена"),
-                                        onError: (error: Error) =>
-                                          toast.error("Не удалось отклонить заявку", {
-                                            description: error.message,
-                                          }),
-                                      }
-                                    );
-                                  }}
+                                {isNew ? "Новая" : declinedByMe ? "Вы отклонили" : qr.myQuote?.status === "accepted" ? "Принято покупателем" : "Отвечена"}
+                              </Badge>
+                              {qr.discountRequested && (
+                                <Badge variant="outline" className="text-[10px] border-accent text-accent">
+                                  Скидка {qr.discountPercent}%
+                                </Badge>
+                              )}
+                            </div>
+                            <div className="text-xs text-muted-foreground mb-2">
+                              {qr.productLabel || "—"} • {qr.base || "—"} • {qr.filling || "—"} • {qr.servings ? `${qr.servings} порц.` : "—"} • {qr.city}
+                              {qr.deliveryDate ? ` • к ${qr.deliveryDate}` : ""}
+                            </div>
+                            {qr.comment && (
+                              <div className="text-sm text-muted-foreground mb-2 p-2 bg-muted/50 rounded">
+                                {qr.comment}
+                              </div>
+                            )}
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-xs text-muted-foreground">Бюджет клиента:</span>
+                              <span className="font-semibold">{formatCurrency(qr.budget)}</span>
+                              {qr.myQuote && !declinedByMe && (
+                                <span className="text-xs text-muted-foreground">
+                                  • Ваше предложение:{" "}
+                                  <span className="font-semibold text-foreground">
+                                    {formatCurrency(qr.myQuote.totalPriceRub)}
+                                  </span>
+                                </span>
+                              )}
+                            </div>
+                            {qr.myQuote?.comment && (
+                              <div className="text-xs text-muted-foreground mt-1">
+                                Ваш комментарий: {qr.myQuote.comment}
+                              </div>
+                            )}
+                          </div>
+                          <div className="flex flex-col gap-2 shrink-0">
+                            <Button
+                              size="sm"
+                              disabled={!isNew || respondToQuote.isPending}
+                              onClick={() => {
+                                setQuoteDialogRequestId(qr.id);
+                                setQuotePriceInput(String(qr.budget || ""));
+                                setQuotePrepDaysInput("3");
+                                setQuoteCommentInput("");
+                              }}
+                            >
+                              Ответить
+                            </Button>
+                            <AlertDialog>
+                              <AlertDialogTrigger asChild>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={!isNew || respondToQuote.isPending}
                                 >
-                                  Отклонить заявку
-                                </AlertDialogAction>
-                              </AlertDialogFooter>
-                            </AlertDialogContent>
-                          </AlertDialog>
+                                  Отклонить
+                                </Button>
+                              </AlertDialogTrigger>
+                              <AlertDialogContent>
+                                <AlertDialogHeader>
+                                  <AlertDialogTitle>Отклонить заявку?</AlertDialogTitle>
+                                  <AlertDialogDescription>
+                                    Заявка {qr.customerName ? `от ${qr.customerName} ` : ""}будет отклонена — покупатель увидит, что вы не участвуете в этом запросе.
+                                  </AlertDialogDescription>
+                                </AlertDialogHeader>
+                                <AlertDialogFooter>
+                                  <AlertDialogCancel>Вернуться</AlertDialogCancel>
+                                  <AlertDialogAction
+                                    onClick={() => {
+                                      respondToQuote.mutate(
+                                        { quoteRequestId: qr.id, action: "decline" },
+                                        {
+                                          onSuccess: () => toast.success("Заявка отклонена — покупатель уведомлён"),
+                                          onError: (error: Error) =>
+                                            toast.error("Не удалось отклонить заявку", {
+                                              description: error.message,
+                                            }),
+                                        }
+                                      );
+                                    }}
+                                  >
+                                    Отклонить заявку
+                                  </AlertDialogAction>
+                                </AlertDialogFooter>
+                              </AlertDialogContent>
+                            </AlertDialog>
+                          </div>
                         </div>
-                      </div>
-                    </Card>
-                  ))}
+                      </Card>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -1400,6 +1423,97 @@ export function ConfectionerDashboard() {
               </DialogContent>
             </Dialog>
           )}
+
+          {/* Диалог ответа на заявку (Gate 20 B3): цена в рублях — на границе
+              конвертируется в копейки (respondToQuote, POST /api/quotes/[id]/respond) */}
+          <Dialog
+            open={quoteDialogRequestId !== null}
+            onOpenChange={(open) => {
+              if (!open) setQuoteDialogRequestId(null);
+            }}
+          >
+            <DialogContent className="sm:max-w-md">
+              <DialogHeader>
+                <DialogTitle>Ответить ценовым предложением</DialogTitle>
+                <DialogDescription>
+                  Предложение увидит покупатель в личном кабинете вместе с вашим комментарием.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-3">
+                <div className="space-y-1">
+                  <Label htmlFor="quote-price">Ваша цена, ₽</Label>
+                  <Input
+                    id="quote-price"
+                    type="number"
+                    min="0"
+                    step="50"
+                    value={quotePriceInput}
+                    onChange={(e) => setQuotePriceInput(e.target.value)}
+                    placeholder="Например, 3500"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="quote-prep-days">Дней на изготовление</Label>
+                  <Input
+                    id="quote-prep-days"
+                    type="number"
+                    min="1"
+                    max="60"
+                    value={quotePrepDaysInput}
+                    onChange={(e) => setQuotePrepDaysInput(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="quote-comment">Комментарий покупателю</Label>
+                  <Textarea
+                    id="quote-comment"
+                    value={quoteCommentInput}
+                    onChange={(e) => setQuoteCommentInput(e.target.value)}
+                    placeholder="Что входит в цену, варианты декора, доставка…"
+                    rows={3}
+                  />
+                </div>
+                <div className="flex gap-2 justify-end pt-1">
+                  <Button variant="outline" onClick={() => setQuoteDialogRequestId(null)}>
+                    Отмена
+                  </Button>
+                  <Button
+                    disabled={
+                      respondToQuote.isPending ||
+                      !quotePriceInput ||
+                      Number(quotePriceInput) <= 0
+                    }
+                    onClick={() => {
+                      if (!quoteDialogRequestId) return;
+                      respondToQuote.mutate(
+                        {
+                          quoteRequestId: quoteDialogRequestId,
+                          action: "quote",
+                          priceRub: Number(quotePriceInput),
+                          prepDays: Number(quotePrepDaysInput) || undefined,
+                          comment: quoteCommentInput || undefined,
+                        },
+                        {
+                          onSuccess: () => {
+                            toast.success("Предложение отправлено!", {
+                              description: `Цена: ${formatCurrency(Number(quotePriceInput))}`,
+                            });
+                            setQuoteDialogRequestId(null);
+                          },
+                          onError: (error: Error) =>
+                            toast.error("Не удалось отправить предложение", {
+                              description: error.message,
+                            }),
+                        }
+                      );
+                    }}
+                  >
+                    Отправить предложение
+                  </Button>
+                </div>
+              </div>
+            </DialogContent>
+          </Dialog>
         </div>
       </div>
     </div>

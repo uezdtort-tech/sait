@@ -297,7 +297,35 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         throw new HttpError(500, "DB error", error.message);
       }
 
-      return NextResponse.json({ quotes: quotes || [] });
+      // Gate 20 B3: обогащаем ответы кондитеров бизнес-именем/аватаром —
+      // покупатель должен видеть, КТО предложил цену (иначе UI упирается
+      // в голый confectioner_id).
+      const confIds = Array.from(
+        new Set(
+          (quotes || []).flatMap((q) => (q.confectioner_quotes || []).map((c: { confectioner_id: string }) => c.confectioner_id))
+        )
+      );
+      const confById = new Map<string, { businessName: string; avatar: string | null }>();
+      if (confIds.length > 0) {
+        const { data: confRows } = await supabaseAdmin
+          .from("confectioners")
+          .select("id, businessName, avatar")
+          .in("id", confIds);
+        for (const row of confRows || []) {
+          confById.set(row.id, { businessName: row.businessName, avatar: row.avatar ?? null });
+        }
+      }
+
+      const enriched = (quotes || []).map((q) => ({
+        ...q,
+        confectioner_quotes: (q.confectioner_quotes || []).map((c: { confectioner_id: string }) => ({
+          ...c,
+          confectioner_name: confById.get(c.confectioner_id)?.businessName ?? null,
+          confectioner_avatar: confById.get(c.confectioner_id)?.avatar ?? null,
+        })),
+      }));
+
+      return NextResponse.json({ quotes: enriched });
     }
 
     if (mode === "confectioner") {
