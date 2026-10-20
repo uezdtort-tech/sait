@@ -126,10 +126,13 @@ export async function validatePromoCode(
       if (promo.max_uses !== null && promo.max_uses !== undefined && (promo.used_count || 0) >= promo.max_uses) {
         return { valid: false, reason: "Лимит использований промокода исчерпан" };
       }
-      if (params.orderAmount < (promo.min_order_amount || 0)) {
+      // Gate 20 A1: promo_codes.min_order_amount хранится в КОПЕЙКАХ
+      // (сид seed_cms_crm.sql: FREESHIP=100000 = 1000₽; клиентский ридер
+      // use-cms.ts делит на 100), orderAmount — в рублях. Сравниваем в копейках.
+      if (Math.round(params.orderAmount * 100) < (promo.min_order_amount || 0)) {
         return {
           valid: false,
-          reason: `Минимальная сумма заказа для этого промокода — ${promo.min_order_amount}₽`,
+          reason: `Минимальная сумма заказа для этого промокода — ${(promo.min_order_amount || 0) / 100}₽`,
         };
       }
 

@@ -117,6 +117,32 @@ beforeEach(() => {
   priorOrderRows = [];
   usageInserts.length = 0;
   promoRow.applies_to = "all";
+  promoRow.min_order_amount = 0;
+});
+
+describe("validatePromoCode — min_order_amount в копейках (Gate 20 A1)", () => {
+  // Сид supabase/seed_cms_crm.sql:73 — FREESHIP min_order_amount = 100000
+  // (копейки = 1000₽); клиентский ридер use-cms.ts:477 делит на 100.
+  it("min_order_amount=100000 коп. (1000₽): заказ 1500₽ — применим", async () => {
+    promoRow.min_order_amount = 100000;
+    const res = await validatePromoCode({ ...BASE_PARAMS, orderAmount: 1500 });
+    expect(res.valid).toBe(true);
+  });
+
+  it("min_order_amount=100000 коп. (1000₽): заказ 500₽ — отказ, сумма в сообщении в рублях", async () => {
+    promoRow.min_order_amount = 100000;
+    const res = await validatePromoCode({ ...BASE_PARAMS, orderAmount: 500 });
+    expect(res.valid).toBe(false);
+    // Сообщение должно показывать рубли (1000₽), а не копейки (100000₽)
+    expect(res.reason).toContain("1000₽");
+    expect(res.reason).not.toContain("100000");
+  });
+
+  it("min_order_amount=100000 коп.: заказ ровно 1000₽ — применим (граница)", async () => {
+    promoRow.min_order_amount = 100000;
+    const res = await validatePromoCode({ ...BASE_PARAMS, orderAmount: 1000 });
+    expect(res.valid).toBe(true);
+  });
 });
 
 describe("validatePromoCode — per-user защита (Этап 10 §C1)", () => {
