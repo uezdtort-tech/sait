@@ -44,6 +44,9 @@ const state = {
   notificationInserts: [] as Array<Record<string, unknown>>,
   notificationError: null as { message: string } | null,
   notificationReject: false,
+  // журнал вызовов фильтров: { table, method, args } — для проверки
+  // приватности (свой confectioner_id в фильтре ответов)
+  calls: [] as Array<{ table: string; method: string; args: unknown[] }>,
 };
 
 vi.mock("@/lib/supabase/admin", () => ({
@@ -51,9 +54,18 @@ vi.mock("@/lib/supabase/admin", () => ({
     from: vi.fn((table: string) => {
       const b: Record<string, unknown> = {
         select: () => b,
-        eq: () => b,
-        contains: () => b,
-        in: () => b,
+        eq: (...args: unknown[]) => {
+          state.calls.push({ table, method: "eq", args });
+          return b;
+        },
+        contains: (...args: unknown[]) => {
+          state.calls.push({ table, method: "contains", args });
+          return b;
+        },
+        in: (...args: unknown[]) => {
+          state.calls.push({ table, method: "in", args });
+          return b;
+        },
         order: () => b,
         limit: () => b,
       };
@@ -131,6 +143,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.quoteInserts.length = 0;
   state.notificationInserts.length = 0;
+  state.calls.length = 0;
   state.quoteInsertResult = { data: { ...quoteRequestRow }, error: null };
   state.confectionersInResult = {
     data: [
@@ -285,5 +298,112 @@ describe("POST /api/quotes — валидация тела (Gate 20 B4)", () => 
       estimated_price: 350000,
       confectioner_ids: ["conf_1", "conf_2"],
     });
+  });
+});
+
+// --- GET ?mode=confectioner (Gate 20 B2) ---
+
+import { GET } from "./route";
+
+const CONFECTIONER_USER = {
+  id: "user-conf-1",
+  userId: "user-conf-1",
+  roles: ["CONFECTIONER"],
+};
+
+function makeGetRequest(mode: string): NextRequest {
+  return new NextRequest(`http://localhost:3000/api/quotes?mode=${mode}`, {
+    method: "GET",
+  });
+}
+
+describe("GET /api/quotes?mode=confectioner — листинг без !inner (Gate 20 B2)", () => {
+  it("новый запрос БЕЗ ответов виден (my_quote: null), не скрывается inner-join'ом", async () => {
+    getUserFromRequest.mockResolvedValue(CONFECTIONER_USER);
+    state.confectionerMaybeResult = { data: { id: "conf_1" }, error: null };
+    const newer = {
+      id: "qr-new",
+      customer_name: "Новый клиент",
+      city: "Тула",
+      estimated_price: 120000,
+      confectioner_ids: ["conf_1"],
+      status: "sent",
+      created_at: "2026-05-02T10:00:00Z",
+    };
+    const older = {
+      id: "qr-old",
+      customer_name: "Старый клиент",
+      city: "Тула",
+      estimated_price: 350000,
+      confectioner_ids: ["conf_1", "conf_2"],
+      status: "quoted",
+      created_at: "2026-05-01T10:00:00Z",
+    };
+    state.quoteRequestsListResult = { data: [newer, older], error: null };
+    // свой ответ есть только на старый запрос
+    state.ownQuotesListResult = {
+      data: [
+        {
+          id: "cq-1",
+          quote_request_id: "qr-old",
+          confectioner_id: "conf_1",
+          total_price: 360000,
+          status: "pending",
+          created_at: "2026-05-01T12:00:00Z",
+        },
+      ],
+      error: null,
+    };
+
+    const res = await GET(makeGetRequest("confectioner"));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      quotes: Array<Record<string, unknown> & { my_quote: Record<string, unknown> | null }>;
+      confectioner_id: string;
+    };
+    expect(body.confectioner_id).toBe("conf_1");
+    expect(body.quotes).toHaveLength(2);
+    // сортировка новые сверху — сохранена
+    expect(body.quotes[0].id).toBe("qr-new");
+    expect(body.quotes[0].my_quote).toBeNull();
+    expect(body.quotes[1].id).toBe("qr-old");
+    expect(body.quotes[1].my_quote).toMatchObject({ id: "cq-1", total_price: 360000 });
+  });
+
+  it("кондитер видит только СВОИ ответы (чужие предложения не утекают)", async () => {
+    getUserFromRequest.mockResolvedValue(CONFECTIONER_USER);
+    state.confectionerMaybeResult = { data: { id: "conf_1" }, error: null };
+    state.quoteRequestsListResult = {
+      data: [
+        {
+          id: "qr-1",
+          confectioner_ids: ["conf_1", "conf_2"],
+          created_at: "2026-05-01T10:00:00Z",
+        },
+      ],
+      error: null,
+    };
+    state.ownQuotesListResult = { data: [], error: null };
+
+    const res = await GET(makeGetRequest("confectioner"));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { quotes: Array<{ my_quote: unknown }> };
+    expect(body.quotes[0].my_quote).toBeNull();
+    // приватность: свой ответ выбирается с фильтром confectioner_id = свой
+    const quoteCalls = state.calls.filter((c) => c.table === "confectioner_quotes");
+    expect(quoteCalls.some((c) => c.method === "eq" && c.args[0] === "confectioner_id" && c.args[1] === "conf_1")).toBe(true);
+    expect(quoteCalls.some((c) => c.method === "in" && c.args[0] === "quote_request_id" && Array.isArray(c.args[1]) && (c.args[1] as string[]).includes("qr-1"))).toBe(true);
+  });
+
+  it("не-кондитер → 403; DB-ошибка листинга → 500", async () => {
+    getUserFromRequest.mockResolvedValue(CONFECTIONER_USER);
+    state.confectionerMaybeResult = { data: null, error: null };
+    const forbidden = await GET(makeGetRequest("confectioner"));
+    expect(forbidden.status).toBe(403);
+
+    state.confectionerMaybeResult = { data: { id: "conf_1" }, error: null };
+    state.quoteRequestsListResult = { data: [], error: { message: "db down" } };
+    const failed = await GET(makeGetRequest("confectioner"));
+    expect(failed.status).toBe(500);
   });
 });

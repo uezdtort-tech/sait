@@ -312,13 +312,14 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         throw new HttpError(403, "Вы не кондитер");
       }
 
-      // Запросы, где кондитер в списке confectioner_ids
+      // Gate 20 B2: прежде было confectioner_quotes!inner — запросы БЕЗ
+      // ответов (новые) скрывались inner-join'ом, кондитер их не видел.
+      // Теперь: листинг без inner (новые видны, сортировка новые сверху),
+      // свои ответы — вторым запросом с фильтром по confectioner_id
+      // (чужие предложения не утекают).
       const { data: quotes, error } = await supabaseAdmin
         .from("quote_requests")
-        .select(`
-          *,
-          my_quotes:confectioner_quotes!inner(*)
-        `)
+        .select("*")
         .contains("confectioner_ids", [confectioner.id])
         .order("created_at", { ascending: false });
 
@@ -326,7 +327,29 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         throw new HttpError(500, "DB error", error.message);
       }
 
-      return NextResponse.json({ quotes: quotes || [], confectioner_id: confectioner.id });
+      const requestIds = (quotes || []).map((q) => q.id);
+      const ownQuotes: Array<Record<string, unknown>> = [];
+      if (requestIds.length > 0) {
+        const { data: ownRows, error: ownError } = await supabaseAdmin
+          .from("confectioner_quotes")
+          .select(
+            "id, quote_request_id, confectioner_id, subtotal, discount_percent, total_price, prep_days, available_date, comment, offered_packaging, offered_delivery, status, created_at"
+          )
+          .in("quote_request_id", requestIds)
+          .eq("confectioner_id", confectioner.id);
+        if (ownError) {
+          throw new HttpError(500, "DB error", ownError.message);
+        }
+        ownQuotes.push(...(ownRows || []));
+      }
+
+      const ownByRequest = new Map(ownQuotes.map((q) => [q.quote_request_id, q]));
+      const enriched = (quotes || []).map((q) => ({
+        ...q,
+        my_quote: ownByRequest.get(q.id) ?? null,
+      }));
+
+      return NextResponse.json({ quotes: enriched, confectioner_id: confectioner.id });
     }
 
     throw new HttpError(400, "Неизвестный режим. Используйте ?mode=my или ?mode=confectioner");
