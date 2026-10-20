@@ -6,6 +6,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { timingSafeEqualStr } from "@/lib/secure-compare";
 
 export const runtime = "nodejs";
 
@@ -17,7 +18,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }
 
     const got = request.headers.get("X-N8N-Secret");
-    if (!got || got !== expected) {
+    // G10.11: timing-safe сравнение (src/lib/secure-compare.ts, как в telegram/webhook)
+    if (!got || !timingSafeEqualStr(got, expected)) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
