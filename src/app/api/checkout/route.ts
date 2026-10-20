@@ -51,6 +51,7 @@ import {
   type CakeBuilderConfig,
 } from "@/lib/cake-builder-pricing";
 import { resolveConfectionerTariff } from "@/lib/confectioner-tariff";
+import { resolveAppBaseUrl } from "@/lib/app-url";
 
 /** Разрешённые ключи кастомизации товара (product-page: filling/coating/decoration/inscription). */
 const ALLOWED_ATTR_KEYS = new Set(["filling", "coating", "decoration", "inscription"]);
@@ -679,7 +680,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       const paymentResult = await createPayment({
         amount: total, // рубли
         description: `Заказ ${order.number} — кондитерский маркетплейс «Уездный кондитер»`,
-        returnUrl: `${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/checkout/success?orderId=${order.id}`,
+        // Gate 20 G9.7: база returnUrl — env (NEXT_PUBLIC_APP_URL/APP_URL) →
+        // origin входящего запроса; хардкод localhost:3000 в prod-пути запрещён.
+        returnUrl: `${resolveAppBaseUrl(request)}/checkout/success?orderId=${order.id}`,
         orderId: order.id,
       });
 

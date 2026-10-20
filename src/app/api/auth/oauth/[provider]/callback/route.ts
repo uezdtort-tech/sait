@@ -18,6 +18,7 @@
 // Провайдеры без реальных кредов работают как раньше — JSON-заглушка 501.
 
 import { NextRequest, NextResponse } from "next/server";
+import { resolveAppBaseUrl } from "@/lib/app-url";
 import { createClient } from "@supabase/supabase-js";
 import { randomBytes } from "crypto";
 
@@ -135,10 +136,13 @@ async function fetchGoogleProfile(accessToken: string): Promise<OAuthProfile> {
   return { email: json.email.toLowerCase(), name: json.name || "Пользователь Google", avatarUrl: json.picture || null };
 }
 
-function finishRedirect(error?: string): NextResponse {
+function finishRedirect(error?: string, base?: string): NextResponse {
+  // Gate 20 G9.7: база — resolveAppBaseUrl(request) (env → origin запроса),
+  // без хардкода http://localhost:3000 в prod-пути.
+  const origin = base || resolveAppBaseUrl() || "http://localhost:3000";
   const url = error
-    ? new URL(`/oauth/finish?error=${encodeURIComponent(error)}`, process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000")
-    : new URL("/oauth/finish", process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000");
+    ? new URL(`/oauth/finish?error=${encodeURIComponent(error)}`, origin)
+    : new URL("/oauth/finish", origin);
   return NextResponse.redirect(url, { status: 302 });
 }
 
@@ -150,7 +154,7 @@ export async function GET(
   const provider = rawProvider.toLowerCase() as Provider;
 
   if (!SUPPORTED_PROVIDERS.includes(provider)) {
-    return finishRedirect(`Неподдерживаемый провайдер: ${rawProvider}`);
+    return finishRedirect(`Неподдерживаемый провайдер: ${rawProvider}`, resolveAppBaseUrl(request));
   }
 
   const { searchParams } = new URL(request.url);
@@ -158,7 +162,7 @@ export async function GET(
   // Пользователь отказался в диалоге провайдера.
   const oauthError = searchParams.get("error");
   if (oauthError) {
-    return finishRedirect(`Провайдер вернул ошибку: ${oauthError}`);
+    return finishRedirect(`Провайдер вернул ошибку: ${oauthError}`, resolveAppBaseUrl(request));
   }
 
   const config = getProviderConfig(provider);
@@ -185,7 +189,7 @@ export async function GET(
     const state = searchParams.get("state");
     const cookieState = request.cookies.get(`oauth_state_${provider}`)?.value;
     if (!code || !state || !cookieState || state !== cookieState) {
-      return finishRedirect("Неверный state — повторите вход");
+      return finishRedirect("Неверный state — повторите вход", resolveAppBaseUrl(request));
     }
 
     // 2-3. Обмен кода + профиль.
@@ -277,7 +281,7 @@ export async function GET(
       email: profile.email,
       name: profile.name,
     };
-    const response = finishRedirect();
+    const response = finishRedirect(undefined, resolveAppBaseUrl(request));
     response.cookies.set("oauth_handoff", Buffer.from(JSON.stringify(handoff)).toString("base64"), {
       httpOnly: true,
       sameSite: "lax",
@@ -290,6 +294,6 @@ export async function GET(
   } catch (error: unknown) {
     const detail = error instanceof Error ? error.message : String(error);
     console.error(`[oauth/${provider}/callback]`, detail);
-    return finishRedirect(detail);
+    return finishRedirect(detail, resolveAppBaseUrl(request));
   }
 }

@@ -24,6 +24,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { getUserFromRequest } from "@/lib/auth";
 import { createPayment, isYookassaConfigured } from "@/lib/yookassa";
 import { enforceRateLimit, getClientIP, RATE_LIMITS } from "@/lib/rate-limit";
+import { resolveAppBaseUrl } from "@/lib/app-url";
 
 export const runtime = "nodejs";
 
@@ -91,7 +92,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const hasCancelledAttempt = priorRows.some((p) => p.status === "cancelled");
     const idempotenceKeySuffix = hasCancelledAttempt ? `:${priorRows.length}` : undefined;
 
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+    // Gate 20 G9.7: база returnUrl — env (NEXT_PUBLIC_APP_URL/APP_URL) →
+    // origin входящего запроса; хардкод localhost:3000 в prod-пути запрещён.
+    const appUrl = resolveAppBaseUrl(request);
 
     if (!isYookassaConfigured()) {
       // P1: повторная оплата из кабинета/success. Вне production, как и
