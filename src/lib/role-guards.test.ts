@@ -130,9 +130,15 @@ describe("role-guards — getPrimaryRole", () => {
 });
 
 describe("role-guards — ROLE_LABELS", () => {
-  it("содержит все 30 ролей (27 из спецификации + 3 новые = FOOD_SERVICE, EVENT_ORGANIZER, PICKUP_POINT)", () => {
+  it("содержит все 31 роль (27 из спецификации + 3 новые v2.0 + FLORIST из Gate 19)", () => {
     const roleCount = Object.keys(ROLE_LABELS).length;
-    expect(roleCount).toBe(30);
+    expect(roleCount).toBe(31);
+  });
+
+  it("роль FLORIST имеет метаданные и входит в группу «Исполнители»", () => {
+    expect(ROLE_LABELS.FLORIST).toBeDefined();
+    expect(ROLE_LABELS.FLORIST.label).toBe("Флорист");
+    expect(ROLE_LABELS.FLORIST.group).toBe("Исполнители");
   });
 
   it("каждая роль имеет label, group и icon", () => {
