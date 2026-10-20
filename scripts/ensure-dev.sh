@@ -50,7 +50,18 @@ for p in "${MANDATORY_PATHS[@]}"; do
     done
     if [ -n "$last" ]; then
       echo "[ensure] DRIFT SELF-HEAL: '$p' отсутствует — точечное восстановление из ${last:0:12}"
+      echo "[ensure]   NB: если удаление было НАМЕРЕННЫМ (решение владельца об изменении red-line), обновите список в трёх местах: ensure-dev.sh (MANDATORY_PATHS), src/lib/redline-paths.test.ts, .github/workflows/ci.yml (drift guard step)."
       git restore --source="$last" --staged --worktree -- "$p"
+      # Post-restore верификация (Gate 17.1A): blob обязан совпасть с исходным
+      # коммитом; хэш печатается в лог для сверки с baseline (cb23e5dd/06b49c3c/
+      # f6c52a42/ec9f8efc на момент Gate 17).
+      restored_blob=$(git rev-parse ":$p" 2>/dev/null | cut -c1-12)
+      source_blob=$(git rev-parse "$last:$p" 2>/dev/null | cut -c1-12)
+      if [ -n "$restored_blob" ] && [ "$restored_blob" = "$source_blob" ]; then
+        echo "[ensure] DRIFT SELF-HEAL OK: '$p' blob $restored_blob == source ${last:0:12}"
+      else
+        echo "[ensure] DRIFT SELF-HEAL ERROR: '$p' blob ${restored_blob:-none} != source ${source_blob:-none} — ручная сверка обязательна"
+      fi
     else
       echo "[ensure] DRIFT WARNING: '$p' отсутствует и не найден в истории HEAD — требуется ручное восстановление"
     fi
