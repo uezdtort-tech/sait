@@ -213,6 +213,9 @@ vi.mock("@/lib/email", () => ({
 }));
 
 import { POST } from "./route";
+import { emitEvent } from "@/lib/n8n";
+import { applyPromoCodeToOrder, validatePromoCode } from "@/lib/promo-codes";
+import { redeemPoints } from "@/lib/loyalty";
 
 export function makePostRequest(body: unknown): NextRequest {
   return new NextRequest("http://localhost:3000/api/orders", {
@@ -459,5 +462,36 @@ describe("POST /api/orders: идемпотентность (G6-a)", () => {
     // новый ключ — продолжение прежнего (перечекан), не совпадает с мёртвым
     expect(created.metadata.idempotency_key.startsWith(dead.metadata.idempotency_key)).toBe(true);
     expect(created.metadata.idempotency_key).not.toBe(dead.metadata.idempotency_key);
+  });
+});
+
+describe("POST /api/orders: компенсация заказа-сироты при сбое вставки позиций (G6-d)", () => {
+  beforeEach(() => {
+    resetState();
+    vi.clearAllMocks();
+  });
+
+  it("сбой вставки order_items → заказ удалён (компенсация), 500, фантомных событий нет", async () => {
+    state.itemsInsertError = { message: "insert failed (test)" };
+    const res = await POST(makePostRequest(baseBody()));
+    expect(res.status).toBe(500);
+    const body = await res.json();
+    expect(body.error).toContain("позиций");
+    // заказ был вставлен и тут же удалён компенсацией
+    expect(state.orders).toHaveLength(1);
+    expect(state.deletedOrderIds).toEqual([state.orders[0].id]);
+    // события order.created НЕ отправлялись (перенесены после вставки позиций)
+    expect(emitEvent).not.toHaveBeenCalled();
+  });
+
+  it("успешная вставка позиций → заказ остаётся, order.created отправлен один раз", async () => {
+    const res = await POST(makePostRequest(baseBody()));
+    expect(res.status).toBe(201);
+    expect(state.deletedOrderIds).toHaveLength(0);
+    expect(emitEvent).toHaveBeenCalledTimes(1);
+    expect(emitEvent).toHaveBeenCalledWith(
+      "order.created",
+      expect.objectContaining({ orderId: state.orders[0].id })
+    );
   });
 });

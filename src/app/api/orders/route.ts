@@ -759,22 +759,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       );
     }
 
-    // n8n: order.created (fail-safe, после успешной записи заказа)
-    void emitEvent("order.created", {
-      orderId: order.id,
-      orderNumber: order.number,
-      total: finalTotal,
-      userId: user.userId as string,
-    }).catch(() => {});
-
-    // ops: event log (append-only, fail-safe)
-    void recordEvent("order.created", {
-      entityType: "order",
-      entityId: order.id,
-      actorId: user.userId as string,
-      payload: { number: order.number, total: finalTotal },
-    });
-
     // Создать order_items
     const orderItemsInsert = orderItems.map((item) => ({
       order_id: order.id,
@@ -791,9 +775,46 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       .insert(orderItemsInsert);
 
     if (itemsErr) {
+      // G6-d: компенсация как в checkout — заказ-сирота без позиций недопустим.
+      // Удаляем заказ (позже бонус-логика ещё не выполнялась, промокод не
+      // применён — откатывать больше нечего); клиент получает 500 без сироты.
+      // События order.created (n8n + ops) перенесены НИЖЕ — после успешной
+      // вставки позиций: фантомных событий для удалённого заказа нет.
       console.error("[orders] items insert error:", itemsErr.message);
-      // Заказ создан, но без items — не откатываем
+      const { error: orphanDelErr } = await supabaseAdmin
+        .from("orders")
+        .delete()
+        .eq("id", order.id);
+      if (orphanDelErr) {
+        console.error(
+          "[orders] orphan order compensation failed:",
+          orphanDelErr.message,
+          order.id
+        );
+      } else {
+        console.warn("[orders] orphan order compensated (deleted):", order.id);
+      }
+      return NextResponse.json(
+        { error: "Ошибка создания позиций заказа" },
+        { status: 500 }
+      );
     }
+
+    // n8n: order.created (fail-safe) — ТОЛЬКО после успешной вставки позиций
+    void emitEvent("order.created", {
+      orderId: order.id,
+      orderNumber: order.number,
+      total: finalTotal,
+      userId: user.userId as string,
+    }).catch(() => {});
+
+    // ops: event log (append-only, fail-safe)
+    void recordEvent("order.created", {
+      entityType: "order",
+      entityId: order.id,
+      actorId: user.userId as string,
+      payload: { number: order.number, total: finalTotal },
+    });
 
     // 8.5. Реальное списание бонусов через redeemPoints (с реальным orderId).
     // Размер списания предрасчитан на шаге 8 и заложен в total — расхождение
