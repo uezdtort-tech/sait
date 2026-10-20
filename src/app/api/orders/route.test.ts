@@ -1,0 +1,283 @@
+/**
+ * Интеграционный (in-process HTTP) тест POST /api/orders — Gate 20 G6.
+ *
+ * G6-b (этот файл): published-check + отказ по невалидным позициям.
+ *   • товар не опубликован (status != "published") → 422 с понятным сообщением
+ *     (раньше draft-товар спокойно попадал в заказ);
+ *   • товар не найден в БД → 422 со списком проблемных позиций (раньше —
+ *     молчаливый skip: заказ выходил меньше ожидаемого без объяснения).
+ *
+ * Паттерн — checkout-тест Fix-B (42d9983): моки @/lib/supabase/admin (герметичный
+ * query-builder), @/lib/auth, @/lib/anti-fraud, @/lib/confectioner-tariff,
+ * @/lib/promo-codes, @/lib/loyalty, @/lib/n8n, @/lib/ops/events, @/lib/notifications,
+ * @/lib/chat-automation, @/lib/telegram-bot, @/lib/yandex-metrika, @/lib/email —
+ * без сети и БД.
+ *
+ * @vitest-environment node
+ */
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { NextRequest } from "next/server";
+
+// --- Состояние фейковой БД ---
+export const state = {
+  products: [] as Array<Record<string, unknown>>,
+  orders: [] as Array<Record<string, unknown>>,
+  /** очередь ошибок на каждый insert в orders (null — успех) */
+  orderInsertErrors: [] as Array<{ code?: string; message: string } | null>,
+  itemsInsertError: null as { message: string } | null,
+  orderItemsInserts: [] as Array<Record<string, unknown>>,
+  deletedOrderIds: [] as string[],
+  /** число обращений к promo_codes из РОУТА (validatePromoCode замокан) */
+  promoCodesTouched: 0,
+};
+
+export const productRow = {
+  id: "prod-1",
+  title: "Торт «Медовик»",
+  price: 2000,
+  images: ["https://img.test/1.jpg"],
+  confectioner_id: "conf-uuid-1",
+  status: "published",
+};
+
+// --- Фейковый supabaseAdmin (герметичный query-builder) ---
+vi.mock("@/lib/supabase/admin", () => ({
+  supabaseAdmin: {
+    from: vi.fn((table: string) => {
+      const rec = {
+        table,
+        filters: [] as Array<[string, unknown]>,
+        insertPayload: undefined as unknown,
+        updatePayload: undefined as unknown,
+        isDelete: false,
+      };
+
+      const handleSingle = (): Promise<{ data: unknown; error: unknown }> => {
+        if (table === "orders" && rec.insertPayload) {
+          const err = state.orderInsertErrors.shift() ?? null;
+          if (err) return Promise.resolve({ data: null, error: err });
+          const id = `order-${state.orders.length + 1}`;
+          const row = {
+            ...(rec.insertPayload as Record<string, unknown>),
+            id,
+            created_at: new Date().toISOString(),
+          };
+          state.orders.push(row);
+          return Promise.resolve({
+            data: { id, number: (rec.insertPayload as Record<string, unknown>).number },
+            error: null,
+          });
+        }
+        return Promise.resolve({ data: null, error: null });
+      };
+
+      const handleAwait = (): { data: unknown; error: unknown } => {
+        if (table === "products") return { data: state.products, error: null };
+        if (table === "orders") {
+          if (rec.isDelete) {
+            const idFilter = rec.filters.find(([col]) => col === "id");
+            if (idFilter) state.deletedOrderIds.push(String(idFilter[1]));
+            return { data: null, error: null };
+          }
+          if (rec.insertPayload) return handleSingle() as unknown as { data: unknown; error: unknown };
+          // pre-check / race-resolution: отдаём все заказы — фильтры по
+          // user_id/created_at применяются тестом через наполнение state.orders
+          return { data: state.orders, error: null };
+        }
+        if (table === "order_items") {
+          if (rec.insertPayload) {
+            state.orderItemsInserts.push(rec.insertPayload as Record<string, unknown>);
+            return { data: null, error: state.itemsInsertError };
+          }
+          return { data: [], error: null };
+        }
+        if (table === "promo_codes") {
+          state.promoCodesTouched += 1;
+          return { data: null, error: null };
+        }
+        return { data: null, error: null };
+      };
+
+      const handleMaybeSingle = (): Promise<{ data: unknown; error: unknown }> => {
+        if (table === "profiles") return Promise.resolve({ data: { bonus_balance: 0 }, error: null });
+        return Promise.resolve({ data: null, error: null });
+      };
+
+      const api: Record<string, unknown> = {
+        select: () => api,
+        eq: (col: string, val: unknown) => {
+          rec.filters.push([col, val]);
+          return api;
+        },
+        in: (col: string, val: unknown) => {
+          rec.filters.push([col, val]);
+          return api;
+        },
+        gte: () => api,
+        lte: () => api,
+        or: () => api,
+        order: () => api,
+        limit: () => api,
+        insert: (payload: unknown) => {
+          rec.insertPayload = payload;
+          return api;
+        },
+        update: (payload: unknown) => {
+          rec.updatePayload = payload;
+          return api;
+        },
+        delete: () => {
+          rec.isDelete = true;
+          return api;
+        },
+        single: () => handleSingle(),
+        maybeSingle: () => handleMaybeSingle(),
+        then: (resolve: (v: unknown) => void) => resolve(handleAwait()),
+      };
+      return api;
+    }),
+  },
+}));
+
+vi.mock("@/lib/auth", () => ({
+  getUserFromRequest: vi.fn(() =>
+    Promise.resolve({
+      id: "user-1",
+      userId: "user-1",
+      roles: ["CUSTOMER"],
+      name: "Тест Тестов",
+      email: "customer@test.local",
+    })
+  ),
+}));
+
+vi.mock("@/lib/anti-fraud", () => ({
+  checkFraudLimit: vi.fn(() =>
+    Promise.resolve({ allowed: true, resetAt: Date.now() + 3_600_000, reason: "" })
+  ),
+}));
+
+vi.mock("@/lib/confectioner-tariff", () => ({
+  resolveConfectionerTariff: vi.fn(() =>
+    Promise.resolve({ confectionerId: null, tariff: null, commissionRate: null, legalStatus: null })
+  ),
+}));
+
+vi.mock("@/lib/promo-codes", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  validatePromoCode: vi.fn(() =>
+    Promise.resolve({ valid: false, reason: "промокоды отключены в этом тесте" })
+  ),
+  applyPromoCodeToOrder: vi.fn(() => Promise.resolve()),
+}));
+
+vi.mock("@/lib/loyalty", () => ({
+  redeemPoints: vi.fn(() =>
+    Promise.resolve({ redeemedPoints: 0, discountRub: 0, newBalance: 0 })
+  ),
+}));
+
+vi.mock("@/lib/n8n", () => ({
+  emitEvent: vi.fn(() => Promise.resolve({ ok: true })),
+}));
+
+vi.mock("@/lib/ops/events", () => ({
+  recordEvent: vi.fn(() => Promise.resolve()),
+}));
+
+vi.mock("@/lib/notifications", () => ({
+  sendNotification: vi.fn(() => Promise.resolve({ ok: true })),
+}));
+
+vi.mock("@/lib/chat-automation", () => ({
+  ensureOrderChatRoom: vi.fn(() => Promise.resolve("room-1")),
+}));
+
+vi.mock("@/lib/telegram-bot", () => ({
+  notifyNewOrder: vi.fn(() => Promise.resolve({ ok: true })),
+}));
+
+vi.mock("@/lib/yandex-metrika", () => ({
+  trackEventServer: vi.fn(() => Promise.resolve({ ok: true })),
+}));
+
+vi.mock("@/lib/email", () => ({
+  sendTemplateEmail: vi.fn(() => Promise.resolve({ ok: true })),
+}));
+
+import { POST } from "./route";
+
+export function makePostRequest(body: unknown): NextRequest {
+  return new NextRequest("http://localhost:3000/api/orders", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function baseBody(): Record<string, unknown> {
+  return {
+    items: [{ productId: "prod-1", quantity: 2 }],
+    deliveryAddress: "г. Москва, ул. Тестовая, 1",
+    deliveryCost: 350,
+  };
+}
+
+export function resetState() {
+  state.products = [{ ...productRow }];
+  state.orders = [];
+  state.orderInsertErrors = [];
+  state.itemsInsertError = null;
+  state.orderItemsInserts = [];
+  state.deletedOrderIds = [];
+  state.promoCodesTouched = 0;
+}
+
+describe("POST /api/orders: published-check и невалидные позиции (G6-b)", () => {
+  beforeEach(resetState);
+
+  it("опубликованный товар → заказ создаётся, цена из БД", async () => {
+    const res = await POST(makePostRequest(baseBody()));
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    // 2 × 2000 + 350 доставка
+    expect(body.order.total).toBe(4350);
+    expect(state.orders).toHaveLength(1);
+    expect(state.orderItemsInserts).toHaveLength(1);
+  });
+
+  it("товар не опубликован (status=draft) → 422 с названием проблемы, заказ НЕ создаётся", async () => {
+    state.products = [{ ...productRow, status: "draft" }];
+    const res = await POST(makePostRequest(baseBody()));
+    expect(res.status).toBe(422);
+    const body = await res.json();
+    expect(body.error).toContain("не опубликован");
+    expect(body.error).toContain("prod-1");
+    expect(body.invalidItems).toEqual([
+      { productId: "prod-1", reason: "товар не опубликован (status=draft)" },
+    ]);
+    expect(state.orders).toHaveLength(0);
+  });
+
+  it("товар не найден в БД → 422 со списком проблемных (раньше — молчаливый skip)", async () => {
+    state.products = [];
+    const res = await POST(makePostRequest(baseBody()));
+    expect(res.status).toBe(422);
+    const body = await res.json();
+    expect(body.error).toContain("товар не найден");
+    expect(body.invalidItems).toEqual([{ productId: "prod-1", reason: "товар не найден" }]);
+    expect(state.orders).toHaveLength(0);
+  });
+
+  it("частично валидная корзина: валидная позиция + несуществующая → 422 (раньше заказ выходил меньше)", async () => {
+    state.products = [{ ...productRow }];
+    const body = baseBody();
+    body.items = [
+      { productId: "prod-1", quantity: 1 },
+      { productId: "prod-ghost", quantity: 5 },
+    ];
+    const res = await POST(makePostRequest(body));
+    expect(res.status).toBe(422);
+    expect(state.orders).toHaveLength(0);
+  });
+});

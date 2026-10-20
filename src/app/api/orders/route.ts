@@ -5,13 +5,14 @@
  * POST-логика:
  *   1. Проверка аутентификации и anti-fraud (≤5 заказов/час с IP)
  *   2. Если isCorporate=true — проверка организации через DaData
- *   3. Валидация items (quantity 1-999, productId существует)
+ *   3. Валидация items (quantity 1-999, productId существует и ОПУБЛИКОВАН —
+ *      G6-b; невалидные позиции → 422 со списком, не молчаливый skip)
  *   4. Расчёт itemsTotal на основе цены товара из БД
  *   5. Валидация deliveryCost (0-5000 ₽)
  *   6. Получение confectionerId из первого товара + снапшот тарифа
  *   7. Серверная валидация промокода (validatePromoCode)
  *   8. Списание бонусов (redeemPoints с проверкой баланса)
- *   9. Создание заказа в БД + order_items (транзакция)
+ *   9. Создание заказа в БД + order_items (компенсирующий delete при сбое — G6-d)
  *  10. Инкремент usedCount промокода
  *  11. Уведомления: ORDER_CREATED покупателю, NEW_MESSAGE кондитеру
  *  12. Создание chat-комнаты для заказа (ensureOrderChatRoom)
@@ -326,7 +327,80 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       }
     }
 
+    // 3. Товары — ОДИН batch-запрос + published-check (Gate 20 G6-b).
+    //    Раньше: по одному .eq("id") на позицию, а промахи молча пропускались
+    //    (continue) → заказ выходил меньше ожидаемого без объяснения, и
+    //    draft/unpublished товар спокойно попадал в заказ. Паттерн — checkout:
+    //    серверная истина из products + отказ с понятным списком проблемных
+    //    позиций (422 Unprocessable Content).
+    const productIds = [
+      ...new Set(
+        (items as OrderItemInput[])
+          .map((item) => (typeof item?.productId === "string" ? item.productId : ""))
+          .filter((id) => id.length > 0)
+      ),
+    ];
+
+    interface ProductRow {
+      id: string;
+      title: string;
+      price: number;
+      images: string[] | null;
+      confectioner_id: string | null;
+      status: string;
+    }
+    const productsMap = new Map<string, ProductRow>();
+    if (productIds.length > 0) {
+      const { data: products, error: productsErr } = await supabaseAdmin
+        .from("products")
+        .select("id, title, price, images, confectioner_id, status")
+        .in("id", productIds);
+
+      if (productsErr) {
+        console.error("[orders] products load error:", productsErr.message);
+        return NextResponse.json(
+          { error: "Ошибка загрузки товаров" },
+          { status: 500 }
+        );
+      }
+      for (const p of (products || []) as ProductRow[]) productsMap.set(p.id, p);
+    }
+
+    // 3a. Проблемные позиции: товар не найден / не опубликован → 422 со
+    //     списком (не молчаливый skip). Ср. checkout: «Товары недоступны: …».
+    interface ItemProblem {
+      productId: string;
+      reason: string;
+    }
+    const problems: ItemProblem[] = [];
+    for (const item of items as OrderItemInput[]) {
+      const pid = typeof item?.productId === "string" ? item.productId : "";
+      const product = pid.length > 0 ? productsMap.get(pid) : undefined;
+      if (pid.length === 0) {
+        problems.push({ productId: "(без productId)", reason: "не указан productId" });
+      } else if (!product) {
+        problems.push({ productId: pid, reason: "товар не найден" });
+      } else if (product.status !== "published") {
+        problems.push({
+          productId: pid,
+          reason: `товар не опубликован (status=${product.status})`,
+        });
+      }
+    }
+    if (problems.length > 0) {
+      return NextResponse.json(
+        {
+          error: `Некоторые позиции заказа недоступны: ${problems
+            .map((p) => `${p.productId} (${p.reason})`)
+            .join(", ")}`,
+          invalidItems: problems,
+        },
+        { status: 422 }
+      );
+    }
+
     // 3-4. Расчёт суммы заказа + подготовка orderItems
+    //     (цена — ТОЛЬКО из БД, клиентская цена не принимается)
     const orderItems: OrderItemRecord[] = [];
     let itemsTotal = 0;
 
@@ -339,14 +413,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         );
       }
 
-      // Получить товар (для цены и названия)
-      const { data: product, error: prodErr } = await supabaseAdmin
-        .from("products")
-        .select("id, title, price, images, confectioner_id")
-        .eq("id", item.productId)
-        .maybeSingle();
-
-      if (prodErr || !product) continue;
+      const product = productsMap.get(item.productId);
+      if (!product) {
+        // Недостижимо после problems-гейта выше — защита для TS.
+        return NextResponse.json(
+          { error: `Товар не найден: ${item.productId}` },
+          { status: 422 }
+        );
+      }
 
       const itemTotal = Number(product.price) * item.quantity;
       itemsTotal += itemTotal;
@@ -361,41 +435,26 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       });
     }
 
-    if (orderItems.length === 0) {
-      return NextResponse.json(
-        { error: "Не найдено валидных товаров в корзине" },
-        { status: 400 }
-      );
-    }
-
-    // 5. Валидация deliveryCost
-    const safeDeliveryCost = Math.max(0, Math.min(Number(deliveryCost) || 0, 5000));
-
-    // 6. Получение confectionerId из первого товара + снапшот тарифа
-    let confectionerId: string | null = null;
+    // 6. ConfectionerId из первого товара + снапшот тарифа
+    //    (кондитер первого товара — прежняя семантика, лишний select убран)
+    let confectionerId: string | null =
+      productsMap.get((items as OrderItemInput[])[0]?.productId ?? "")?.confectioner_id ?? null;
     let tariffSnapshot: string | null = null;
     let commissionRateSnapshot: number | null = null;
     let legalStatusSnapshot: string | null = null;
 
-    const firstItem = orderItems[0];
-    if (firstItem) {
-      const { data: product } = await supabaseAdmin
-        .from("products")
-        .select("confectioner_id")
-        .eq("id", firstItem.product_id)
-        .maybeSingle();
-      confectionerId = product?.confectioner_id || null;
+    // G3 (Gate 20): снапшот тарифа/комиссии через единый helper — профиль
+    // кондитера ищется ТОЛЬКО по confectioners.userId (канон 0034). Прежде
+    // здесь был .eq("id", confectionerId), где confectionerId — auth-UUID,
+    // а confectioners.id — 'conf_*'-PK → запрос всегда промахивался,
+    // снапшоты писались null и эскроу/payout считали по дефолтным 15%.
+    const snap = await resolveConfectionerTariff(confectionerId);
+    tariffSnapshot = snap.tariff;
+    commissionRateSnapshot = snap.commissionRate;
+    legalStatusSnapshot = snap.legalStatus;
 
-      // G3 (Gate 20): снапшот тарифа/комиссии через единый helper — профиль
-      // кондитера ищется ТОЛЬКО по confectioners.userId (канон 0034). Прежде
-      // здесь был .eq("id", confectionerId), где confectionerId — auth-UUID,
-      // а confectioners.id — 'conf_*'-PK → запрос всегда промахивался,
-      // снапшоты писались null и эскроу/payout считали по дефолтным 15%.
-      const snap = await resolveConfectionerTariff(confectionerId);
-      tariffSnapshot = snap.tariff;
-      commissionRateSnapshot = snap.commissionRate;
-      legalStatusSnapshot = snap.legalStatus;
-    }
+    // 5. Валидация deliveryCost (серверный фикс диапазона — G6-c, отдельный коммит)
+    const safeDeliveryCost = Math.max(0, Math.min(Number(deliveryCost) || 0, 5000));
 
     // 7. Серверная валидация промокода
     let promoCodeId: string | null = null;
