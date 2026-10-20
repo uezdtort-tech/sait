@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { useAppStore } from "@/lib/store";
+import { useHistorySync } from "@/lib/use-history-sync";
 import { Header } from "@/components/layout/header";
 import { CommandPalette, useCommandPaletteShortcut } from "@/components/layout/command-palette";
 import { Footer } from "@/components/layout/footer";
@@ -123,6 +124,8 @@ export default function Home() {
   const navigate = useAppStore((s) => s.navigate);
   const navParams = useAppStore((s) => s.nav.params);
   const commandPalette = useCommandPaletteShortcut();
+  // Gate 18.3 (fix D2): Back/Forward браузера синхронизируются со store
+  useHistorySync();
 
   // SEO: per-page title + canonical + og:tags + noindex для dashboard
   useSeoMetadata(view);

@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { STATIC_PROMO_CODES } from "@/lib/promo-codes";
+import { viewToUrl } from "@/lib/view-url";
 import {
   calculateBuilderPrice,
   describeBuilderConfig,
@@ -766,6 +767,21 @@ export const useAppStore = create<AppState>()(
       navigate: (view, params) => {
         set({ nav: { view, params }, mobileMenuOpen: false });
         if (typeof window !== "undefined") {
+          // Gate 18.3 (fix D2): SPA-переход синхронизирует URL (history.pushState),
+          // иначе «Назад» покидал сайт, F5 терял view, а /product?id=… был
+          // недостижим. viewToUrl возвращает null для view без stub-маршрута
+          // (дашборды, profile, search) — там URL не меняется (старое поведение).
+          // Skip-if-equal: первый navigate на deep-link (/product?id=X) не
+          // создаёт дубликат записи истории.
+          try {
+            const url = viewToUrl(view, params);
+            const current = window.location.pathname + window.location.search;
+            if (url && url !== current) {
+              window.history.pushState({ spaView: view }, "", url);
+            }
+          } catch {
+            // pushState может упасть в нестандартных окружениях — навигация важнее URL
+          }
           window.scrollTo({ top: 0, behavior: "smooth" });
         }
       },

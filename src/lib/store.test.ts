@@ -155,4 +155,58 @@ describe('useAppStore (Zustand)', () => {
       expect(Array.isArray(events)).toBe(true)
     })
   })
+
+  // Gate 18.3 (fix D2): SPA-навигация синхронизирует URL (history.pushState),
+  // view без stub-маршрута URL не меняют, повторный navigate не дублирует запись.
+  describe('navigate: URL sync (Gate 18.3)', () => {
+    beforeEach(() => {
+      window.history.replaceState(null, '', '/')
+    })
+
+    it('navigate("catalog") записывает /catalog в location', () => {
+      useAppStore.getState().navigate('catalog')
+      expect(window.location.pathname).toBe('/catalog')
+    })
+
+    it('navigate("product", {id}) пишет deep-link /product?id=…', () => {
+      useAppStore.getState().navigate('product', { id: 'prod-1' })
+      expect(window.location.pathname).toBe('/product')
+      expect(window.location.search).toBe('?id=prod-1')
+    })
+
+    it('navigate дашборда НЕ меняет URL (view без stub-маршрута)', () => {
+      window.history.replaceState(null, '', '/catalog')
+      useAppStore.getState().navigate('dashboard-customer')
+      expect(window.location.pathname).toBe('/catalog')
+    })
+
+    it('повторный navigate на тот же URL не пушит лишнюю запись истории', () => {
+      useAppStore.getState().navigate('catalog')
+      const lenAfterFirst = window.history.length
+      useAppStore.getState().navigate('catalog')
+      expect(window.history.length).toBe(lenAfterFirst)
+    })
+
+    it('popstate (Back) возвращает предыдущий view через синхронизацию истории', async () => {
+      const React = await import('react')
+      const { useHistorySync } = await import('./use-history-sync')
+      const { render } = await import('@testing-library/react')
+      function SyncProbe() {
+        useHistorySync()
+        return null
+      }
+      render(React.createElement(SyncProbe))
+
+      useAppStore.getState().navigate('catalog')
+      useAppStore.getState().navigate('product', { id: 'back-1' })
+      expect(useAppStore.getState().nav.view).toBe('product')
+
+      window.history.back()
+      // popstate — асинхронное событие
+      await new Promise((r) => setTimeout(r, 50))
+
+      expect(window.location.pathname).toBe('/catalog')
+      expect(useAppStore.getState().nav.view).toBe('catalog')
+    })
+  })
 })

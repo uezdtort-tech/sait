@@ -13,6 +13,8 @@ import { PromoPopup } from '@/components/layout/promo-popup';
 import { CartDrawer } from '@/components/marketplace/cart-drawer';
 import { ChatWidget } from '@/components/chat/chat-widget';
 import { CakeBuilderDialog } from '@/components/cake-builder/cake-builder-dialog';
+import { useHistorySync } from '@/lib/use-history-sync';
+import { dashboardViewByRole } from '@/lib/view-url';
 import type { Role } from '@/lib/types';
 import type { LegalPage as LegalPageName } from '@/components/pages/legal-page';
 
@@ -61,35 +63,9 @@ const TelegramBotPage = dynamic(() => import('@/components/pages/extra-pages').t
 const ForConfectionersPage = dynamic(() => import('@/components/pages/extra-pages').then((m) => m.ForConfectionersPage), { loading: () => <PageSkeleton /> });
 const ForSuppliersPage = dynamic(() => import('@/components/pages/extra-pages').then((m) => m.ForSuppliersPage), { loading: () => <PageSkeleton /> });
 
-const dashboardByRole: Partial<Record<Role, string>> = {
-  GUEST: 'home',
-  CUSTOMER: 'dashboard-customer',
-  CONFECTIONER: 'dashboard-confectioner',
-  STUDIO: 'dashboard-confectioner',
-  SUPPLIER: 'dashboard-supplier',
-  COURIER: 'dashboard-courier',
-  ADMIN: 'dashboard-admin',
-  SUPER_ADMIN: 'dashboard-admin',
-  MODERATOR: 'dashboard-extra',
-  SUPPORT: 'dashboard-extra',
-  BLOGGER: 'dashboard-extra',
-  TASTER: 'dashboard-extra',
-  FRANCHISEE: 'dashboard-extra',
-  NUTRITIONIST: 'dashboard-extra',
-  CORPORATE_CLIENT: 'dashboard-extra',
-  COPYWRITER: 'dashboard-extra',
-  FOOD_SERVICE: 'dashboard-extra',
-  EVENT_ORGANIZER: 'dashboard-extra',
-  PICKUP_POINT: 'dashboard-extra',
-  WHOLESALER: 'dashboard-extra',
-  QUALITY_INSPECTOR: 'dashboard-extra',
-  CERTIFICATION_AGENT: 'dashboard-extra',
-  VENUE_OWNER: 'dashboard-extra',
-  ANIMATOR_AGENCY: 'dashboard-extra',
-  RECREATION_CENTER: 'dashboard-extra',
-  KIDS_CLUB: 'dashboard-extra',
-  INSPECTOR: 'dashboard-extra',
-};
+// Role → dashboard-view: карта перенесена в src/lib/view-url.ts
+// (единственный источник истины, нужен и popstate-синхронизации).
+const dashboardByRole = dashboardViewByRole as Partial<Record<Role, string>>;
 
 /**
  * RouteFallback — рендерит полный app shell + устанавливает view в store.
@@ -103,6 +79,7 @@ export function RouteFallback({ view, params }: { view: string; params?: Record<
   const currentView = useAppStore((s) => s.nav.view);
   const navParams = useAppStore((s) => s.nav.params);
   const isDashboard = currentView.startsWith('dashboard-');
+  useHistorySync();
 
   useEffect(() => {
     // Читаем URL params на клиенте
