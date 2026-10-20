@@ -1,7 +1,7 @@
 "use client";
 
 import { useAppStore } from "@/lib/store";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import type { Order } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -41,7 +41,6 @@ import {
   formatCurrency,
   formatDate,
 } from "@/lib/finance";
-import { MOCK_PRODUCTS } from "@/lib/mock-data";
 import {
   CustomerHolidaysTab,
   CustomerReferralTab,
@@ -206,6 +205,39 @@ export function CustomerDashboard() {
       toast.error("Не удалось отменить заказ", { description: error.message });
     },
   });
+
+  // Gate 20 G8: «Рекомендуем вам» — реальные персональные рекомендации из
+  // существующего GET /api/recommendations (якоря: избранное + история
+  // заказов; тот же контракт, что у ForYouBlock на главной). Фейковые
+  // MOCK_PRODUCTS удалены: секция показывается ТОЛЬКО если сервис вернул
+  // персональные рекомендации (personalized: true), иначе честно скрыта —
+  // не показываем популярный fallback под заголовком «Рекомендуем вам».
+  const { data: recommendations } = useQuery({
+    queryKey: ["customer-recommendations"],
+    queryFn: async () => {
+      const headers = await getSessionAuthHeaders();
+      const res = await fetch("/api/recommendations?limit=4", {
+        headers,
+        credentials: "include",
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return (await res.json()) as {
+        items: Array<{ id: string; reasons?: string[] }>;
+        personalized: boolean;
+      };
+    },
+    staleTime: 60_000,
+    retry: 1,
+  });
+
+  const recommendedProducts = useMemo(() => {
+    if (!recommendations?.personalized) return [];
+    const byId = new Map(products.map((p) => [p.id, p]));
+    return recommendations.items
+      .map((it) => byId.get(it.id))
+      .filter((p): p is (typeof products)[number] => Boolean(p))
+      .slice(0, 4);
+  }, [recommendations, products]);
 
   // Повтор заказа: сервер возвращает позиции с АКТУАЛЬНЫМИ ценами и
   // доступностью — заказ НЕ создаётся молча (ТЗ §13)
@@ -638,15 +670,18 @@ export function CustomerDashboard() {
                   </div>
                 </Card>
 
-                {/* Recommended */}
-                <Card className="p-4">
-                  <h3 className="font-semibold mb-3">Рекомендуем вам</h3>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-                    {MOCK_PRODUCTS.slice(0, 4).map((p) => (
-                      <ProductCard key={p.id} product={p} variant="compact" />
-                    ))}
-                  </div>
-                </Card>
+                {/* Recommended — только реальные персональные рекомендации
+                    (Gate 20 G8): пусто/не personalized → секция скрыта */}
+                {recommendedProducts.length > 0 && (
+                  <Card className="p-4">
+                    <h3 className="font-semibold mb-3">Рекомендуем вам</h3>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                      {recommendedProducts.map((p) => (
+                        <ProductCard key={p.id} product={p} variant="compact" />
+                      ))}
+                    </div>
+                  </Card>
+                )}
               </div>
             )}
 
