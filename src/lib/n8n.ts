@@ -8,9 +8,15 @@
  *  - заголовок X-N8N-Secret если задан N8N_WEBHOOK_SECRET;
  *  - AbortController 3s; ловим ВСЁ — событие никогда не ломает основной путь
  *    (эмиттер вызывается после успешной записи в БД и не должен ронять роут).
+ *  - HTTP-ответ проверяется: НЕ-2xx (404/500 от n8n) тоже считается сбоем
+ *    доставки и уходит в dead-letter — «тихая потеря» на живом webhook'е
+ *    недопустима (Gate 19: emitEvent не проверял res.ok).
  *  - при сбое доставки событие уходит в dead-letter (audit_log, действие
  *    "n8n.dead-letter") — потерянные события видны в админке, а не только
  *    в консоли. Сам dead-letter тоже fail-safe (double try/catch).
+ *  - каждое событие несёт стабильный eventId (UUID) — приёмная сторона
+ *    (или будущий replay по audit_log) может дедуплицировать доставки;
+ *   eventId также записывается в dead-letter metadata.
  *
  * Вызов на сайтах: `void emitEvent(...).catch(() => {})` — но функция async,
  * чтобы вызывающий МОГ дождаться в некритичных фоновых задачах.
@@ -31,6 +37,15 @@ const globalForN8n = globalThis as unknown as {
   __conditeraN8nWarned?: boolean;
 };
 
+function newEventId(): string {
+  try {
+    return crypto.randomUUID();
+  } catch {
+    // Fallback для сред без globalThis.crypto (node < 19 без флага)
+    return `evt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  }
+}
+
 export async function emitEvent(
   type: ConditeraEvent,
   payload: Record<string, unknown>
@@ -48,18 +63,21 @@ export async function emitEvent(
     return;
   }
 
+  const eventId = newEventId();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 3000);
   try {
-    await fetch(`${base.replace(/\/+$/, "")}/conditera-${type}`, {
+    const res = await fetch(`${base.replace(/\/+$/, "")}/conditera-${type}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        "X-Event-Id": eventId,
         ...(process.env.N8N_WEBHOOK_SECRET
           ? { "X-N8N-Secret": process.env.N8N_WEBHOOK_SECRET }
           : {}),
       },
       body: JSON.stringify({
+        eventId,
         type,
         payload,
         occurredAt: new Date().toISOString(),
@@ -67,11 +85,18 @@ export async function emitEvent(
       }),
       signal: controller.signal,
     });
+    if (!res.ok) {
+      // HTTP-ошибка n8n (404/500/503…) — это тоже потерянная доставка,
+      // а не успех: фиксируем в dead-letter для видимости и replay.
+      const msg = `n8n webhook responded ${res.status} ${res.statusText}`;
+      console.warn(`[n8n] emitEvent(${type}) delivery failed (ignored):`, msg);
+      await deadLetter(type, payload, msg, eventId);
+    }
   } catch (err) {
     // Никогда не бросаем: сбой n8n не должен влиять на бизнес-путь
     const msg = (err as Error)?.message || String(err);
     console.warn(`[n8n] emitEvent(${type}) failed (ignored):`, msg);
-    await deadLetter(type, payload, msg);
+    await deadLetter(type, payload, msg, eventId);
   } finally {
     clearTimeout(timer);
   }
@@ -84,7 +109,8 @@ export async function emitEvent(
 async function deadLetter(
   type: ConditeraEvent,
   payload: Record<string, unknown>,
-  error: string
+  error: string,
+  eventId?: string
 ): Promise<void> {
   try {
     const { supabaseAdmin } = await import("@/lib/supabase/admin");
@@ -92,7 +118,13 @@ async function deadLetter(
       action: "n8n.dead-letter",
       entity_type: "event",
       entity_id: type,
-      metadata: { type, payload, error, deadLetteredAt: new Date().toISOString() },
+      metadata: {
+        type,
+        payload,
+        error,
+        eventId: eventId ?? null,
+        deadLetteredAt: new Date().toISOString(),
+      },
       created_at: new Date().toISOString(),
     });
   } catch (dlErr) {

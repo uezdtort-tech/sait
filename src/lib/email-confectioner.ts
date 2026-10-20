@@ -18,6 +18,7 @@
  */
 
 import { supabaseAdmin } from "./supabase/admin";
+import { EMAIL_APP_BASE_URL } from "./email";
 
 interface EmailTemplate {
   subject: string;
@@ -53,7 +54,7 @@ function templateApproved(businessName: string): EmailTemplate {
 
 Желаем успешных продаж!
 Команда «Уездного кондитера»
-https://conditera.ru`,
+${EMAIL_APP_BASE_URL}`,
     html: `
 <div style="font-family:Georgia,serif;max-width:600px;margin:auto;padding:24px;background:#fdfbf7">
   <div style="background:#fff;border-radius:12px;padding:32px;border:1px solid #e7d9c0">
@@ -70,7 +71,7 @@ https://conditera.ru`,
       <li>🎁 Участие в акциях и промо</li>
     </ul>
     <div style="text-align:center;margin:32px 0">
-      <a href="https://conditera.ru/dashboard" style="background:#7c2d12;color:#fff;padding:12px 32px;text-decoration:none;border-radius:8px;font-weight:bold">
+      <a href="${EMAIL_APP_BASE_URL}/dashboard" style="background:#7c2d12;color:#fff;padding:12px 32px;text-decoration:none;border-radius:8px;font-weight:bold">
         Перейти в кабинет
       </a>
     </div>

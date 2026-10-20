@@ -27,6 +27,27 @@
 import nodemailer, { type Transporter } from "nodemailer";
 import { supabaseAdmin } from "./supabase/admin";
 
+/**
+ * Базовый URL приложения для ссылок в письмах.
+ * Приоритет: NEXT_PUBLIC_APP_URL → APP_URL → https://conditera.ru (задокументированный
+ * бренд-домен как последний fallback). Раньше все ссылки были захардкожены —
+ * при деплое на другой домен письма вели на чужой адрес (Gate 18.2/19).
+ */
+export const EMAIL_APP_BASE_URL: string = (
+  process.env.NEXT_PUBLIC_APP_URL ||
+  process.env.APP_URL ||
+  "https://conditera.ru"
+).replace(/\/+$/, "");
+
+/** Хост для текстовых подписей (например «conditera.ru» в футере писем). */
+export const EMAIL_APP_HOST: string = (() => {
+  try {
+    return new URL(EMAIL_APP_BASE_URL).host;
+  } catch {
+    return "conditera.ru";
+  }
+})();
+
 interface SupabaseError {
   message: string;
 }
@@ -245,7 +266,7 @@ function renderLayout(content: string, title: string): string {
       ${content}
     </div>
     <div class="footer">
-      <p>© 2026 Уездный кондитер — <a href="https://conditera.ru">conditera.ru</a></p>
+      <p>© 2026 Уездный кондитер — <a href="${EMAIL_APP_BASE_URL}">${EMAIL_APP_HOST}</a></p>
       <p>Этот письмо отправлено автоматически. Не отвечайте на него.</p>
     </div>
   </div>
@@ -257,7 +278,7 @@ export const EMAIL_TEMPLATES = {
   // === Регистрация ===
   welcome: (params: { name: string; email: string }): EmailTemplate => ({
     subject: "Добро пожаловать в «Уездный кондитер»! 🍰",
-    text: `Здравствуйте, ${params.name}!\n\nДобро пожаловать в «Уездный кондитер» — маркетплейс кондитерских изделий.\n\nВаш аккаунт создан. Email: ${params.email}\n\nНачните заказывать торты и десерты напрямую у домашних кондитеров: https://conditera.ru/catalog\n\nС уважением,\nКоманда «Уездного кондитера»`,
+    text: `Здравствуйте, ${params.name}!\n\nДобро пожаловать в «Уездный кондитер» — маркетплейс кондитерских изделий.\n\nВаш аккаунт создан. Email: ${params.email}\n\nНачните заказывать торты и десерты напрямую у домашних кондитеров: ${EMAIL_APP_BASE_URL}/catalog\n\nС уважением,\nКоманда «Уездного кондитера»`,
     html: renderLayout(`
       <h2>Здравствуйте, ${params.name}! 👋</h2>
       <p>Добро пожаловать в <strong>«Уездный кондитер»</strong> — маркетплейс кондитерских изделий от частных кондитеров.</p>
@@ -272,7 +293,7 @@ export const EMAIL_TEMPLATES = {
         <li>⭐ Оставлять отзывы и оценивать кондитеров</li>
         <li>🎁 Получать бонусы за заказы</li>
       </ul>
-      <a href="https://conditera.ru/catalog" class="button">Открыть каталог</a>
+      <a href="${EMAIL_APP_BASE_URL}/catalog" class="button">Открыть каталог</a>
     `, "Добро пожаловать"),
   }),
 
@@ -286,7 +307,7 @@ export const EMAIL_TEMPLATES = {
     paymentMethod: string
   }): EmailTemplate => ({
     subject: `Заказ ${params.orderNumber} оформлен 🛒`,
-    text: `${params.customerName}, ваш заказ ${params.orderNumber} оформлен!\n\nСумма: ${params.total.toLocaleString("ru-RU")} ₽\nОплата: ${params.paymentMethod}\nДоставка: ${params.deliveryDate}\n\nСостав:\n${params.items.map((i) => `  • ${i.title} ×${i.quantity} — ${i.price} ₽`).join("\n")}\n\nОтследить заказ: https://conditera.ru/dashboard\n\nС уважением,\nКоманда «Уездного кондитера»`,
+    text: `${params.customerName}, ваш заказ ${params.orderNumber} оформлен!\n\nСумма: ${params.total.toLocaleString("ru-RU")} ₽\nОплата: ${params.paymentMethod}\nДоставка: ${params.deliveryDate}\n\nСостав:\n${params.items.map((i) => `  • ${i.title} ×${i.quantity} — ${i.price} ₽`).join("\n")}\n\nОтследить заказ: ${EMAIL_APP_BASE_URL}/dashboard\n\nС уважением,\nКоманда «Уездного кондитера»`,
     html: renderLayout(`
       <h2>${params.customerName}, ваш заказ оформлен! 🎉</h2>
       <div class="info-box">
@@ -300,7 +321,7 @@ export const EMAIL_TEMPLATES = {
         <tr><th>Товар</th><th>Кол-во</th><th>Цена</th></tr>
         ${params.items.map((i) => `<tr><td>${i.title}</td><td>${i.quantity}</td><td>${i.price.toLocaleString("ru-RU")} ₽</td></tr>`).join("")}
       </table>
-      <a href="https://conditera.ru/dashboard" class="button">Отследить заказ</a>
+      <a href="${EMAIL_APP_BASE_URL}/dashboard" class="button">Отследить заказ</a>
     `, `Заказ ${params.orderNumber}`),
   }),
 
@@ -312,7 +333,7 @@ export const EMAIL_TEMPLATES = {
     paymentMethod: string
   }): EmailTemplate => ({
     subject: `Оплата получена — заказ ${params.orderNumber} 💳`,
-    text: `${params.customerName}, оплата по заказу ${params.orderNumber} получена!\n\nСумма: ${params.amount.toLocaleString("ru-RU")} ₽\nМетод: ${params.paymentMethod}\n\nЗаказ передан кондитеру. Средства находятся в эскроу до завершения заказа.\n\nОтследить: https://conditera.ru/dashboard\n\nС уважением,\nКоманда «Уездного кондитера»`,
+    text: `${params.customerName}, оплата по заказу ${params.orderNumber} получена!\n\nСумма: ${params.amount.toLocaleString("ru-RU")} ₽\nМетод: ${params.paymentMethod}\n\nЗаказ передан кондитеру. Средства находятся в эскроу до завершения заказа.\n\nОтследить: ${EMAIL_APP_BASE_URL}/dashboard\n\nС уважением,\nКоманда «Уездного кондитера»`,
     html: renderLayout(`
       <h2>Оплата получена! ✅</h2>
       <p>${params.customerName}, мы получили оплату по вашему заказу.</p>
@@ -322,7 +343,7 @@ export const EMAIL_TEMPLATES = {
         <strong>Метод:</strong> ${params.paymentMethod}
       </div>
       <p>Заказ передан кондитеру. Средства находятся в <strong>эскроу</strong> — мы переведём их кондитеру только после того, как вы получите заказ.</p>
-      <a href="https://conditera.ru/dashboard" class="button">Отследить заказ</a>
+      <a href="${EMAIL_APP_BASE_URL}/dashboard" class="button">Отследить заказ</a>
     `, `Оплата — ${params.orderNumber}`),
   }),
 
@@ -335,7 +356,7 @@ export const EMAIL_TEMPLATES = {
     supporterName: string
   }): EmailTemplate => ({
     subject: `Ответ по тикету ${params.ticketNumber} 🎫`,
-    text: `${params.customerName}, поступил ответ по вашему обращению ${params.ticketNumber}.\n\nТема: ${params.subject}\n\nОтвет:\n${params.replyText}\n\n— ${params.supporterName}, поддержка «Уездного кондитера»\n\nОтветить: https://conditera.ru/dashboard?tab=crm-tickets`,
+    text: `${params.customerName}, поступил ответ по вашему обращению ${params.ticketNumber}.\n\nТема: ${params.subject}\n\nОтвет:\n${params.replyText}\n\n— ${params.supporterName}, поддержка «Уездного кондитера»\n\nОтветить: ${EMAIL_APP_BASE_URL}/dashboard?tab=crm-tickets`,
     html: renderLayout(`
       <h2>Поступил ответ по вашему тикету</h2>
       <div class="info-box">
@@ -346,7 +367,7 @@ export const EMAIL_TEMPLATES = {
         ${params.replyText.replace(/\n/g, "<br>")}
       </div>
       <p style="color:#999;font-size:14px;">— ${params.supporterName}, поддержка «Уездного кондитера»</p>
-      <a href="https://conditera.ru/dashboard?tab=crm-tickets" class="button">Ответить в тикете</a>
+      <a href="${EMAIL_APP_BASE_URL}/dashboard?tab=crm-tickets" class="button">Ответить в тикете</a>
     `, `Тикет ${params.ticketNumber}`),
   }),
 
@@ -361,7 +382,7 @@ export const EMAIL_TEMPLATES = {
     budget?: number
   }): EmailTemplate => ({
     subject: `Новый лид: ${params.name} 📞`,
-    text: `Новый лид на платформе!\n\nИмя: ${params.name}\n${params.company ? `Компания: ${params.company}\n` : ""}${params.email ? `Email: ${params.email}\n` : ""}${params.phone ? `Телефон: ${params.phone}\n` : ""}Источник: ${params.source}\n${params.budget ? `Бюджет: ${params.budget.toLocaleString("ru-RU")} ₽\n` : ""}${params.need ? `Потребность: ${params.need}\n` : ""}\nОткрыть CRM: https://conditera.ru/dashboard?tab=crm-leads`,
+    text: `Новый лид на платформе!\n\nИмя: ${params.name}\n${params.company ? `Компания: ${params.company}\n` : ""}${params.email ? `Email: ${params.email}\n` : ""}${params.phone ? `Телефон: ${params.phone}\n` : ""}Источник: ${params.source}\n${params.budget ? `Бюджет: ${params.budget.toLocaleString("ru-RU")} ₽\n` : ""}${params.need ? `Потребность: ${params.need}\n` : ""}\nОткрыть CRM: ${EMAIL_APP_BASE_URL}/dashboard?tab=crm-leads`,
     html: renderLayout(`
       <h2>Новый лид! 📞</h2>
       <div class="info-box">
@@ -373,7 +394,7 @@ export const EMAIL_TEMPLATES = {
         ${params.budget ? `<strong>Бюджет:</strong> ${params.budget.toLocaleString("ru-RU")} ₽<br>` : ""}
       </div>
       ${params.need ? `<p><strong>Потребность:</strong> ${params.need}</p>` : ""}
-      <a href="https://conditera.ru/dashboard?tab=crm-leads" class="button">Открыть в CRM</a>
+      <a href="${EMAIL_APP_BASE_URL}/dashboard?tab=crm-leads" class="button">Открыть в CRM</a>
     `, "Новый лид"),
   }),
 

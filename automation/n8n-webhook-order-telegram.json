@@ -4,16 +4,16 @@
     {
       "parameters": {
         "httpMethod": "POST",
-        "path": "new-order",
+        "path": "conditera-order.created",
         "responseMode": "onReceived",
         "options": {}
       },
-      "id": "webhook-new-order",
-      "name": "Webhook /webhook/new-order",
+      "id": "webhook-order-created",
+      "name": "Webhook /webhook/conditera-order.created",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
       "position": [0, 0],
-      "webhookId": "conditera-new-order"
+      "webhookId": "conditera-order-created"
     },
     {
       "parameters": {
@@ -21,7 +21,7 @@
         "url": "https://api.telegram.org/bot{{ $env.CONDITERA_TG_BOT_TOKEN }}/sendMessage",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"chat_id\": \"{{ $env.CONDITERA_TG_CHAT_ID }}\",\n  \"text\": \"🎂 Новый заказ!\\n№{{ $json.body.order_number }} — {{ $json.body.total }} ₽\\nКлиент: {{ $json.body.customer_name }}\"\n}",
+        "jsonBody": "={\n  \"chat_id\": \"{{ $env.CONDITERA_TG_CHAT_ID }}\",\n  \"text\": \"🎂 Новый заказ!\\n№{{ $json.body.payload.orderNumber }} — {{ $json.body.payload.total }} ₽\\nЗаказ: {{ $json.body.payload.orderId }}\"\n}",
         "options": {}
       },
       "id": "tg-notify",
@@ -32,7 +32,7 @@
     }
   ],
   "connections": {
-    "Webhook /webhook/new-order": {
+    "Webhook /webhook/conditera-order.created": {
       "main": [[{ "node": "Telegram sendMessage", "type": "main", "index": 0 }]]
     }
   },

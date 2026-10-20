@@ -14,9 +14,28 @@ import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { getUserFromRequest } from "@/lib/auth";
 import { requireAnyRole } from "@/lib/role-guards";
+import { verifyCronSecret } from "@/lib/cron-auth";
+import { timingSafeEqualStr } from "@/lib/secure-compare";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+/**
+ * Служебная авторизация для n8n (X-N8N-Secret == N8N_WEBHOOK_SECRET,
+ * тот же контракт, что и у входящего /api/webhooks/n8n). Без N8N_WEBHOOK_SECRET
+ * или без заголовка — false. Timing-safe сравнение.
+ */
+function isN8nServiceAuthorized(req: Request): boolean {
+  const expected = process.env.N8N_WEBHOOK_SECRET?.trim();
+  if (!expected) return false;
+  const got = req.headers.get("X-N8N-Secret")?.trim();
+  if (!got) return false;
+  try {
+    return timingSafeEqualStr(got, expected);
+  } catch {
+    return false;
+  }
+}
 
 interface SendRequestBody {
   userId: string;
@@ -81,22 +100,29 @@ export async function GET(req: Request): Promise<NextResponse> {
 
 /**
  * POST /api/notifications/send — отправить уведомление пользователю.
- * Только ADMIN или SUPER_ADMIN.
+ * Auth: (a) ADMIN/SUPER_ADMIN по JWT, ЛИБО (b) служебный secret —
+ * X-Cron-Secret (cron-шедулер) или X-N8N-Secret (n8n workflows).
  */
 export async function POST(req: Request): Promise<NextResponse> {
   try {
-    const user = await getUserFromRequest(req);
-    if (!user) {
-      return NextResponse.json({ error: "Не авторизован" }, { status: 401 });
-    }
+    // Служебные ветки: cron-шедулер (X-Cron-Secret) или n8n (X-N8N-Secret).
+    // JSON-workflows n8n дергают этот endpoint без JWT — раньше получали 401
+    // (auth-разрыв автоматизации, Gate 19). Пользовательский путь без изменений.
+    const serviceAuthorized = verifyCronSecret(req) || isN8nServiceAuthorized(req);
+    if (!serviceAuthorized) {
+      const user = await getUserFromRequest(req);
+      if (!user) {
+        return NextResponse.json({ error: "Не авторизован" }, { status: 401 });
+      }
 
-    // Проверка роли — ADMIN или SUPER_ADMIN
-    const guard = await requireAnyRole(user.id, ["ADMIN", "SUPER_ADMIN"]);
-    if (guard) {
-      return new NextResponse(guard.body, {
-        status: guard.status,
-        headers: guard.headers,
-      });
+      // Проверка роли — ADMIN или SUPER_ADMIN
+      const guard = await requireAnyRole(user.id, ["ADMIN", "SUPER_ADMIN"]);
+      if (guard) {
+        return new NextResponse(guard.body, {
+          status: guard.status,
+          headers: guard.headers,
+        });
+      }
     }
 
     const body = (await req.json()) as SendRequestBody;

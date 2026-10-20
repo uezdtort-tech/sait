@@ -81,8 +81,19 @@ export const createPaymentSchema = z.object({
     .url('Некорректный URL возврата')
     .refine(
       (url) => {
-        // Защита от SSRF: returnUrl должен быть на наш домен
+        // Защита от SSRF: returnUrl должен быть на наш домен.
+        // Разрешённые хосты: conditera.ru (бренд), localhost (dev) и хост из
+        // NEXT_PUBLIC_APP_URL/APP_URL — иначе при деплое на другой домен
+        // валидный returnUrl отклонялся (Gate 19).
         const allowed = ['conditera.ru', 'localhost']
+        const appUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL
+        if (appUrl) {
+          try {
+            allowed.push(new URL(appUrl).hostname)
+          } catch {
+            // невалидный env — игнорируем, остаётся базовый allowlist
+          }
+        }
         try {
           const u = new URL(url)
           return allowed.some(d => u.hostname === d || u.hostname.endsWith('.' + d))
@@ -90,7 +101,7 @@ export const createPaymentSchema = z.object({
           return false
         }
       },
-      'URL возврата должен указывать на conditera.ru'
+      'URL возврата должен указывать на домен платформы'
     )
     .optional(),
 })
