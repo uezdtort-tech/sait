@@ -75,6 +75,7 @@ export async function POST(request: NextRequest, { params }: RouteParams): Promi
       reward: { points: rewardPoints },
     });
   } catch (error: any) {
-    return NextResponse.json({ error: "Ошибка", detail: error?.message }, { status: 500 });
+    console.error("[gamification/challenges/[id]/claim] error:", error?.message);
+    return NextResponse.json({ error: "Ошибка" }, { status: 500 });
   }
 }

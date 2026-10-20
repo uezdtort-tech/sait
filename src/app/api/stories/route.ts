@@ -140,7 +140,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   } catch (error: any) {
     console.error("[stories] GET error:", error?.message);
     return NextResponse.json(
-      { error: "Internal error", detail: error?.message },
+      { error: "Internal error" },
       { status: 500 }
     );
   }
@@ -235,7 +235,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   } catch (error: any) {
     console.error("[stories] POST error:", error?.message);
     return NextResponse.json(
-      { error: "Internal error", detail: error?.message },
+      { error: "Internal error" },
       { status: 500 }
     );
   }

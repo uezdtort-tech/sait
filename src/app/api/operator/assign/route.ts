@@ -39,6 +39,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     return NextResponse.json({ success: true, escalationId: data.id });
   } catch (error: any) {
-    return NextResponse.json({ error: "Ошибка", detail: error?.message }, { status: 500 });
+    console.error("[operator/assign] error:", error?.message);
+    return NextResponse.json({ error: "Ошибка" }, { status: 500 });
   }
 }

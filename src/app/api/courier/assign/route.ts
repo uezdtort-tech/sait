@@ -75,7 +75,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (orderErr) {
       console.error("[courier/assign] order fetch error:", orderErr.message);
       return NextResponse.json(
-        { error: "Database query failed", details: orderErr.message },
+        { error: "Database query failed" },
         { status: 500 }
       );
     }
@@ -105,7 +105,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (claimErr) {
       console.error("[courier/assign] claim error:", claimErr.message);
       return NextResponse.json(
-        { error: "Database update failed", details: claimErr.message },
+        { error: "Database update failed" },
         { status: 500 }
       );
     }
@@ -148,7 +148,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         }
         console.error("[courier/assign] insert error:", insertErr?.message);
         return NextResponse.json(
-          { error: "Database update failed", details: insertErr?.message },
+          { error: "Database update failed" },
           { status: 500 }
         );
       }
@@ -162,7 +162,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (statusErr) {
       console.error("[courier/assign] status update error:", statusErr.message);
       return NextResponse.json(
-        { error: "Database update failed", details: statusErr.message },
+        { error: "Database update failed" },
         { status: 500 }
       );
     }
@@ -198,7 +198,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   } catch (error: any) {
     console.error("POST /api/courier/assign error:", error?.message);
     return NextResponse.json(
-      { error: "Внутренняя ошибка", detail: error?.message },
+      { error: "Внутренняя ошибка" },
       { status: 500 }
     );
   }

@@ -47,8 +47,9 @@ export async function GET(
 
     return NextResponse.json({ negotiation });
   } catch (error) {
+    console.error("[negotiations/[id]] error:", (error as Error).message);
     return NextResponse.json(
-      { error: (error as Error).message },
+      { error: "Внутренняя ошибка сервера" },
       { status: 500 }
     );
   }
@@ -128,7 +129,8 @@ export async function PATCH(
           .single();
 
         if (updErr) {
-          return NextResponse.json({ error: updErr.message }, { status: 500 });
+          console.error("[negotiations/[id]] error:", updErr.message);
+          return NextResponse.json({ error: "Внутренняя ошибка сервера" }, { status: 500 });
         }
 
         // Системное сообщение
@@ -157,7 +159,10 @@ export async function PATCH(
           .select()
           .single();
 
-        if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+        if (error) {
+          console.error("[negotiations/[id]] error:", error.message);
+          return NextResponse.json({ error: "Внутренняя ошибка сервера" }, { status: 500 });
+        }
 
         // Закрыть inquiry
         await supabaseAdmin
@@ -190,7 +195,10 @@ export async function PATCH(
           .select()
           .single();
 
-        if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+        if (error) {
+          console.error("[negotiations/[id]] error:", error.message);
+          return NextResponse.json({ error: "Внутренняя ошибка сервера" }, { status: 500 });
+        }
         return NextResponse.json({ negotiation: updated });
       }
 
@@ -209,7 +217,10 @@ export async function PATCH(
           .select()
           .single();
 
-        if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+        if (error) {
+          console.error("[negotiations/[id]] error:", error.message);
+          return NextResponse.json({ error: "Внутренняя ошибка сервера" }, { status: 500 });
+        }
         return NextResponse.json({ negotiation: updated });
       }
 
@@ -217,8 +228,9 @@ export async function PATCH(
         return NextResponse.json({ error: "Неизвестное действие" }, { status: 400 });
     }
   } catch (error) {
+      console.error("[negotiations/[id]] error:", (error as Error).message);
     return NextResponse.json(
-      { error: (error as Error).message },
+      { error: "Внутренняя ошибка сервера" },
       { status: 500 }
     );
   }

@@ -41,8 +41,9 @@ export async function GET(
 
     return NextResponse.json({ lead });
   } catch (error) {
+    console.error("[crm/leads/[id]] error:", (error as Error).message);
     return NextResponse.json(
-      { error: (error as Error).message },
+      { error: "Внутренняя ошибка сервера" },
       { status: 500 }
     );
   }
@@ -93,7 +94,8 @@ export async function PATCH(
       .single();
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      console.error("[crm/leads/[id]] error:", error.message);
+      return NextResponse.json({ error: "Внутренняя ошибка сервера" }, { status: 500 });
     }
 
     // Создать активность о смене статуса
@@ -109,8 +111,9 @@ export async function PATCH(
 
     return NextResponse.json({ lead: updated });
   } catch (error) {
+      console.error("[crm/leads/[id]] error:", (error as Error).message);
     return NextResponse.json(
-      { error: (error as Error).message },
+      { error: "Внутренняя ошибка сервера" },
       { status: 500 }
     );
   }
@@ -137,13 +140,15 @@ export async function DELETE(
       .eq("id", id);
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      console.error("[crm/leads/[id]] error:", error.message);
+      return NextResponse.json({ error: "Внутренняя ошибка сервера" }, { status: 500 });
     }
 
     return NextResponse.json({ ok: true });
   } catch (error) {
+      console.error("[crm/leads/[id]] error:", (error as Error).message);
     return NextResponse.json(
-      { error: (error as Error).message },
+      { error: "Внутренняя ошибка сервера" },
       { status: 500 }
     );
   }

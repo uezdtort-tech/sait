@@ -102,7 +102,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     if (updateErr) {
       console.error("[2fa/verify] update error:", updateErr.message);
       return NextResponse.json(
-        { error: "Ошибка при активации 2FA", details: updateErr.message },
+        { error: "Ошибка при активации 2FA" },
         { status: 500 }
       );
     }
@@ -118,7 +118,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   } catch (error: any) {
     console.error("POST /api/auth/2fa/verify error:", error?.message);
     return NextResponse.json(
-      { error: "Внутренняя ошибка", detail: error?.message },
+      { error: "Внутренняя ошибка" },
       { status: 500 }
     );
   }

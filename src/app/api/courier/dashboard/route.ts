@@ -209,7 +209,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       return NextResponse.json(STUB_DATA);
     }
     return NextResponse.json(
-      { error: "Внутренняя ошибка", detail: error?.message },
+      { error: "Внутренняя ошибка" },
       { status: 500 }
     );
   }

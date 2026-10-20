@@ -71,7 +71,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error("POST /api/chat/bot-trigger error:", error);
     return NextResponse.json(
-      { error: "Внутренняя ошибка", detail: (error as Error).message },
+      { error: "Внутренняя ошибка" },
       { status: 500 }
     );
   }

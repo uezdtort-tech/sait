@@ -97,7 +97,7 @@ export async function PATCH(
     if (updateErr) {
       console.error("[moderation/rules/:id] PATCH error:", updateErr.message);
       return NextResponse.json(
-        { error: "Database update failed", details: updateErr.message },
+        { error: "Database update failed" },
         { status: 500 }
       );
     }
@@ -106,7 +106,7 @@ export async function PATCH(
   } catch (error: any) {
     console.error("PATCH /api/moderation/rules/[id] error:", error?.message);
     return NextResponse.json(
-      { error: "Internal error", detail: error?.message },
+      { error: "Internal error" },
       { status: 500 }
     );
   }
@@ -143,7 +143,7 @@ export async function DELETE(
     if (error) {
       console.error("[moderation/rules/:id] DELETE error:", error.message);
       return NextResponse.json(
-        { error: "Database delete failed", details: error.message },
+        { error: "Database delete failed" },
         { status: 500 }
       );
     }
@@ -159,7 +159,7 @@ export async function DELETE(
   } catch (error: any) {
     console.error("DELETE /api/moderation/rules/[id] error:", error?.message);
     return NextResponse.json(
-      { error: "Internal error", detail: error?.message },
+      { error: "Internal error" },
       { status: 500 }
     );
   }

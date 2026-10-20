@@ -32,7 +32,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ events: data || [] });
   } catch (error: any) {
     return NextResponse.json(
-      { error: "Ошибка", detail: error?.message },
+      { error: "Ошибка" },
       { status: 500 }
     );
   }
@@ -75,8 +75,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     return NextResponse.json({ eventId: data?.id || eventId }, { status: 201 });
   } catch (error: any) {
+    console.error("[events] error:", error?.message);
     return NextResponse.json(
-      { error: "Ошибка", detail: error?.message },
+      { error: "Ошибка" },
       { status: 500 }
     );
   }

@@ -36,7 +36,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
     return NextResponse.json({ agreements: filtered });
   } catch (error: any) {
-    return NextResponse.json({ error: "Ошибка", detail: error?.message }, { status: 500 });
+    console.error("[franchise-exchange/agreements] error:", error?.message);
+    return NextResponse.json({ error: "Ошибка" }, { status: 500 });
   }
 }
 
@@ -77,6 +78,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     return NextResponse.json({ agreementId: data?.id || "temp", status: "draft" }, { status: 201 });
   } catch (error: any) {
-    return NextResponse.json({ error: "Ошибка", detail: error?.message }, { status: 500 });
+    console.error("[franchise-exchange/agreements] error:", error?.message);
+    return NextResponse.json({ error: "Ошибка" }, { status: 500 });
   }
 }

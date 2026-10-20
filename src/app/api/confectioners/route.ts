@@ -65,14 +65,14 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     if (error) {
       console.warn("[confectioners] GET error:", error.message);
       // Возвращаем пустой массив вместо 500, чтобы клиент мог использовать fallback на mock
-      return NextResponse.json({ confectioners: [], error: error.message });
+      return NextResponse.json({ confectioners: [] });
     }
 
     return NextResponse.json({ confectioners: confectioners || [] });
   } catch (error: any) {
     console.error("[confectioners] GET exception:", error?.message);
     return NextResponse.json(
-      { error: "Внутренняя ошибка", detail: error?.message, confectioners: [] },
+      { error: "Внутренняя ошибка", confectioners: [] },
       { status: 500 }
     );
   }

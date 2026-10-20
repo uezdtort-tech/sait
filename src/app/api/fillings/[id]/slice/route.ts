@@ -27,7 +27,8 @@ export async function GET(request: NextRequest, { params }: RouteParams): Promis
     }
     return NextResponse.json({ filling });
   } catch (error: any) {
-    return NextResponse.json({ error: "Internal error", detail: error?.message }, { status: 500 });
+    console.error("[fillings/[id]/slice] error:", error?.message);
+    return NextResponse.json({ error: "Internal error" }, { status: 500 });
   }
 }
 
@@ -65,6 +66,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams): Promis
     }
     return NextResponse.json({ filling: updated });
   } catch (error: any) {
-    return NextResponse.json({ error: "Internal error", detail: error?.message }, { status: 500 });
+  console.error("[fillings/[id]/slice] error:", error?.message);
+    return NextResponse.json({ error: "Internal error" }, { status: 500 });
   }
 }

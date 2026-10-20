@@ -84,8 +84,9 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       total: (fillings || []).length,
     });
   } catch (error: any) {
+    console.error("[fillings/list] error:", error?.message);
     return NextResponse.json(
-      { error: "Internal error", detail: error?.message },
+      { error: "Internal error" },
       { status: 500 }
     );
   }

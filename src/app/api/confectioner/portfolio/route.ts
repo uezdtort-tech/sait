@@ -123,7 +123,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (uploadError) {
       console.error(`[portfolio] upload ${filePath} error:`, uploadError.message);
       return NextResponse.json(
-        { error: `Не удалось загрузить файл ${file.name}: ${uploadError.message}` },
+        { error: "Не удалось загрузить файл" },
         { status: 500 }
       );
     }
@@ -146,7 +146,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if (updateErr) {
     console.error("[portfolio] update error:", updateErr.message);
     return NextResponse.json(
-      { error: "Файлы загружены, но не удалось обновить профиль", detail: updateErr.message },
+      { error: "Файлы загружены, но не удалось обновить профиль" },
       { status: 500 }
     );
   }

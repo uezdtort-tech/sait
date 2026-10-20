@@ -30,7 +30,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
     const { data, error } = await query;
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) {
+      console.error("[map/confectioners] error:", error.message);
+      return NextResponse.json({ error: "Внутренняя ошибка сервера" }, { status: 500 });
+    }
 
     let results = data || [];
     if (!isNaN(lat) && !isNaN(lng)) {
@@ -42,6 +45,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
     return NextResponse.json({ confectioners: results, total: results.length });
   } catch (error) {
-    return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+    console.error("[map/confectioners] error:", (error as Error).message);
+    return NextResponse.json({ error: "Внутренняя ошибка сервера" }, { status: 500 });
   }
 }

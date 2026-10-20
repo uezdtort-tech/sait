@@ -104,8 +104,9 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       expires: null,
     });
   } catch (e) {
+    console.error("[auth/session] error:", (e as Error).message);
     return NextResponse.json(
-      { error: (e as Error).message },
+      { error: "Внутренняя ошибка сервера" },
       { status: 500 }
     );
   }

@@ -113,7 +113,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (reportErr) {
       console.error("[moderation/report] insert error:", reportErr.message);
       return NextResponse.json(
-        { error: "Database insert failed", details: reportErr.message },
+        { error: "Database insert failed" },
         { status: 500 }
       );
     }
@@ -157,7 +157,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   } catch (error: any) {
     console.error("POST /api/moderation/report error:", error?.message);
     return NextResponse.json(
-      { error: "Internal error", detail: error?.message },
+      { error: "Internal error" },
       { status: 500 }
     );
   }

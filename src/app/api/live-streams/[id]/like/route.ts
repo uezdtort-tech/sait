@@ -35,7 +35,7 @@ export async function POST(request: NextRequest, { params }: RouteParams): Promi
     if (error) {
       console.error("[live-streams/like] RPC failed:", error.message);
       return NextResponse.json(
-        { error: "Не удалось поставить лайк", detail: error.message },
+        { error: "Не удалось поставить лайк" },
         { status: 500 }
       );
     }
@@ -49,7 +49,7 @@ export async function POST(request: NextRequest, { params }: RouteParams): Promi
   } catch (error: any) {
     console.error("[live-streams/like] unhandled error:", error?.message);
     return NextResponse.json(
-      { error: "Ошибка", detail: error?.message },
+      { error: "Ошибка" },
       { status: 500 }
     );
   }

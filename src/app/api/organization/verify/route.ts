@@ -65,7 +65,7 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     console.error("POST /api/organization/verify error:", error);
     return NextResponse.json(
-      { error: "Внутренняя ошибка сервера", detail: (error as Error).message },
+      { error: "Внутренняя ошибка сервера" },
       { status: 500 }
     );
   }

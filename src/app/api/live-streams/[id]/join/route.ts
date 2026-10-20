@@ -66,7 +66,7 @@ export async function POST(request: NextRequest, { params }: RouteParams): Promi
   } catch (error: any) {
     console.error("[live-streams/:id/join] unhandled error:", error?.message);
     return NextResponse.json(
-      { error: "Ошибка", detail: error?.message },
+      { error: "Ошибка" },
       { status: 500 }
     );
   }

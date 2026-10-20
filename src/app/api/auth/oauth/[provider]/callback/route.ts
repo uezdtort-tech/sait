@@ -294,6 +294,7 @@ export async function GET(
   } catch (error: unknown) {
     const detail = error instanceof Error ? error.message : String(error);
     console.error(`[oauth/${provider}/callback]`, detail);
-    return finishRedirect(detail, resolveAppBaseUrl(request));
+    // G9.6: наружу — generic-сообщение, внутренние детали только в server-log.
+    return finishRedirect("Ошибка входа. Попробуйте ещё раз", resolveAppBaseUrl(request));
   }
 }

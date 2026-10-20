@@ -70,7 +70,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     if (error) {
       console.error("[notifications/push-subscribe] upsert error:", error.message);
       return NextResponse.json(
-        { error: "Database upsert failed", details: error.message },
+        { error: "Database upsert failed" },
         { status: 500 }
       );
     }
@@ -79,7 +79,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   } catch (error: any) {
     console.error("POST /api/notifications/push-subscribe error:", error?.message);
     return NextResponse.json(
-      { error: "Internal error", detail: error?.message },
+      { error: "Internal error" },
       { status: 500 }
     );
   }
@@ -116,7 +116,7 @@ export async function DELETE(req: NextRequest): Promise<NextResponse> {
     if (error) {
       console.error("[notifications/push-subscribe] delete error:", error.message);
       return NextResponse.json(
-        { error: "Database delete failed", details: error.message },
+        { error: "Database delete failed" },
         { status: 500 }
       );
     }
@@ -125,7 +125,7 @@ export async function DELETE(req: NextRequest): Promise<NextResponse> {
   } catch (error: any) {
     console.error("DELETE /api/notifications/push-subscribe error:", error?.message);
     return NextResponse.json(
-      { error: "Internal error", detail: error?.message },
+      { error: "Internal error" },
       { status: 500 }
     );
   }

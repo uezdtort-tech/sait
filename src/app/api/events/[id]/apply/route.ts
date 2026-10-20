@@ -54,8 +54,9 @@ export async function POST(
 
     return NextResponse.json({ applicationId: data?.id || "temp" }, { status: 201 });
   } catch (error: any) {
+    console.error("[events/[id]/apply] error:", error?.message);
     return NextResponse.json(
-      { error: "Ошибка", detail: error?.message },
+      { error: "Ошибка" },
       { status: 500 }
     );
   }

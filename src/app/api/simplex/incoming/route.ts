@@ -57,7 +57,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }
   } catch (error: any) {
     console.error("[simplex/incoming] error:", error?.message);
-    return NextResponse.json({ error: "Internal error", detail: error?.message }, { status: 500 });
+    return NextResponse.json({ error: "Internal error" }, { status: 500 });
   }
 }
 

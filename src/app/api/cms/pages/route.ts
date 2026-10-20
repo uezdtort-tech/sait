@@ -28,13 +28,15 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const { data, error } = await query.order("updated_at", { ascending: false });
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      console.error("[cms/pages] error:", error.message);
+      return NextResponse.json({ error: "Внутренняя ошибка сервера" }, { status: 500 });
     }
 
     return NextResponse.json({ pages: data });
   } catch (error) {
+    console.error("[cms/pages] error:", (error as Error).message);
     return NextResponse.json(
-      { error: (error as Error).message },
+      { error: "Внутренняя ошибка сервера" },
       { status: 500 }
     );
   }
@@ -91,13 +93,15 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       .single();
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      console.error("[cms/pages] error:", error.message);
+      return NextResponse.json({ error: "Внутренняя ошибка сервера" }, { status: 500 });
     }
 
     return NextResponse.json({ page }, { status: 201 });
   } catch (error) {
+    console.error("[cms/pages] error:", (error as Error).message);
     return NextResponse.json(
-      { error: (error as Error).message },
+      { error: "Внутренняя ошибка сервера" },
       { status: 500 }
     );
   }

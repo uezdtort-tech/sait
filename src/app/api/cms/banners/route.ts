@@ -23,7 +23,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     if (error) console.warn("[cms/banners] GET error:", error.message);
     return NextResponse.json({ banners: data || [] });
   } catch (error: any) {
-    return NextResponse.json({ error: "Ошибка", detail: error?.message }, { status: 500 });
+    return NextResponse.json({ error: "Ошибка" }, { status: 500 });
   }
 }
 
@@ -52,9 +52,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       .select()
       .single();
 
-    if (error) return NextResponse.json({ error: "DB error", details: error.message }, { status: 500 });
+    if (error) {
+      console.error("[cms/banners] error:", error.message);
+      return NextResponse.json({ error: "DB error" }, { status: 500 });
+    }
     return NextResponse.json({ banner: data }, { status: 201 });
   } catch (error: any) {
-    return NextResponse.json({ error: "Ошибка", detail: error?.message }, { status: 500 });
+    console.error("[cms/banners] error:", error?.message);
+    return NextResponse.json({ error: "Ошибка" }, { status: 500 });
   }
 }

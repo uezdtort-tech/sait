@@ -24,7 +24,7 @@ export async function POST(req: NextRequest): Promise<Response> {
 
     if (error) {
       console.warn("[cron/review-analysis] query error:", error.message);
-      return NextResponse.json({ processed: 0, error: error.message });
+      return NextResponse.json({ processed: 0, error: "Internal error" });
     }
 
     let analyzed = 0;

@@ -22,7 +22,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
     return NextResponse.json({ settings: settings || [] });
   } catch (error: any) {
-    return NextResponse.json({ error: "Server error", detail: error?.message }, { status: 500 });
+    return NextResponse.json({ error: "Server error" }, { status: 500 });
   }
 }
 
@@ -43,9 +43,13 @@ export async function PUT(request: NextRequest): Promise<NextResponse> {
       .select()
       .single();
 
-    if (error) return NextResponse.json({ error: "DB error", details: error.message }, { status: 500 });
+    if (error) {
+      console.error("[cms/settings] error:", error.message);
+      return NextResponse.json({ error: "DB error" }, { status: 500 });
+    }
     return NextResponse.json({ setting });
   } catch (error: any) {
-    return NextResponse.json({ error: "Server error", detail: error?.message }, { status: 500 });
+    console.error("[cms/settings] error:", error?.message);
+    return NextResponse.json({ error: "Server error" }, { status: 500 });
   }
 }

@@ -103,7 +103,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   } catch (error: any) {
     console.error("GET /api/confectioner/atelier error:", error?.message);
     return NextResponse.json(
-      { error: "Internal error", detail: error?.message },
+      { error: "Internal error" },
       { status: 500 }
     );
   }
@@ -182,7 +182,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       if (error) {
         console.error("[confectioner/atelier] upsert error:", error.message);
         return NextResponse.json(
-          { error: "DB error", details: error.message },
+          { error: "DB error" },
           { status: 500 }
         );
       }
@@ -191,14 +191,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     } catch (e: any) {
       console.error("[confectioner/atelier] DB error:", e?.message);
       return NextResponse.json(
-        { error: "DB error", detail: e?.message },
+        { error: "DB error" },
         { status: 500 }
       );
     }
   } catch (error: any) {
     console.error("POST /api/confectioner/atelier error:", error?.message);
     return NextResponse.json(
-      { error: "Internal error", detail: error?.message },
+      { error: "Internal error" },
       { status: 500 }
     );
   }

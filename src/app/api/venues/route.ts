@@ -86,7 +86,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     if (error) {
       console.error("[venues] GET error:", error.message);
       return NextResponse.json(
-        { error: "Ошибка при получении списка площадок", details: error.message },
+        { error: "Ошибка при получении списка площадок" },
         { status: 500 }
       );
     }
@@ -186,7 +186,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (error) {
       console.error("[venues] POST error:", error.message);
       return NextResponse.json(
-        { error: "Ошибка при создании площадки", details: error.message },
+        { error: "Ошибка при создании площадки" },
         { status: 500 }
       );
     }

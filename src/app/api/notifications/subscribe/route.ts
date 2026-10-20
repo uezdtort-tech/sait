@@ -90,7 +90,7 @@ export async function POST(req: Request): Promise<NextResponse> {
   } catch (e: any) {
     console.error("POST /api/notifications/subscribe error:", e?.message);
     return NextResponse.json(
-      { error: "Ошибка подписки", detail: e?.message },
+      { error: "Ошибка подписки" },
       { status: 500 }
     );
   }
@@ -124,7 +124,7 @@ export async function DELETE(req: Request): Promise<NextResponse> {
   } catch (e: any) {
     console.error("DELETE /api/notifications/subscribe error:", e?.message);
     return NextResponse.json(
-      { error: "Ошибка отписки", detail: e?.message },
+      { error: "Ошибка отписки" },
       { status: 500 }
     );
   }

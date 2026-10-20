@@ -42,7 +42,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
     return NextResponse.json({ items: items || [] });
   } catch (error: any) {
-    return NextResponse.json({ error: "Ошибка", detail: error?.message }, { status: 500 });
+    return NextResponse.json({ error: "Ошибка" }, { status: 500 });
   }
 }
 
@@ -73,10 +73,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       .select()
       .single();
 
-    if (error) return NextResponse.json({ error: "DB error", details: error.message }, { status: 500 });
+    if (error) {
+      console.error("[supplier/warehouse] error:", error.message);
+      return NextResponse.json({ error: "DB error" }, { status: 500 });
+    }
 
     return NextResponse.json({ item: updated });
   } catch (error: any) {
-    return NextResponse.json({ error: "Ошибка", detail: error?.message }, { status: 500 });
+    console.error("[supplier/warehouse] error:", error?.message);
+    return NextResponse.json({ error: "Ошибка" }, { status: 500 });
   }
 }

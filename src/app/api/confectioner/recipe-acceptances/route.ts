@@ -73,7 +73,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   } catch (error: any) {
     console.error("GET /api/confectioner/recipe-acceptances error:", error?.message);
     return NextResponse.json(
-      { error: "Внутренняя ошибка", detail: error?.message },
+      { error: "Внутренняя ошибка" },
       { status: 500 }
     );
   }

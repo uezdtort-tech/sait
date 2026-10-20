@@ -98,7 +98,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     if (prefsErr) {
       console.error("[cron/weekly-digest] prefs query error:", prefsErr.message);
       return NextResponse.json(
-        { error: "Database query failed", details: prefsErr.message },
+        { error: "Database query failed" },
         { status: 500 }
       );
     }
@@ -128,7 +128,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     if (profilesErr || !profiles) {
       console.error("[cron/weekly-digest] profiles query error:", profilesErr?.message);
       return NextResponse.json(
-        { error: "Profiles query failed", details: profilesErr?.message },
+        { error: "Profiles query failed" },
         { status: 500 }
       );
     }
@@ -161,7 +161,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   } catch (error: any) {
     console.error("GET /api/cron/weekly-digest error:", error?.message);
     return NextResponse.json(
-      { error: "Internal error", detail: error?.message },
+      { error: "Internal error" },
       { status: 500 }
     );
   }

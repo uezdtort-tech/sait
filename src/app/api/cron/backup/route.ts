@@ -44,7 +44,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   if (createErr || !log) {
     console.error("[cron/backup] failed to create log:", createErr?.message);
     return NextResponse.json(
-      { error: "Failed to create maintenance log", details: createErr?.message },
+      { error: "Failed to create maintenance log" },
       { status: 500 }
     );
   }
@@ -101,8 +101,9 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       })
       .eq("id", log.id);
 
+    console.error("[cron/backup] error:", error?.message);
     return NextResponse.json(
-      { error: "Backup failed", detail: error?.message },
+      { error: "Backup failed" },
       { status: 500 }
     );
   }

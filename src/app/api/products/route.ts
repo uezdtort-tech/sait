@@ -193,7 +193,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     if (catError) {
       console.error("[products] GET categories error:", catError.message);
       return NextResponse.json(
-        { error: "Database query failed", details: catError.message },
+        { error: "Database query failed" },
         { status: 500 }
       );
     }
@@ -310,7 +310,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       if (error) {
         console.error("[products] GET search query error:", error.message);
         return NextResponse.json(
-          { error: "Database query failed", details: error.message },
+          { error: "Database query failed" },
           { status: 500 }
         );
       }
@@ -417,7 +417,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     if (error) {
       console.error("[products] GET query error:", error.message);
       return NextResponse.json(
-        { error: "Database query failed", details: error.message },
+        { error: "Database query failed" },
         { status: 500 }
       );
     }
@@ -433,7 +433,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   } catch (error: any) {
     console.error("GET /api/products error:", error?.message);
     return NextResponse.json(
-      { error: "Внутренняя ошибка сервера", detail: error?.message },
+      { error: "Внутренняя ошибка сервера" },
       { status: 500 }
     );
   }
@@ -556,7 +556,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       if (error || !product) {
         console.error("[products] POST admin create error:", error?.message);
         return NextResponse.json(
-          { error: "Database insert failed", details: error?.message },
+          { error: "Database insert failed" },
           { status: 500 }
         );
       }
@@ -695,7 +695,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (error || !product) {
       console.error("[products] POST create error:", error?.message);
       return NextResponse.json(
-        { error: "Database insert failed", details: error?.message },
+        { error: "Database insert failed" },
         { status: 500 }
       );
     }
@@ -713,7 +713,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   } catch (error: any) {
     console.error("POST /api/products error:", error?.message);
     return NextResponse.json(
-      { error: "Внутренняя ошибка сервера", detail: error?.message },
+      { error: "Внутренняя ошибка сервера" },
       { status: 500 }
     );
   }

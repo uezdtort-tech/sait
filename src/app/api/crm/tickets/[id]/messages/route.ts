@@ -68,7 +68,8 @@ export async function POST(request: NextRequest, { params }: RouteParams): Promi
       .single();
 
     if (error || !row) {
-      return NextResponse.json({ error: "DB error", details: error?.message }, { status: 500 });
+      console.error("[crm/tickets/[id]/messages] error:", error?.message);
+      return NextResponse.json({ error: "DB error" }, { status: 500 });
     }
 
     // Маппинг в UI-контракт (authorRole: customer | admin | system)
@@ -76,7 +77,8 @@ export async function POST(request: NextRequest, { params }: RouteParams): Promi
 
     return NextResponse.json({ message }, { status: 201 });
   } catch (error: any) {
-    return NextResponse.json({ error: "Ошибка", detail: error?.message }, { status: 500 });
+  console.error("[crm/tickets/[id]/messages] error:", error?.message);
+    return NextResponse.json({ error: "Ошибка" }, { status: 500 });
   }
 }
 

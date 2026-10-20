@@ -41,6 +41,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       return NextResponse.json({ confectioners: 0, orders: 0, revenue: 0, growth: 0, topConfectioners: [] });
     }
   } catch (error: any) {
-    return NextResponse.json({ error: "Ошибка", detail: error?.message }, { status: 500 });
+    console.error("[franchisee/stats] error:", error?.message);
+    return NextResponse.json({ error: "Ошибка" }, { status: 500 });
   }
 }

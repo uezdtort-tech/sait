@@ -95,7 +95,10 @@ async function fetchChannelsByIds(ids: string[]): Promise<ChannelRow[]> {
     .select("*")
     .in("id", ids)
     .is("deleted_at", null) as { data: ChannelRow[] | null; error: SupabaseError | null };
-  if (error) throw new HttpError(500, `Не удалось загрузить комнаты: ${error.message}`);
+  if (error) {
+    console.error("[chat/rooms] channels query failed:", error.message);
+    throw new HttpError(500, "Не удалось загрузить комнаты");
+  }
   return data || [];
 }
 
@@ -105,7 +108,10 @@ async function fetchMembers(channelIds: string[]): Promise<MemberRow[]> {
     .from("chat_channel_members")
     .select("*")
     .in("channel_id", channelIds) as { data: MemberRow[] | null; error: SupabaseError | null };
-  if (error) throw new HttpError(500, `Не удалось загрузить участников: ${error.message}`);
+  if (error) {
+    console.error("[chat/rooms] members query failed:", error.message);
+    throw new HttpError(500, "Не удалось загрузить участников");
+  }
   return data || [];
 }
 
@@ -248,7 +254,10 @@ async function myMembershipMap(userId: string): Promise<Map<string, MemberRow>> 
     .from("chat_channel_members")
     .select("*")
     .eq("user_id", userId) as { data: MemberRow[] | null; error: SupabaseError | null };
-  if (error) throw new HttpError(500, `Не удалось загрузить membership: ${error.message}`);
+  if (error) {
+    console.error("[chat/rooms] membership query failed:", error.message);
+    throw new HttpError(500, "Не удалось загрузить membership");
+  }
   const map = new Map<string, MemberRow>();
   for (const m of data || []) {
     if (!m.left_at) map.set(m.channel_id, m);

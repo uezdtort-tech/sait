@@ -53,7 +53,7 @@ export async function POST(
     return NextResponse.json({ success: true, eventId: id, confectionerId });
   } catch (error: any) {
     return NextResponse.json(
-      { error: "Ошибка", detail: error?.message },
+      { error: "Ошибка" },
       { status: 500 }
     );
   }

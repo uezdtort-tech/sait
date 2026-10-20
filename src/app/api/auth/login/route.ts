@@ -316,7 +316,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   } catch (error: any) {
     console.error("Login error:", error?.message);
     return NextResponse.json(
-      { error: "Внутренняя ошибка сервера", detail: error?.message },
+      { error: "Внутренняя ошибка сервера" },
       { status: 500 }
     );
   }

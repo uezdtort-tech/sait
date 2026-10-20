@@ -79,7 +79,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     if (profileError) {
       console.error("[profile/email] profile update error:", profileError.message);
-      return NextResponse.json({ error: "Не удалось сменить email", detail: profileError.message }, { status: 500 });
+      return NextResponse.json({ error: "Не удалось сменить email" }, { status: 500 });
     }
 
     return NextResponse.json({

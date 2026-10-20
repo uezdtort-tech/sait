@@ -42,6 +42,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       transactions: transactions || [],
     });
   } catch (error: any) {
-    return NextResponse.json({ error: "Ошибка", detail: error?.message }, { status: 500 });
+    console.error("[loyalty/history] error:", error?.message);
+    return NextResponse.json({ error: "Ошибка" }, { status: 500 });
   }
 }

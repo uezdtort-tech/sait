@@ -67,7 +67,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     if (error) {
       console.error("[profile/addresses] insert error:", error.message);
-      return NextResponse.json({ error: "Не удалось создать адрес", detail: error.message }, { status: 500 });
+      return NextResponse.json({ error: "Не удалось создать адрес" }, { status: 500 });
     }
 
     return NextResponse.json({ id: data.id, address: data });

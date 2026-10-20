@@ -179,6 +179,6 @@ export async function POST(
     });
   } catch (error) {
     console.error("[orders/repeat] POST failed:", (error as Error)?.message);
-    return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+    return NextResponse.json({ error: "Внутренняя ошибка сервера" }, { status: 500 });
   }
 }

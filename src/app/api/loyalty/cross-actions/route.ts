@@ -243,7 +243,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (error) {
       console.error("[loyalty/cross-actions] POST error:", error.message);
       return NextResponse.json(
-        { error: "Ошибка при создании акции", details: error.message },
+        { error: "Ошибка при создании акции" },
         { status: 500 }
       );
     }

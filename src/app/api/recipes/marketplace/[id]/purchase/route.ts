@@ -133,7 +133,7 @@ export async function POST(
     if (purchaseErr) {
       console.error("[recipes/:id/purchase] INSERT error:", purchaseErr.message);
       return NextResponse.json(
-        { error: "Ошибка при создании записи о покупке", details: purchaseErr.message },
+        { error: "Ошибка при создании записи о покупке" },
         { status: 500 }
       );
     }

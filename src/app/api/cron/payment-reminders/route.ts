@@ -63,7 +63,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     if (error) {
       console.error("[cron/payment-reminders] query error:", error.message);
       return NextResponse.json(
-        { error: "Database query failed", details: error.message },
+        { error: "Database query failed" },
         { status: 500 }
       );
     }
@@ -105,7 +105,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   } catch (error: any) {
     console.error("GET /api/cron/payment-reminders error:", error?.message);
     return NextResponse.json(
-      { error: "Internal error", detail: error?.message },
+      { error: "Internal error" },
       { status: 500 }
     );
   }

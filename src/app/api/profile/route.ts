@@ -103,7 +103,7 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
 
     if (error) {
       console.error("[profile] PATCH error:", error.message);
-      return NextResponse.json({ error: "Не удалось обновить профиль", detail: error.message }, { status: 500 });
+      return NextResponse.json({ error: "Не удалось обновить профиль" }, { status: 500 });
     }
 
     return NextResponse.json({ profile: data });

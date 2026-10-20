@@ -275,7 +275,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   } catch (error: any) {
     console.error("POST /api/auth/2fa/login-verify error:", error?.message);
     return NextResponse.json(
-      { error: "Внутренняя ошибка сервера", detail: error?.message },
+      { error: "Внутренняя ошибка сервера" },
       { status: 500 }
     );
   }

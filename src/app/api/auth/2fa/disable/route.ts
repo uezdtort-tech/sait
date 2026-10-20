@@ -117,7 +117,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     if (updateErr) {
       console.error("[2fa/disable] update error:", updateErr.message);
       return NextResponse.json(
-        { error: "Ошибка при отключении 2FA", details: updateErr.message },
+        { error: "Ошибка при отключении 2FA" },
         { status: 500 }
       );
     }
@@ -129,7 +129,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   } catch (error: any) {
     console.error("POST /api/auth/2fa/disable error:", error?.message);
     return NextResponse.json(
-      { error: "Внутренняя ошибка", detail: error?.message },
+      { error: "Внутренняя ошибка" },
       { status: 500 }
     );
   }

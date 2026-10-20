@@ -55,7 +55,7 @@ export async function POST(request: NextRequest, { params }: RouteParams): Promi
     if (error) {
       console.error("[stories/view] register_unique_story_view RPC failed:", error.message);
       return NextResponse.json(
-        { error: "Не удалось зарегистрировать просмотр", detail: error.message },
+        { error: "Не удалось зарегистрировать просмотр" },
         { status: 500 }
       );
     }
@@ -69,7 +69,7 @@ export async function POST(request: NextRequest, { params }: RouteParams): Promi
   } catch (error: any) {
     console.error("[stories/view] unhandled error:", error?.message);
     return NextResponse.json(
-      { error: "Internal error", detail: error?.message },
+      { error: "Internal error" },
       { status: 500 }
     );
   }

@@ -215,7 +215,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (error) {
       console.error("[loyalty/partners] POST error:", error.message);
       return NextResponse.json(
-        { error: "Ошибка при создании партнёра", details: error.message },
+        { error: "Ошибка при создании партнёра" },
         { status: 500 }
       );
     }

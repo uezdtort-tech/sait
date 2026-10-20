@@ -37,13 +37,15 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const { data, error } = await query.order("created_at", { ascending: false }).limit(50);
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      console.error("[crm/tickets] error:", error.message);
+      return NextResponse.json({ error: "Внутренняя ошибка сервера" }, { status: 500 });
     }
 
     return NextResponse.json({ tickets: data });
   } catch (error) {
+    console.error("[crm/tickets] error:", (error as Error).message);
     return NextResponse.json(
-      { error: (error as Error).message },
+      { error: "Внутренняя ошибка сервера" },
       { status: 500 }
     );
   }
@@ -100,8 +102,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       .single();
 
     if (ticketError || !ticket) {
+      console.error("[crm/tickets] error:", ticketError?.message);
       return NextResponse.json(
-        { error: "Ошибка создания тикета", detail: ticketError?.message },
+        { error: "Ошибка создания тикета" },
         { status: 500 }
       );
     }
@@ -141,7 +144,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ ticket }, { status: 201 });
   } catch (error) {
     return NextResponse.json(
-      { error: (error as Error).message },
+      { error: "Внутренняя ошибка сервера" },
       { status: 500 }
     );
   }

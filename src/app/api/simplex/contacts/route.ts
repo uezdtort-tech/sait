@@ -98,7 +98,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         : null,
     });
   } catch (error: any) {
-    return NextResponse.json({ error: "Internal error", detail: error?.message }, { status: 500 });
+    console.error("[simplex/contacts] error:", error?.message);
+    return NextResponse.json({ error: "Internal error" }, { status: 500 });
   }
 }
 
@@ -226,7 +227,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       },
     });
   } catch (error: any) {
-    return NextResponse.json({ error: "Internal error", detail: error?.message }, { status: 500 });
+    console.error("[simplex/contacts] error:", error?.message);
+    return NextResponse.json({ error: "Internal error" }, { status: 500 });
   }
 }
 
@@ -247,6 +249,6 @@ export async function DELETE(request: NextRequest): Promise<NextResponse> {
 
     return NextResponse.json({ success: true });
   } catch (error: any) {
-    return NextResponse.json({ error: "Internal error", detail: error?.message }, { status: 500 });
+    return NextResponse.json({ error: "Internal error" }, { status: 500 });
   }
 }

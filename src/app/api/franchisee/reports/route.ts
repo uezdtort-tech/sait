@@ -35,6 +35,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       return NextResponse.json({ reports: [defaultReport] });
     }
   } catch (error: any) {
-    return NextResponse.json({ error: "Ошибка", detail: error?.message }, { status: 500 });
+    console.error("[franchisee/reports] error:", error?.message);
+    return NextResponse.json({ error: "Ошибка" }, { status: 500 });
   }
 }

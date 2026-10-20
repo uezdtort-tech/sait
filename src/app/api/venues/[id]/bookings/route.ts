@@ -228,7 +228,7 @@ export async function POST(
     if (insertErr) {
       console.error("[venue-bookings] POST error:", insertErr.message);
       return NextResponse.json(
-        { error: "Не удалось создать бронь", details: insertErr.message },
+        { error: "Не удалось создать бронь" },
         { status: 500 }
       );
     }

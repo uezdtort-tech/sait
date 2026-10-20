@@ -102,7 +102,7 @@ export async function POST(request: NextRequest): Promise<Response> {
   } catch (error: any) {
     console.error("Refresh error:", error?.message);
     return NextResponse.json(
-      { error: "Внутренняя ошибка сервера", detail: error?.message },
+      { error: "Внутренняя ошибка сервера" },
       { status: 500 }
     );
   }

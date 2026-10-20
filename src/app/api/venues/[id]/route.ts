@@ -167,7 +167,7 @@ export async function PATCH(
     if (error) {
       console.error("[venues/:id] PATCH error:", error.message);
       return NextResponse.json(
-        { error: "Ошибка при обновлении", details: error.message },
+        { error: "Ошибка при обновлении" },
         { status: 500 }
       );
     }

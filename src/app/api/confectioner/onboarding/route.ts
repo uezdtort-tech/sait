@@ -87,7 +87,7 @@ async function uploadToStorage(
 
   if (uploadError) {
     console.error(`[onboarding] upload ${bucket}/${filePath} error:`, uploadError.message);
-    return { error: `Не удалось загрузить файл ${file.name}: ${uploadError.message}` };
+    return { error: "Не удалось загрузить файл" };
   }
 
   const { data: { publicUrl } } = supabaseAdmin.storage
@@ -388,7 +388,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if (insertErr) {
     console.error("[onboarding] insert error:", insertErr.message);
     return NextResponse.json(
-      { error: "Не удалось создать профиль кондитера", detail: insertErr.message },
+      { error: "Не удалось создать профиль кондитера" },
       { status: 500 }
     );
   }

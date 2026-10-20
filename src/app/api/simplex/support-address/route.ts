@@ -49,6 +49,7 @@ export async function GET(): Promise<NextResponse> {
       },
     });
   } catch (error: any) {
-    return NextResponse.json({ error: "Internal error", detail: error?.message }, { status: 500 });
+    console.error("[simplex/support-address] error:", error?.message);
+    return NextResponse.json({ error: "Internal error" }, { status: 500 });
   }
 }

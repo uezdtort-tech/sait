@@ -40,6 +40,6 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json(results);
   } catch (error: any) {
     console.error("[cron:org-recheck] error:", error?.message);
-    return NextResponse.json({ error: "Internal error", detail: error?.message }, { status: 500 });
+    return NextResponse.json({ error: "Internal error" }, { status: 500 });
   }
 }

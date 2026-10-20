@@ -28,6 +28,6 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     if (error) console.warn("[confectioner] GET error:", error.message);
     return NextResponse.json({ inspections: data || [] });
   } catch (error: any) {
-    return NextResponse.json({ error: "Ошибка", detail: error?.message }, { status: 500 });
+    return NextResponse.json({ error: "Ошибка" }, { status: 500 });
   }
 }

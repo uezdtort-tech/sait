@@ -72,7 +72,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     if (logsErr) {
       console.error("[admin/fraud-monitor] query error:", logsErr.message);
       return NextResponse.json(
-        { error: "Database query failed", details: logsErr.message },
+        { error: "Database query failed" },
         { status: 500 }
       );
     }
@@ -127,7 +127,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   } catch (error: any) {
     console.error("GET /api/admin/fraud-monitor error:", error?.message);
     return NextResponse.json(
-      { error: "Внутренняя ошибка", detail: error?.message },
+      { error: "Внутренняя ошибка" },
       { status: 500 }
     );
   }

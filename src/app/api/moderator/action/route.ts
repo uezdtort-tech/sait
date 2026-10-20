@@ -62,11 +62,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const { error } = await supabaseAdmin.from(tableName).update(updateData).eq("id", id);
 
     if (error) {
-      return NextResponse.json({ error: "DB error", details: error.message }, { status: 500 });
+      console.error("[moderator/action] error:", error.message);
+      return NextResponse.json({ error: "DB error" }, { status: 500 });
     }
 
     return NextResponse.json({ success: true, type, id, action });
   } catch (error: any) {
-    return NextResponse.json({ error: "Ошибка", detail: error?.message }, { status: 500 });
+    console.error("[moderator/action] error:", error?.message);
+    return NextResponse.json({ error: "Ошибка" }, { status: 500 });
   }
 }

@@ -44,7 +44,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
     return NextResponse.json({ tasks: tasks || [], grouped, total: (tasks || []).length });
   } catch (error: any) {
-    return NextResponse.json({ error: "Ошибка", detail: error?.message }, { status: 500 });
+    console.error("[team/tasks] error:", error?.message);
+    return NextResponse.json({ error: "Ошибка" }, { status: 500 });
   }
 }
 
@@ -74,11 +75,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       .single();
 
     if (error) {
-      return NextResponse.json({ error: "DB error", details: error.message }, { status: 500 });
+      console.error("[team/tasks] error:", error.message);
+      return NextResponse.json({ error: "DB error" }, { status: 500 });
     }
 
     return NextResponse.json({ task }, { status: 201 });
   } catch (error: any) {
-    return NextResponse.json({ error: "Ошибка", detail: error?.message }, { status: 500 });
+    console.error("[team/tasks] error:", error?.message);
+    return NextResponse.json({ error: "Ошибка" }, { status: 500 });
   }
 }

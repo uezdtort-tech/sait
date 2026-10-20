@@ -59,7 +59,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     if (cartErr) {
       console.error("[cron/abandoned-cart] cart query error:", cartErr.message);
       return NextResponse.json(
-        { error: "Database query failed", details: cartErr.message },
+        { error: "Database query failed" },
         { status: 500 }
       );
     }
@@ -157,7 +157,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   } catch (error: any) {
     console.error("GET /api/cron/abandoned-cart error:", error?.message);
     return NextResponse.json(
-      { error: "Internal error", detail: error?.message },
+      { error: "Internal error" },
       { status: 500 }
     );
   }
@@ -198,7 +198,7 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
   } catch (error: any) {
     console.error("PATCH /api/cron/abandoned-cart error:", error?.message);
     return NextResponse.json(
-      { error: "Internal error", detail: error?.message },
+      { error: "Internal error" },
       { status: 500 }
     );
   }

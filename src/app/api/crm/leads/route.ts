@@ -34,13 +34,15 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const { data, error } = await query.order("updated_at", { ascending: false }).limit(100);
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      console.error("[crm/leads] error:", error.message);
+      return NextResponse.json({ error: "Внутренняя ошибка сервера" }, { status: 500 });
     }
 
     return NextResponse.json({ leads: data });
   } catch (error) {
+    console.error("[crm/leads] error:", (error as Error).message);
     return NextResponse.json(
-      { error: (error as Error).message },
+      { error: "Внутренняя ошибка сервера" },
       { status: 500 }
     );
   }
@@ -94,7 +96,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       .single();
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      console.error("[crm/leads] error:", error.message);
+      return NextResponse.json({ error: "Внутренняя ошибка сервера" }, { status: 500 });
     }
 
     // Создать первую активность
@@ -108,8 +111,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     return NextResponse.json({ lead }, { status: 201 });
   } catch (error) {
+    console.error("[crm/leads] error:", (error as Error).message);
     return NextResponse.json(
-      { error: (error as Error).message },
+      { error: "Внутренняя ошибка сервера" },
       { status: 500 }
     );
   }

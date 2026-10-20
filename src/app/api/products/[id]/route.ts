@@ -76,7 +76,7 @@ export async function GET(
     if (error) {
       console.error("[products/[id]] GET query error:", error.message);
       return NextResponse.json(
-        { error: "Database query failed", details: error.message },
+        { error: "Database query failed" },
         { status: 500 }
       );
     }
@@ -216,7 +216,7 @@ export async function GET(
   } catch (error: any) {
     console.error("GET /api/products/[id] error:", error?.message);
     return NextResponse.json(
-      { error: "Внутренняя ошибка сервера", detail: error?.message },
+      { error: "Внутренняя ошибка сервера" },
       { status: 500 }
     );
   }
@@ -281,7 +281,7 @@ export async function PATCH(
     if (error) {
       console.error("[products/[id]] PATCH load error:", error.message);
       return NextResponse.json(
-        { error: "Database query failed", details: error.message },
+        { error: "Database query failed" },
         { status: 500 }
       );
     }
@@ -379,7 +379,7 @@ export async function PATCH(
     if (updErr || !updated) {
       console.error("[products/[id]] PATCH update error:", updErr?.message);
       return NextResponse.json(
-        { error: "Database update failed", details: updErr?.message },
+        { error: "Database update failed" },
         { status: 500 }
       );
     }
@@ -388,7 +388,7 @@ export async function PATCH(
   } catch (error: any) {
     console.error("PATCH /api/products/[id] error:", error?.message);
     return NextResponse.json(
-      { error: "Внутренняя ошибка сервера", detail: error?.message },
+      { error: "Внутренняя ошибка сервера" },
       { status: 500 }
     );
   }

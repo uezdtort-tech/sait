@@ -42,7 +42,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const { data, error } = await query.order("submitted_at", { ascending: false });
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      console.error("[inquiries] error:", error.message);
+      return NextResponse.json({ error: "Внутренняя ошибка сервера" }, { status: 500 });
     }
 
     // Этап 10 §D1: имя покупателя (profiles.name) для карточки заявки —
@@ -67,8 +68,9 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       inquiries: rows.map((r) => ({ ...r, customer_name: namesById.get(r.user_id as string) || "" })),
     });
   } catch (error) {
+    console.error("[inquiries] error:", (error as Error).message);
     return NextResponse.json(
-      { error: (error as Error).message },
+      { error: "Внутренняя ошибка сервера" },
       { status: 500 }
     );
   }
@@ -145,8 +147,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       .single();
 
     if (inquiryError || !inquiry) {
+      console.error("[inquiries] error:", inquiryError?.message);
       return NextResponse.json(
-        { error: "Ошибка создания inquiry", detail: inquiryError?.message },
+        { error: "Ошибка создания inquiry" },
         { status: 500 }
       );
     }
@@ -171,8 +174,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (negError) {
       // Откатываем inquiry
       await supabaseAdmin.from("inquiries").delete().eq("id", inquiry.id);
+      console.error("[inquiries] error:", negError.message);
       return NextResponse.json(
-        { error: "Ошибка создания negotiations", detail: negError.message },
+        { error: "Ошибка создания negotiations" },
         { status: 500 }
       );
     }
@@ -211,8 +215,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       negotiationsCount: negotiations.length,
     });
   } catch (error) {
+    console.error("[inquiries] error:", (error as Error).message);
     return NextResponse.json(
-      { error: (error as Error).message },
+      { error: "Внутренняя ошибка сервера" },
       { status: 500 }
     );
   }

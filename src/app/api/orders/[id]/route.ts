@@ -202,7 +202,7 @@ export async function PATCH(
   } catch (error) {
     console.error("[orders/[id]] Unexpected:", (error as Error).message);
     return NextResponse.json(
-      { error: "Внутренняя ошибка", detail: (error as Error).message },
+      { error: "Внутренняя ошибка" },
       { status: 500 }
     );
   }
@@ -262,8 +262,9 @@ export async function GET(
 
     return NextResponse.json({ order });
   } catch (error) {
+    console.error("[orders/[id]] error:", (error as Error).message);
     return NextResponse.json(
-      { error: (error as Error).message },
+      { error: "Внутренняя ошибка сервера" },
       { status: 500 }
     );
   }

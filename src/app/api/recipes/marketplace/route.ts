@@ -143,7 +143,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     if (error) {
       console.error("[recipes/marketplace] GET error:", error.message);
       return NextResponse.json(
-        { error: "Ошибка при получении списка рецептов", details: error.message },
+        { error: "Ошибка при получении списка рецептов" },
         { status: 500 }
       );
     }
@@ -291,7 +291,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (error) {
       console.error("[recipes/marketplace] POST error:", error.message);
       return NextResponse.json(
-        { error: "Ошибка при создании рецепта", details: error.message },
+        { error: "Ошибка при создании рецепта" },
         { status: 500 }
       );
     }

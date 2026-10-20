@@ -67,7 +67,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     if (error) {
       console.error("[moderation/rules] GET error:", error.message);
       return NextResponse.json(
-        { error: "Database query failed", details: error.message },
+        { error: "Database query failed" },
         { status: 500 }
       );
     }
@@ -76,7 +76,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   } catch (error: any) {
     console.error("GET /api/moderation/rules error:", error?.message);
     return NextResponse.json(
-      { error: "Internal error", detail: error?.message },
+      { error: "Internal error" },
       { status: 500 }
     );
   }
@@ -135,7 +135,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (error) {
       console.error("[moderation/rules] POST error:", error.message);
       return NextResponse.json(
-        { error: "Database insert failed", details: error.message },
+        { error: "Database insert failed" },
         { status: 500 }
       );
     }
@@ -144,7 +144,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   } catch (error: any) {
     console.error("POST /api/moderation/rules error:", error?.message);
     return NextResponse.json(
-      { error: "Internal error", detail: error?.message },
+      { error: "Internal error" },
       { status: 500 }
     );
   }

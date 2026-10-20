@@ -64,7 +64,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     if (error) {
       console.error("[notifications/preferences] GET error:", error.message);
       return NextResponse.json(
-        { error: "Database query failed", details: error.message },
+        { error: "Database query failed" },
         { status: 500 }
       );
     }
@@ -114,7 +114,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   } catch (error: any) {
     console.error("GET /api/notifications/preferences error:", error?.message);
     return NextResponse.json(
-      { error: "Внутренняя ошибка", detail: error?.message },
+      { error: "Внутренняя ошибка" },
       { status: 500 }
     );
   }
@@ -186,7 +186,7 @@ export async function PUT(req: NextRequest): Promise<NextResponse> {
     if (error) {
       console.error("[notifications/preferences] PUT error:", error.message);
       return NextResponse.json(
-        { error: "Database upsert failed", details: error.message },
+        { error: "Database upsert failed" },
         { status: 500 }
       );
     }
@@ -213,7 +213,7 @@ export async function PUT(req: NextRequest): Promise<NextResponse> {
   } catch (error: any) {
     console.error("PUT /api/notifications/preferences error:", error?.message);
     return NextResponse.json(
-      { error: "Внутренняя ошибка", detail: error?.message },
+      { error: "Внутренняя ошибка" },
       { status: 500 }
     );
   }

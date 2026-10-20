@@ -319,7 +319,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         await supabaseAdmin.auth.admin.deleteUser(authData.user.id);
       }
       return NextResponse.json(
-        { error: "Ошибка при создании профиля", details: profileErr.message },
+        { error: "Ошибка при создании профиля" },
         { status: 500 }
       );
     }
@@ -349,7 +349,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       }
       await supabaseAdmin.from("profiles").delete().eq("id", userId);
       return NextResponse.json(
-        { error: "Ошибка при назначении роли", details: roleErr.message },
+        { error: "Ошибка при назначении роли" },
         { status: 500 }
       );
     }
@@ -449,7 +449,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   } catch (error: any) {
     console.error("Register error:", error?.message);
     return NextResponse.json(
-      { error: "Внутренняя ошибка сервера", detail: error?.message },
+      { error: "Внутренняя ошибка сервера" },
       { status: 500 }
     );
   }

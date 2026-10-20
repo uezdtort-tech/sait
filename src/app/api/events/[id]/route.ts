@@ -46,7 +46,7 @@ export async function GET(
   } catch (error: any) {
     console.error("GET /api/events/:id error:", error?.message);
     return NextResponse.json(
-      { error: "Внутренняя ошибка", detail: error?.message },
+      { error: "Внутренняя ошибка" },
       { status: 500 }
     );
   }
@@ -99,7 +99,7 @@ export async function PUT(
   } catch (error: any) {
     console.error("PUT /api/events/:id error:", error?.message);
     return NextResponse.json(
-      { error: "Внутренняя ошибка", detail: error?.message },
+      { error: "Внутренняя ошибка" },
       { status: 500 }
     );
   }

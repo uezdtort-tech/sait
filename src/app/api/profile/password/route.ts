@@ -71,7 +71,7 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
       .eq("id", user.id);
     if (updateError) {
       console.error("[profile/password] update error:", updateError.message);
-      return NextResponse.json({ error: "Не удалось сменить пароль", detail: updateError.message }, { status: 500 });
+      return NextResponse.json({ error: "Не удалось сменить пароль" }, { status: 500 });
     }
 
     return NextResponse.json({ success: true });

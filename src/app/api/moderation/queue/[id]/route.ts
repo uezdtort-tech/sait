@@ -104,7 +104,7 @@ export async function PATCH(
     if (updateErr) {
       console.error("[moderation/queue/:id] update error:", updateErr.message);
       return NextResponse.json(
-        { error: "Database update failed", details: updateErr.message },
+        { error: "Database update failed" },
         { status: 500 }
       );
     }
@@ -162,7 +162,7 @@ export async function PATCH(
   } catch (error: any) {
     console.error("PATCH /api/moderation/queue/[id] error:", error?.message);
     return NextResponse.json(
-      { error: "Internal error", detail: error?.message },
+      { error: "Internal error" },
       { status: 500 }
     );
   }

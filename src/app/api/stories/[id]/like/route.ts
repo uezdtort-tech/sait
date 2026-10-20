@@ -38,7 +38,7 @@ export async function POST(request: NextRequest, { params }: RouteParams): Promi
     if (error) {
       console.error("[stories/like] RPC failed:", error.message);
       return NextResponse.json(
-        { error: "Не удалось обновить лайк", detail: error.message },
+        { error: "Не удалось обновить лайк" },
         { status: 500 }
       );
     }
@@ -47,7 +47,7 @@ export async function POST(request: NextRequest, { params }: RouteParams): Promi
   } catch (error: any) {
     console.error("[stories/like] unhandled error:", error?.message);
     return NextResponse.json(
-      { error: "Internal error", detail: error?.message },
+      { error: "Internal error" },
       { status: 500 }
     );
   }

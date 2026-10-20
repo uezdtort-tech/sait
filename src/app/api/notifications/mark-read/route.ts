@@ -49,7 +49,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       if (error) {
         console.error("[notifications/mark-read] update all error:", error.message);
         return NextResponse.json(
-          { error: "Database update failed", details: error.message },
+          { error: "Database update failed" },
           { status: 500 }
         );
       }
@@ -87,7 +87,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     if (error) {
       console.error("[notifications/mark-read] update specific error:", error.message);
       return NextResponse.json(
-        { error: "Database update failed", details: error.message },
+        { error: "Database update failed" },
         { status: 500 }
       );
     }
@@ -99,7 +99,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   } catch (error: any) {
     console.error("POST /api/notifications/mark-read error:", error?.message);
     return NextResponse.json(
-      { error: "Внутренняя ошибка", detail: error?.message },
+      { error: "Внутренняя ошибка" },
       { status: 500 }
     );
   }

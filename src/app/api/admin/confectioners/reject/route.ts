@@ -99,7 +99,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (updateErr) {
       console.error("[admin/reject] update error:", updateErr.message);
       return NextResponse.json(
-        { error: "Ошибка при обновлении", details: updateErr.message },
+        { error: "Ошибка при обновлении" },
         { status: 500 }
       );
     }
@@ -153,7 +153,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   } catch (error: any) {
     console.error("POST /api/admin/confectioners/reject error:", error?.message);
     return NextResponse.json(
-      { error: "Внутренняя ошибка", detail: error?.message },
+      { error: "Внутренняя ошибка" },
       { status: 500 }
     );
   }

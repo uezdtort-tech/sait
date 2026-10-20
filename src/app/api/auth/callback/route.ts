@@ -49,13 +49,15 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const { data, error } = await supabase.auth.exchangeCodeForSession(code);
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 400 });
+      console.error("[auth/callback] error:", error.message);
+      return NextResponse.json({ error: "Внутренняя ошибка сервера" }, { status: 400 });
     }
 
     return response;
   } catch (e) {
+    console.error("[auth/callback] error:", (e as Error).message);
     return NextResponse.json(
-      { error: (e as Error).message },
+      { error: "Внутренняя ошибка сервера" },
       { status: 500 }
     );
   }

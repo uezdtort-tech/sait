@@ -47,7 +47,7 @@ export async function GET(
     return NextResponse.json({ applications: data || [] });
   } catch (error: any) {
     return NextResponse.json(
-      { error: "Ошибка", detail: error?.message },
+      { error: "Ошибка" },
       { status: 500 }
     );
   }

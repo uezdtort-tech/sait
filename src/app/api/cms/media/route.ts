@@ -19,10 +19,14 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     if (type) query = query.eq("type", type);
 
     const { data, error } = await query.order("created_at", { ascending: false }).limit(100);
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) {
+      console.error("[cms/media] error:", error.message);
+      return NextResponse.json({ error: "Внутренняя ошибка сервера" }, { status: 500 });
+    }
     return NextResponse.json({ media: data });
   } catch (error) {
-    return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+    console.error("[cms/media] error:", (error as Error).message);
+    return NextResponse.json({ error: "Внутренняя ошибка сервера" }, { status: 500 });
   }
 }
 
@@ -45,7 +49,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const { error: uploadErr } = await supabaseAdmin.storage.from("media").upload(fileName, fileBuffer, {
       contentType: file.type, cacheControl: "3600",
     });
-    if (uploadErr) return NextResponse.json({ error: uploadErr.message }, { status: 500 });
+    if (uploadErr) {
+      console.error("[cms/media] error:", uploadErr.message);
+      return NextResponse.json({ error: "Внутренняя ошибка сервера" }, { status: 500 });
+    }
 
     // Получить публичный URL
     const { data: { publicUrl } } = supabaseAdmin.storage.from("media").getPublicUrl(fileName);
@@ -62,9 +69,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       mime_type: file.type, uploaded_by: user.id, is_public: true,
     }).select().single();
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) {
+      console.error("[cms/media] error:", error.message);
+      return NextResponse.json({ error: "Внутренняя ошибка сервера" }, { status: 500 });
+    }
     return NextResponse.json({ media: data }, { status: 201 });
   } catch (error) {
-    return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+    console.error("[cms/media] error:", (error as Error).message);
+    return NextResponse.json({ error: "Внутренняя ошибка сервера" }, { status: 500 });
   }
 }

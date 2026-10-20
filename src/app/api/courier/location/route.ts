@@ -96,7 +96,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (locErr) {
       console.error("[courier/location] upsert error:", locErr.message);
       return NextResponse.json(
-        { error: "Ошибка при обновлении позиции", details: locErr.message },
+        { error: "Ошибка при обновлении позиции" },
         { status: 500 }
       );
     }
@@ -149,7 +149,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   } catch (error: any) {
     console.error("POST /api/courier/location error:", error?.message);
     return NextResponse.json(
-      { error: "Внутренняя ошибка", detail: error?.message },
+      { error: "Внутренняя ошибка" },
       { status: 500 }
     );
   }

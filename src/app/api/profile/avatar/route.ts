@@ -73,7 +73,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (uploadError) {
       console.error("[profile/avatar] upload error:", uploadError.message);
       return NextResponse.json(
-        { error: "Не удалось загрузить файл", detail: uploadError.message },
+        { error: "Не удалось загрузить файл" },
         { status: 500 }
       );
     }

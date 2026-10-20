@@ -81,6 +81,7 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<N
 
     return NextResponse.json({ success: true, orderId, status: "CONFIRMED" });
   } catch (error: any) {
-    return NextResponse.json({ error: "Ошибка", detail: error?.message }, { status: 500 });
+    console.error("[orders/[id]/accept] error:", error?.message);
+    return NextResponse.json({ error: "Ошибка" }, { status: 500 });
   }
 }

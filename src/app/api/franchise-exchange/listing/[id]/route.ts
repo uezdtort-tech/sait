@@ -40,7 +40,8 @@ export async function GET(request: NextRequest, { params }: RouteParams): Promis
 
     return NextResponse.json({ listing });
   } catch (error: any) {
-    return NextResponse.json({ error: "Ошибка", detail: error?.message }, { status: 500 });
+    console.error("[franchise-exchange/listing/[id]] error:", error?.message);
+    return NextResponse.json({ error: "Ошибка" }, { status: 500 });
   }
 }
 
@@ -89,7 +90,8 @@ export async function PUT(request: NextRequest, { params }: RouteParams): Promis
 
     return NextResponse.json({ success: true });
   } catch (error: any) {
-    return NextResponse.json({ error: "Ошибка", detail: error?.message }, { status: 500 });
+  console.error("[franchise-exchange/listing/[id]] error:", error?.message);
+    return NextResponse.json({ error: "Ошибка" }, { status: 500 });
   }
 }
 
@@ -126,6 +128,7 @@ export async function DELETE(request: NextRequest, { params }: RouteParams): Pro
 
     return NextResponse.json({ success: true, status: "withdrawn" });
   } catch (error: any) {
-    return NextResponse.json({ error: "Ошибка", detail: error?.message }, { status: 500 });
+console.error("[franchise-exchange/listing/[id]] error:", error?.message);
+    return NextResponse.json({ error: "Ошибка" }, { status: 500 });
   }
 }

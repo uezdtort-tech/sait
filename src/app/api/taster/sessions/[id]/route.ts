@@ -31,7 +31,7 @@ export async function GET(request: NextRequest, { params }: RouteParams): Promis
     if (error) console.warn("[taster/sessions/:id] GET error:", error.message);
     return NextResponse.json({ session: data || null });
   } catch (error: any) {
-    return NextResponse.json({ error: "Ошибка", detail: error?.message }, { status: 500 });
+    return NextResponse.json({ error: "Ошибка" }, { status: 500 });
   }
 }
 
@@ -46,7 +46,8 @@ export async function POST(request: NextRequest, { params }: RouteParams): Promi
 
     return NextResponse.json({ success: true, sessionId: id });
   } catch (error: any) {
-    return NextResponse.json({ error: "Ошибка", detail: error?.message }, { status: 500 });
+    console.error("[taster/sessions/[id]] error:", error?.message);
+    return NextResponse.json({ error: "Ошибка" }, { status: 500 });
   }
 }
 
@@ -62,6 +63,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams): Promis
     const body = await request.json().catch(() => ({}));
     return NextResponse.json({ success: true, ratingsSubmitted: body.ratings?.length || 0 });
   } catch (error: any) {
-    return NextResponse.json({ error: "Ошибка", detail: error?.message }, { status: 500 });
+  console.error("[taster/sessions/[id]] error:", error?.message);
+    return NextResponse.json({ error: "Ошибка" }, { status: 500 });
   }
 }

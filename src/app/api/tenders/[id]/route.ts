@@ -27,6 +27,7 @@ export async function GET(req: NextRequest, { params }: RouteParams): Promise<Ne
 
     return NextResponse.json({ tender });
   } catch (error: any) {
-    return NextResponse.json({ error: "Внутренняя ошибка", detail: error?.message }, { status: 500 });
+    console.error("[tenders/[id]] error:", error?.message);
+    return NextResponse.json({ error: "Внутренняя ошибка" }, { status: 500 });
   }
 }

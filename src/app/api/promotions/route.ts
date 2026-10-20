@@ -37,6 +37,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
     return NextResponse.json({ promotions: result });
   } catch (error: any) {
-    return NextResponse.json({ error: "Внутренняя ошибка", detail: error?.message }, { status: 500 });
+    console.error("[promotions] error:", error?.message);
+    return NextResponse.json({ error: "Внутренняя ошибка" }, { status: 500 });
   }
 }

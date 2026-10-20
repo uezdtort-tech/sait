@@ -39,6 +39,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       status: "certified",
     });
   } catch (error: any) {
-    return NextResponse.json({ error: "Ошибка", detail: error?.message }, { status: 500 });
+    console.error("[nutritionist/certify] error:", error?.message);
+    return NextResponse.json({ error: "Ошибка" }, { status: 500 });
   }
 }

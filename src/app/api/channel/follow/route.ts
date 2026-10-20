@@ -49,7 +49,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (error) {
       console.error("[channel/follow] RPC failed:", error.message);
       return NextResponse.json(
-        { error: "Не удалось обновить подписку", detail: error.message },
+        { error: "Не удалось обновить подписку" },
         { status: 500 }
       );
     }
@@ -58,7 +58,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   } catch (error: any) {
     console.error("[channel/follow] unhandled error:", error?.message);
     return NextResponse.json(
-      { error: "Внутренняя ошибка", detail: error?.message },
+      { error: "Внутренняя ошибка" },
       { status: 500 }
     );
   }

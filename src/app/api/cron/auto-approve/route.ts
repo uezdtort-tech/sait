@@ -35,7 +35,7 @@ export async function GET(req: NextRequest) {
   } catch (error) {
     console.error("GET /api/cron/auto-approve error:", error);
     return NextResponse.json(
-      { error: "Internal error", detail: (error as Error).message },
+      { error: "Internal error" },
       { status: 500 }
     );
   }

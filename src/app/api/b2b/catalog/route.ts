@@ -87,7 +87,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     if (wpErr) {
       console.error("[b2b/catalog] wholesale_prices query error:", wpErr.message);
       return NextResponse.json(
-        { error: "Database query failed", details: wpErr.message },
+        { error: "Database query failed" },
         { status: 500 }
       );
     }
@@ -123,7 +123,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     if (productsErr) {
       console.error("[b2b/catalog] products query error:", productsErr.message);
       return NextResponse.json(
-        { error: "Database query failed", details: productsErr.message },
+        { error: "Database query failed" },
         { status: 500 }
       );
     }
@@ -156,7 +156,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   } catch (error: any) {
     console.error("GET /api/b2b/catalog error:", error?.message);
     return NextResponse.json(
-      { error: "Внутренняя ошибка", detail: error?.message },
+      { error: "Внутренняя ошибка" },
       { status: 500 }
     );
   }

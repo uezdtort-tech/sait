@@ -89,7 +89,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (subsErr) {
       console.error("[cron/subscriptions] query error:", subsErr.message);
       return NextResponse.json(
-        { error: "Database query failed", details: subsErr.message },
+        { error: "Database query failed" },
         { status: 500 }
       );
     }
@@ -176,7 +176,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   } catch (error: any) {
     console.error("POST /api/cron/subscriptions unexpected:", error?.message);
     return NextResponse.json(
-      { error: "Internal error", details: error?.message },
+      { error: "Internal error" },
       { status: 500 }
     );
   }

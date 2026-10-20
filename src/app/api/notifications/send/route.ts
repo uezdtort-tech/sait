@@ -188,7 +188,7 @@ export async function POST(req: Request): Promise<NextResponse> {
     if (notifErr) {
       console.error("[notifications/send] insert error:", notifErr.message);
       return NextResponse.json(
-        { error: "Database insert failed", details: notifErr.message },
+        { error: "Database insert failed" },
         { status: 500 }
       );
     }
@@ -243,7 +243,7 @@ export async function POST(req: Request): Promise<NextResponse> {
   } catch (e: any) {
     console.error("POST /api/notifications/send error:", e?.message);
     return NextResponse.json(
-      { error: "Ошибка отправки", detail: e?.message },
+      { error: "Ошибка отправки" },
       { status: 500 }
     );
   }

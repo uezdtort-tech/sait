@@ -24,7 +24,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       .gte("created_at", thirtyDaysAgo);
     if (ordErr) {
       console.warn("[cron/user-reenagement] orders query error:", ordErr.message);
-      return NextResponse.json({ processed: 0, error: ordErr.message });
+      return NextResponse.json({ processed: 0, error: "Internal error" });
     }
     const recentIds = [
       ...new Set(
@@ -46,7 +46,7 @@ export async function POST(req: NextRequest): Promise<Response> {
 
     if (error) {
       console.warn("[cron/user-reenagement] query error:", error.message);
-      return NextResponse.json({ processed: 0, error: error.message });
+      return NextResponse.json({ processed: 0, error: "Internal error" });
     }
 
     let notified = 0;

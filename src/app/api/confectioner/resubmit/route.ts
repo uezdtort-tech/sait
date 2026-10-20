@@ -124,7 +124,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (updateErr) {
       console.error("[confectioner/resubmit] update error:", updateErr.message);
       return NextResponse.json(
-        { error: "DB error", details: updateErr.message },
+        { error: "DB error" },
         { status: 500 }
       );
     }
@@ -201,7 +201,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   } catch (error: any) {
     console.error("POST /api/confectioner/resubmit error:", error?.message);
     return NextResponse.json(
-      { error: "Внутренняя ошибка", detail: error?.message },
+      { error: "Внутренняя ошибка" },
       { status: 500 }
     );
   }

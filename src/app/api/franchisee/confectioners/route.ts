@@ -24,6 +24,6 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     if (error) console.warn("[franchisee/confectioners] GET error:", error.message);
     return NextResponse.json({ confectioners: data || [] });
   } catch (error: any) {
-    return NextResponse.json({ error: "Ошибка", detail: error?.message }, { status: 500 });
+    return NextResponse.json({ error: "Ошибка" }, { status: 500 });
   }
 }
