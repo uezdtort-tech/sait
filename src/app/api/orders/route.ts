@@ -41,6 +41,7 @@ import { getUserFromRequest } from "@/lib/auth";
 import { safeJsonBody, HttpError, handleRouteError } from "@/lib/http-helpers";
 import { emitEvent } from "@/lib/n8n";
 import { recordEvent } from "@/lib/ops/events";
+import { resolveConfectionerTariff } from "@/lib/confectioner-tariff";
 
 export const runtime = "nodejs";
 
@@ -59,15 +60,9 @@ interface OrderItemRecord {
   customization: Record<string, unknown> | null;
 }
 
-const TARIFF_RATES: Record<string, number> = {
-  START: 0.15,
-  PROFI: 0.10,
-  PREMIUM: 0.05,
-  BASIC: 0.15,
-  BUSINESS: 0.08,
-};
-
-const DEFAULT_COMMISSION_RATE = 0.15;
+// Ставки тарифов/дефолт комиссии — единый источник в src/lib/confectioner-tariff.ts
+// (раньше карта TARIFF_RATES дублировалась здесь; значения не менялись:
+// START 0.15, PROFI 0.10, PREMIUM 0.05, BASIC 0.15, BUSINESS 0.08, fallback 0.15).
 
 /**
  * GET /api/orders — список заказов текущего пользователя.
@@ -391,20 +386,15 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         .maybeSingle();
       confectionerId = product?.confectioner_id || null;
 
-      if (confectionerId) {
-        const { data: conf } = await supabaseAdmin
-          .from("confectioners")
-          .select("tariff, legalInfo")
-          .eq("id", confectionerId)
-          .maybeSingle();
-
-        if (conf) {
-          tariffSnapshot = String(conf.tariff || "BASIC");
-          commissionRateSnapshot = TARIFF_RATES[tariffSnapshot] ?? DEFAULT_COMMISSION_RATE;
-          const legalInfo = (conf.legalInfo as { status?: string } | null) || null;
-          legalStatusSnapshot = legalInfo?.status || null;
-        }
-      }
+      // G3 (Gate 20): снапшот тарифа/комиссии через единый helper — профиль
+      // кондитера ищется ТОЛЬКО по confectioners.userId (канон 0034). Прежде
+      // здесь был .eq("id", confectionerId), где confectionerId — auth-UUID,
+      // а confectioners.id — 'conf_*'-PK → запрос всегда промахивался,
+      // снапшоты писались null и эскроу/payout считали по дефолтным 15%.
+      const snap = await resolveConfectionerTariff(confectionerId);
+      tariffSnapshot = snap.tariff;
+      commissionRateSnapshot = snap.commissionRate;
+      legalStatusSnapshot = snap.legalStatus;
     }
 
     // 7. Серверная валидация промокода
@@ -661,10 +651,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       });
 
       if (confectionerId) {
+        // G7 (Gate 20): confectionerId — auth-UUID (products.confectioner_id),
+        // профиль ищем по «userId» (прежде .eq("id", …) промахивался и
+        // уведомление кондитеру о новом заказе не отправлялось никогда).
         const { data: confUser } = await supabaseAdmin
           .from("confectioners")
           .select("userId")
-          .eq("id", confectionerId)
+          .eq("userId", confectionerId)
           .maybeSingle();
         if (confUser) {
           await sendNotification({
