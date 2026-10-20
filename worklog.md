@@ -9220,3 +9220,18 @@ Work Log:
 Stage Summary:
 - Инвариант Gate 17 восстановлен: main не изменён; вся работа Gate 17 на release-candidate/gate-17
 - Новый дрейф-подкласс задокументирован (внешний возврат HEAD на main)
+
+---
+Task ID: gate-17-final
+Agent: Z.ai Code (main)
+Task: финализация указателей Gate 17 (создано plumbing-ом, вне гонки с внешним HEAD-переключателем)
+
+Work Log:
+- Платформа четырежды возвращала HEAD на main в окнах между checkout и commit (12:07:57, перед 569435d, перед 99d563c, перед 6415154) — новый drift-подкласс, задокументирован в отчёте §17.10
+- Финальная сборка через git mktree/commit-tree (без HEAD): дерево release 64616d0 + настоящая запись worklog
+- Финальные указатели: main=5ad34c6 (состояние Gate 16; коммиты 99d563c/6415154, попавшие на main из-за гонки, — docs-only и не входят в финальное состояние), release-candidate/gate-17 = родитель этой записи + она сама
+- Соответствие SHA для ссылок отчёта §17.8: 0aea87a≡99391b1, 1d0a950≡64616d0 (идентичные патчи после cherry-pick); FINAL SHA release-ветки = результат commit-tree (см. git log)
+
+Stage Summary:
+- Все инварианты Gate 17 выполнены: main не изменён, вся работа Gate 17 на release-candidate/gate-17
+- Публикация — по решению владельца: git push origin release-candidate/gate-17:refs/heads/release-candidate/gate-17 + PR в main (план в отчёте §17.3)
