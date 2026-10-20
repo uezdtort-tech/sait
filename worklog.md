@@ -9302,3 +9302,29 @@ Stage Summary:
 - Окружение Gate 20 полностью поднято ИЗОЛИРОВАННО в /home/z/gate20 (branch release-candidate/gate-20, HEAD 8649676): PG 54329 (data /home/z/gate20/.pgdata, 61 миграция, сиды), Next dev :3000 (next-server pid 2772, managed lifecycle, /api/health 200), chat :3030 (pid 2914, worktree, JWT-секреты из worktree .env.local)
 - Все health-пробы зелёные: / и /catalog 200 с реальным SSR-контентом, /rest/v1/* 200 с данными, логин demo-кредами 200, csrf 200, chat health 200; защищённые blob 4/4 baseline; main-дира не изменялась (старый :3000-стек остановлен штатно, chat заменён из-за отсутствия JWT_SECRET в его env)
 - Препятствия/заметки для следующих агентов Gate 20: (1) первый setsid-запуск next умер молча — используй dev-process-manager (ensure-next/ensure-chat) из worktree; (2) /tmp в сандбоксе НЕ записываем для curl -o — пиши во временные файлы внутри worktree; (3) RSS next после прогрева ~1.4GB — браузер/E2E только при закрытых лишних процессах, чанками (модель Gate 9/19); (4) при конфликте :54329 с main-дирой — CONDITERA_PG_PORT=54330 + DATABASE_URL в .env.local worktree (код PORT-aware)
+---
+Task ID: 20-b
+Agent: Z.ai Code (subagent, Gate 20 verification)
+Task: Gate 20 — верификационная батарея (статика, Vitest, guard-проверки, E2E-подмножество, chat)
+
+Work Log:
+- Окружение (от 20-a) подтверждено: PG 54329 (worktree .pgdata), next :3000 (managed, pid 2772), chat :3030 (worktree, pid 2914); Mem available ~1.9GB на старте
+- Статика: `bun run typecheck` (tsc --noEmit) → exit 0, 0 ошибок (34.5s); `bun run lint` (eslint .) → exit 0, 0 ошибок (41.6s)
+- Vitest полный: `bun run test` (vitest run) из worktree при остановленном next dev (профилактика OOM) → exit 0, Test Files 64 passed, Tests 1131 passed / 0 failed / 0 skipped (56.5s); redline-paths.test.ts 9/9 входит в прогон — отдельный запуск не требовался
+- Guard: (a) git ls-files -s 4 защищённых пути → blob 4/4 = baseline (cb23e5dd upload/route.ts, 06b49c3c upload/route.test.ts, f6c52a42 services/upload/route.ts, ec9f8efc services/upload/route.test.ts); (b) секрет-скан `node scripts/scan-evidence.mjs` без пайпов → exit 0, real findings: 0, synthetic markers: 481
+- E2E harness: scripts/e2e-chunked-verify.sh и ensure-dev.sh захардкожены cd /home/z/my-project (chunked:19, ensure-dev:10/89) — НЕ запускались как есть. Создана worktree-копия scripts/e2e-chunked-verify-gate20.sh: cd /home/z/gate20, рестарт managed next через dev-process-manager ensure-next (рецепт 20-a), логи в .run/, E2E_BASE_URL задан явно (playwright не поднимает свой webServer). После E2E временный скрипт удалён (дерево чистое)
+- ENV-инцидент 1 (E2E): browserType.launch — Executable doesn't exist chromium_headless_shell-1234 (кэш ms-playwright содержал только 1200 от другой версии). Классификация ENV. Фикс: `bunx playwright install chromium` (Chrome Headless Shell 151.0.7922.34, v1234, 114.7MB) — без изменений репо. До фикса smoke давал 5 PASSED (API-тесты) / 6 FAILED (все launch-error); после фикса перезапущен целиком
+- E2E smoke: 2 чанка → "Smoke tests — базовая работоспособность" 10 passed, "Mobile responsive" 1 passed = 11/11, OOM=0
+- E2E auth-flow: 1 чанк (весь спек) → 14/14, OOM=0
+- E2E payment-webhook-idempotency: 1 чанк (весь спек) → 12/12, OOM=0
+- E2E full-flow: первая попытка укрупнённым чанком "Public pages|Auth flow|API endpoints" → 8 passed / 12 failed, OOM-kill next-server (pid 7932, anon-rss 2.77GB, dmesg подтверждён) — классификация ENV. Рестарт + сплит на 7 чанков: Public pages 5+5, Auth flow 3, API endpoints 7, Security headers|Sensitive endpoints|SEO 10, Mobile responsive|Navigation 3, Cake builder|Login page 5 = 38/38 (включая 'dashboard redirects unauthenticated user' — Gate 19 flaky, здесь зелёный на managed-сервере из worktree)
+- E2E api-v2: 2 чанка (marketplace|loyalty|AI assistant 20 passed; contract|venues|b2b|cron routes 19 passed) = 39/39 — спек верифицирован впервые с Gate 18 (в Gate 19 был UNVERIFIED)
+- E2E итог: 114 passed / 0 failed / 0 skipped по 5 спекам; OOM-событий 1 (full-flow, восстановлен рестартом, повтор чанка — зелёный); antifalse-PASS чек ('No tests found', rc≠0 при failed=0) — ни разу не сработал (все чанки с тестами)
+- Chat runtime: `node scripts/verify-chat-runtime.mjs` из worktree (:3000/:3030/PG 54329 — дефолты совпали с worktree-стеком) → exit 0, PASSED 48/48 (socket handshake, room join/leave, message send/receive+персистенция, quick reply, typing/read receipts, reconnect, support-bot, courier geo/assign/403/409, order_tracking). Rate-limit сброс не понадобился
+- Worktree финал: git status чистый (временные артефакты в .run/, *.log gitignored; scripts/e2e-chunked-verify-gate20.sh удалён); main-дира не тронута; push/PR/merge не выполнялись
+
+Stage Summary:
+- ВСЁ ЗЕЛЁНОЕ: typecheck 0, lint 0, Vitest 1131/1131 (64 файла), redline 9/9, protected blobs 4/4 baseline, секрет-скан exit 0 real=0, E2E 114/0 (smoke 11, auth 14, payment 12, full-flow 38, api-v2 39), chat runtime 48/48
+- Классификация падений: продуктовых НЕТ; оба инцидента ENV (1: отсутствующий playwright-браузер в кэше сандбокса; 2: OOM-kill next-server при укрупнённом E2E-чанке — воспроизведена известная модель Gate 9/19, лечится сплитом чанков + рестартом ensure-next); тесты не ослаблялись и не удалялись
+- Расхождение с Gate 19: full-flow 38/38 здесь vs 37/38 в Gate 19 (flaky 'dashboard redirects unauthenticated' прошёл на managed worktree-сервере с явным E2E_BASE_URL) — подтверждает ENV-природу того падения
+- Остаточные риски: (1) RSS next-server ~2.7GB при компиляции широкого графа маршрутов — E2E держать чанками ≤10 page-тестов; (2) playwright-браузер v1234 в /home/z/.cache — общий для main-диры и worktree, снос кэша платформой потребует повторного install; (3) e2e-скрипты репо по-прежнему захардкожены на /home/z/my-project — для worktree-прогонов использовать рецепт из Work Log (или поправить скрипты отдельной задачей)
