@@ -9235,3 +9235,23 @@ Work Log:
 Stage Summary:
 - Все инварианты Gate 17 выполнены: main не изменён, вся работа Gate 17 на release-candidate/gate-17
 - Публикация — по решению владельца: git push origin release-candidate/gate-17:refs/heads/release-candidate/gate-17 + PR в main (план в отчёте §17.3)
+
+---
+Task ID: gate-18
+Agent: Z.ai Code (main)
+Task: GATE 18 — завершение разработки: продуктовые фиксы UX, закрытие P0-блокеров, финальная регрессия, вердикт
+
+Work Log:
+- 18.0 checkpoint: состояние = отчёту Gate 17 (main 5ad34c6, gate-17 427ea44, protected 4/4, дерево чистое); восстановлен dev-стек после OOM (7+ OOM-kill next-server за сессию — ENVIRONMENT)
+- 18.1: flipper HEAD воспроизведён живьём (5+ возвратов на main за сессию, окно 3с–3мин; Turbopack откатывал файлы). Контрмеры: chained checkout+commit; при гонке (e80d665 ушёл на main) — cherry-pick → aec9094 + branch -f main 5ad34c6; изолированный git worktree /tmp/g18-final для верификации и docs-коммитов (flipper-имунно)
+- 18.2: CI (ci.yml PR main/develop, exact-SHA через CANDIDATE_SHA; e2e.yml PR; deploy.yml dispatch-only) + env/URL инвентарь (Explore-агент): robots/noindex гейт по значению NEXT_PUBLIC_APP_URL (*.space-z.ai → Disallow+noindex, запекается на build); найдены расхождения — email-шаблоны хардкод conditera.ru, мёртвые n8n env-имена в prod-примере
+- 18.3 браузерный обзор: найдены и исправлены D1 (share no-op → Web Share/clipboard+toast; commit aec9094) и D2 (navigate без pushState → view-url.ts + useHistorySync; commit 91c72e3). Verified live на 3100 (worktree): URL /product?id=p2, Back→/catalog, clipboard+toast. Проверено чисто: лендинг/каталог/карточка/корзина/auth-modal/checkout-промпт/мобильная 390px
+- 18.4: P-11 подтверждена (requested → тупик, rejected недостижим, admin создаёт вторую строку); провайдер+webhook+дедуп корректны; план минимальной модерации готов — НЕ реализован (финполитика = владелец)
+- 18.6/18.9 финальная регрессия в worktree на aec9094: tsc 0, lint 0, Vitest 1103/1103, E2E smoke 10/10 (playwright-managed), chat 48/48, redline 9/9, protected 4/4, scan exit 0 real=0; E2E матрица: auth 14/14, payment idempotency 12/12, public pages 10/10 (после OOM-ретрая), SEO/security/nav/builder 12
+- Документация: отчёт Gate 18 добавлен в CLOUD-PREVIEW-SEO-REPORT.md; коммиты созданы в worktree (гонка с flipper исключена)
+
+Stage Summary:
+- Вердикт: NO-GO (build не доказан на точном SHA; публикация не разрешена)
+- Единственный путь к снятию P0: git push origin aec9094:refs/heads/release-candidate/gate-18 + PR → main → зелёный CI на headSHA aec9094 (разрешение владельца)
+- Продуктовых P0-дефектов не найдено; 2 UX-дефекта исправлены с 24 новыми тест-кейсами (1103 vs 1079)
+- Рекомендация: NOT READY — FIX THESE ITEMS FIRST (build-верификация + домен/env + разрешение публикации)

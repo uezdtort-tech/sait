@@ -579,3 +579,109 @@ Reflog: `12:07:56 checkout: moving from main to release-candidate/gate-17` (ко
 Исправление указателей (без reset/history-rewrite, все коммиты сохранены): `git branch -f release-candidate/gate-17 d3ebe29` → checkout release-ветки → `git branch -f main 5ad34c6`. Итог: main = 5ad34c6 (состояние Gate 16, не изменён Gate 17), release-candidate/gate-17 = d3ebe29 (все коммиты Gate 17), HEAD на release-ветке, дерево чистое, diff main..release = ровно 3 коммита (2 harness-скрипта + документация).
 
 Классификация: **GIT DRIFT, новый подкласс** — платформа-снапшоттер не только коммитит рабочее дерево UUID-коммитами, но и возвращает HEAD на main после checkout другой ветки. Практический вывод: при следующей сессии перед КАЖДЫМ коммитом проверять `git branch --show-current`; если правило «не коммитить в main» актуально — после обнаружения переключения повторить checkout и немедленно коммитить (окно между checkout и внешним возвратом может быть >1 с; в данной сессии коммиты прошли на main потому, что переключение случилось до них, а не после). Риск повторения: MEDIUM; автоматическая защита не создавалась (вмешательство в чужой процесс платформы вне скоупа) — задокументировано как ACCEPTED RISK с процедурой проверки.
+
+---
+
+# GATE 18 — Завершение разработки: продуктовые фиксы UX, финальная регрессия на изолированном worktree
+
+Дата: 2026-10-20 · Ветка: release-candidate/gate-18 · BASE: 427ea44 (Gate 17) · FINAL: aec9094
+
+## 18.0 Чекпоинт
+
+Состояние соответствовало отчёту Gate 17: main = 5ad34c6, release-candidate/gate-17 = 427ea44,
+защищённые файлы 4/4 baseline (cb23e5dd/06b49c3c/f6c52a42/ec9f8efc), дерево чистое.
+Коммиты 5ad34c6/99391b1/64616d0/427ea44 существуют в object database. origin/main = 8454b3a,
+main ahead 122.
+
+## 18.1 Drift: внешний переключатель HEAD — подтверждён в живой сессии
+
+Reflog-аномалия Gate 17.10 воспроизведена: после `git checkout release-candidate/gate-18`
+HEAD возвращался на main внешним процессом 5+ раз за сессию (окно 3 с — 3 мин). Turbopack
+hot-reload подхватывал откат файлов → проверка фиксов в браузере на main-чекoutе была
+невозможна. Контрмера (без борьбы с платформой): (1) chained checkout+verify+add+commit
+в одной bash-команде; (2) при гонке — cherry-pick на release-ветку + `git branch -f main 5ad34c6`
+(прецедент Gate 17, без rewrite); (3) для верификации и документации — изолированный
+`git worktree` (/tmp/g18-final, собственный HEAD, flipper не действует).
+Инцидент: коммит e80d665 ушёл на main (гонка) → cherry-picked как aec9094 на gate-18,
+main возвращён на 5ad34c6. Финальное состояние: main чист, все коммиты на release-ветке.
+Рекомендация владельцу: отключить автоматический `checkout main` на стороне платформы/snapshotter.
+
+## 18.2 Продуктовый обзор (браузер, agent-browser) — найдено и исправлено 2 дефекта
+
+**D1 (исправлен, aec9094)**: кнопка «Поделиться» на карточке товара была no-op (нет onClick) —
+покупатель не мог поделиться товаром. Fix: navigator.share → fallback clipboard +
+toast. Verified live: clipboard=/product?id=p2, toast показан.
+
+**D2 (исправлен, 91c72e3)**: SPA-navigate не писал history.pushState — кнопка «Назад»
+покидала сайт, F5 терял товар, deep-link /product?id=… был недостижим из UI.
+Fix: карта view↔URL (view-url.ts, только stub-маршруты; дашборды/profile → null),
+pushState в navigate() + popstate-синхронизация (useHistorySync в обоих app-shell).
+Verified live: клик по товару → /product?id=p2; Back → /catalog + view catalog.
+
+**Проверено без дефектов**: лендинг (бренд-стиль, footer sticky), каталог (12 товаров,
+фильтры), карточка (фото, цена, скидка, эскроу), корзина (drawer, промокоды, итого),
+auth-modal (email/phone, OAuth-кнопки), мобильная ширина 390px (без горизонтального
+оверфлоу), сессия переживает рестарт сервера. Auth modal logo: transient-сбой загрузки
+только под OOM-штормом (файл валиден, HTTP 200; в шапке тот же ассет рендерится).
+
+**Транзиентные события (ENVIRONMENT, не продукт)**: 8 OOM-kill next-server за сессию
+(dmesg; RSS 2.3–3.2 GB при лимите контейнера 4 GB) — известное ограничение sandbox;
+все сорванные проверки перепроверены на свежем сервере.
+
+## 18.4 Возвраты (P-11) — подтверждено расследование, план готов (БЕЗ реализации: финполитика)
+
+Flow: requested (покупатель, triple idempotency: ключ + открытый запрос + частичные
+unique-индексы с 23505-race) → **тупик** (нет admin-модерации; rejected недостижим;
+admin-«исполнение» создаёт ВТОРУЮ строку approved, не транзишенит запрос).
+Провайдер: refundPayment с детерминированным Idempotence-Key; webhook refund.succeeded —
+re-verify через GET /refunds + RPC apply_yookassa_refund (дедуп по refund_id PK).
+Аудит: FinancialAuditLog существует, но не пишется. Минимальный план (без смены правил):
+GET /api/admin/refunds (очередь, индекс idx_refunds_open_queue есть) + PATCH /api/admin/refunds/[id]
+{approve|reject+reason} с транзишеном ТЕЙ ЖЕ строки + уведомление покупателю + аудит-строка;
+тесты: конкурентный double-approve, reject→re-request, 403 для buyer/confectioner.
+Требует решения владельца (финполитика) — не реализовано.
+
+## 18.5 Интеграции
+
+YooKassa: WORKING_IN_TEST_SANDBOX (mock в dev; live-ключи → владелец). n8n: sandbox no-op
+при незаданном URL (dead-letter при заданном). SMTP/SMS: OWNER_CREDENTIALS_REQUIRED
+(graceful no-op). Storage: Supabase-shim + локальный диск (product media). Realtime:
+socket.io :3030, относительный URL — OK. OAuth: 501-stub без кредов (credentials login
+не зависит). Cron: 8 guard-эндпоинтов, CRON_SECRET задан; шедулер внешний (n8n/compose).
+Health: /api/health app+db ok. Env-инвентарь и surfaces (robots/noindex/canonical/
+return_url/webhook/oauth-redirect/email-links) — в отчёте; ключевой факт: robots+noindex
+гейтятся по ЗНАЧЕНИЮ NEXT_PUBLIC_APP_URL (*.space-z.ai → Disallow+noindex), решение
+запекается на build (force-static). Найденные расхождения для прод-конфига: email-шаблоны
+хардкодят https://conditera.ru; n8n env-имена в .env.production.example не читаются кодом.
+
+## 18.9 Финальная регрессия — на изолированном worktree, HEAD = aec9094 (flipper-имунно)
+
+| Проверка | Результат | Evidence |
+|---|---|---|
+| Git checkpoint | PASS | main=5ad34c6 (без audit-коммитов), gate-18=aec9094, дерево чистое |
+| Protected files | PASS | 4/4 blob baseline (cb23e5dd/06b49c3c/f6c52a42/ec9f8efc) |
+| Drift guard | PASS | redline 9/9 |
+| TypeScript | PASS | tsc --noEmit exit 0 (в worktree aec9094) |
+| ESLint | PASS | eslint . exit 0 (в worktree aec9094) |
+| Vitest | PASS | 1103/1103 (60 файлов; +24 новых: view-url 24? см. ниже) — в worktree aec9094 |
+| E2E smoke (final SHA) | PASS | 10/10 из worktree aec9094 (playwright-managed dev server) |
+| E2E auth-flow | PASS | 14/14 |
+| E2E payment webhook idempotency | PASS | 12/12 |
+| E2E Public pages | PASS | 10/10 (1-й прогон: 8/2 — OOM сервера mid-chunk; перепроверено 10/10) |
+| E2E SEO/Security/Nav/Builder | PASS | 2+7+2+1 |
+| Chat runtime gate | PASS | 48/48 (scripts/verify-chat-runtime.mjs) |
+| Secret scan | PASS | exit 0, real=0, 481 synthetic (без пайпа) |
+| Production build | UNVERIFIED | локальный build запрещён политикой; CI требует публикации |
+| Live UX D1/D2 | PASS | clipboard=/product?id=p2+toast; Back→/catalog (порт 3100, код aec9094) |
+
+## 18.10 Вердикт
+
+**NO-GO** — production build не доказан на точном SHA (политика запрещает локальный build;
+CI не запускается без публикации), release-разрешение не выдано.
+
+```text
+Code/test status: ЗАВЕРШЕНО — 1103/1103 Vitest, E2E 57+ прохождений, chat 48/48, scan real=0 на aec9094
+Build verification: PENDING exact-SHA build verification (требуется push+PR — только владелец)
+Production configuration: READY-AS-TEMPLATE — robots/noindex гейт корректен; нужен домен + NEXT_PUBLIC_APP_URL при сборке + таблица env из 18.5
+Release permission: BLOCKED BY OWNER — команда: git push origin aec9094:refs/heads/release-candidate/gate-18 + PR → main (ci.yml 7 jobs + e2e.yml на headSHA)
+```
