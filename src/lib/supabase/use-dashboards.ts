@@ -20,6 +20,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { supabaseBrowser } from "@/lib/supabase/browser";
+import { kopToRub } from "@/lib/finance";
 
 // ==================== Types ====================
 export interface CustomerDashboardData {
@@ -361,7 +362,14 @@ export function useConfectionerDashboard() {
             (p: { status: string }) => p.status === "published"
           ).length,
         },
-        incomingInquiries: (inquiriesRes.data || []) as unknown as ConfectionerDashboardData["incomingInquiries"],
+        incomingInquiries: ((inquiriesRes.data || []) as Array<{
+          estimated_price: number | null;
+        } & Record<string, unknown>>).map((r) => ({
+          ...r,
+          // Gate 20 A3: inquiries.estimated_price в БД — копейки (миграция 0004),
+          // потребители (confectioner-dashboard-v2) рендерят через formatCurrency (рубли).
+          estimated_price: r.estimated_price != null ? kopToRub(r.estimated_price) : null,
+        })) as unknown as ConfectionerDashboardData["incomingInquiries"],
         activeOrders: (activeOrdersRes.data || []) as unknown as ConfectionerDashboardData["activeOrders"],
         recentEarnings: (paymentsRes.data || []) as unknown as ConfectionerDashboardData["recentEarnings"],
       };

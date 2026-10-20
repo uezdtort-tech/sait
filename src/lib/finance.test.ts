@@ -11,6 +11,7 @@ import {
   calculateCommission,
   calculateDistance,
   kopToRub,
+  rubToKop,
 } from './finance'
 
 describe('kopToRub — копейки → рубли (Gate 20 A2)', () => {
@@ -34,6 +35,26 @@ describe('kopToRub — копейки → рубли (Gate 20 A2)', () => {
     const rendered = formatCurrency(kopToRub(250000))
     expect(rendered).toMatch(/2\s?500/)
     expect(rendered).not.toMatch(/250\s?000/)
+  })
+})
+
+describe('rubToKop — рубли → копейки (Gate 20 A3)', () => {
+  it('1500 ₽ → 150000 коп.', () => {
+    expect(rubToKop(1500)).toBe(150000)
+  })
+
+  it('дробные рубли округляются до целых копеек', () => {
+    expect(rubToKop(1499.999)).toBe(150000)
+    expect(rubToKop(0.1)).toBe(10)
+  })
+
+  it('некорректный ввод (NaN/null) → 0', () => {
+    expect(rubToKop(NaN)).toBe(0)
+    expect(rubToKop(null as unknown as number)).toBe(0)
+  })
+
+  it('round-trip: rubToKop → kopToRub возвращает исходные рубли', () => {
+    expect(kopToRub(rubToKop(1234))).toBe(1234)
   })
 })
 

@@ -11,6 +11,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { getUserFromRequest } from "@/lib/auth";
 import { unauthorizedResponse, forbiddenResponse } from "@/lib/supabase/auth";
+import { rubToKop } from "@/lib/finance";
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
   try {
@@ -134,7 +135,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         delivery_type: draft.delivery_type,
         inscription: draft.inscription,
         comment: draft.comment,
-        estimated_price: estimatedPrice,
+        // Gate 20 A3: inquiries.estimated_price — КОПЕЙКИ (миграция 0004),
+        // estimatedPrice в теле запроса — рубли (UI конструктора).
+        estimated_price: rubToKop(estimatedPrice),
         status: "open",
         expires_at: new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString(),
       })

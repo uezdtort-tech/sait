@@ -118,3 +118,33 @@ describe("mapApiInquiryToInquiry (Этап 10 §D1)", () => {
     expect(orphan.negotiationId).toBeNull();
   });
 });
+
+describe("Gate 20 A3 — единицы inquiries.estimated_price end-to-end", () => {
+  // Канон БД: estimated_price в КОПЕЙКАХ (миграция 0004: "в копейках"),
+  // читатель делит на 100. Писатели (use-cake-builder.ts submitInquiry,
+  // POST /api/inquiries) обязаны писать копейки — rubToKop на границе.
+  it("round-trip: писатель 1500₽ → 150000 коп. в БД → читатель 1500₽", async () => {
+    const { rubToKop } = await import("./finance");
+    const stored = rubToKop(1500); // так теперь пишут оба писателя
+    expect(stored).toBe(150000); // канон БД — копейки
+
+    const res = mapApiInquiryToInquiry(
+      {
+        id: "inq-a3",
+        user_id: "buyer-1",
+        event_type: "wedding",
+        base: "sponge",
+        filling: null,
+        servings: 30,
+        city: "Казань",
+        estimated_price: stored,
+        delivery_date: null,
+        comment: null,
+        status: "open",
+        negotiations: [],
+      },
+      CF_ID
+    );
+    expect(res.budget).toBe(1500); // UI — рубли
+  });
+});

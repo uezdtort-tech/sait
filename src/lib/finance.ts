@@ -512,6 +512,15 @@ export function kopToRub(kop: number): number {
   return Math.round((Number(kop) || 0) / 100);
 }
 
+/**
+ * Рубли → копейки (Gate 20 A3). Обратная kopToRub — для писателей в БД
+ * (inquiries.estimated_price и др. колонки в копейках). Дробные рубли
+ * округляются до целых копеек; некорректный ввод трактуется как 0.
+ */
+export function rubToKop(rub: number): number {
+  return Math.round((Number(rub) || 0) * 100);
+}
+
 // Форматирование даты
 export function formatDate(date: string | Date): string {
   const d = typeof date === "string" ? new Date(date) : date;
