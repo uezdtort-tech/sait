@@ -18,7 +18,7 @@ import { toast } from "sonner";
 import {
   CalendarDays, Plus, Trash2, PartyPopper, CheckCircle2, Clock, XCircle,
 } from "lucide-react";
-import { formatCurrency } from "@/lib/finance";
+import { formatCurrency, kopToRub } from "@/lib/finance";
 
 interface PlanItem {
   id: string;
@@ -267,16 +267,17 @@ export function EventPlannerManager(): React.JSX.Element {
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs mb-3">
                 <div className="p-2 rounded bg-muted/50">
                   <div className="text-muted-foreground">Все компоненты</div>
-                  <div className="font-semibold">{formatCurrency(totals.itemsTotalCoplan)}</div>
+                  {/* Gate 20 A2: API отдаёт копейки (*_coplan), formatCurrency ждёт рубли */}
+                  <div className="font-semibold">{formatCurrency(kopToRub(totals.itemsTotalCoplan))}</div>
                 </div>
                 <div className="p-2 rounded bg-muted/50">
                   <div className="text-muted-foreground">Подтверждено</div>
-                  <div className="font-semibold text-emerald-700">{formatCurrency(totals.confirmedTotalCoplan)}</div>
+                  <div className="font-semibold text-emerald-700">{formatCurrency(kopToRub(totals.confirmedTotalCoplan))}</div>
                 </div>
                 <div className="p-2 rounded bg-muted/50">
                   <div className="text-muted-foreground">Бюджет</div>
                   <div className={`font-semibold ${overBudget ? "text-rose-700" : ""}`}>
-                    {budget > 0 ? formatCurrency(budget) : "—"}
+                    {budget > 0 ? formatCurrency(kopToRub(budget)) : "—"}
                     {overBudget && " (превышен)"}
                   </div>
                 </div>
@@ -293,7 +294,7 @@ export function EventPlannerManager(): React.JSX.Element {
                         <div className="flex-1 min-w-0">
                           <div className="font-medium truncate">{it.title}</div>
                           <div className="text-[11px] text-muted-foreground">
-                            {ITEM_TYPE_LABELS[it.item_type] ?? it.item_type} • {formatCurrency(it.price_coplan)}
+                            {ITEM_TYPE_LABELS[it.item_type] ?? it.item_type} • {formatCurrency(kopToRub(it.price_coplan))}
                           </div>
                         </div>
                         <Badge variant="outline" className={`text-[10px] ${meta.cls}`}>

@@ -10,7 +10,32 @@ import {
   calculateBonusPoints,
   calculateCommission,
   calculateDistance,
+  kopToRub,
 } from './finance'
+
+describe('kopToRub — копейки → рубли (Gate 20 A2)', () => {
+  it('150000 коп. → 1500 ₽', () => {
+    expect(kopToRub(150000)).toBe(1500)
+  })
+
+  it('0 → 0; отрицательные значения сохраняют знак', () => {
+    expect(kopToRub(0)).toBe(0)
+    expect(kopToRub(-25000)).toBe(-250)
+  })
+
+  it('некорректный ввод (NaN/null) → 0', () => {
+    expect(kopToRub(NaN)).toBe(0)
+    expect(kopToRub(null as unknown as number)).toBe(0)
+  })
+
+  it('formatting-пайплайн: formatCurrency(kopToRub(kop)) показывает рубли, не копейки', () => {
+    // event_plans хранит budget_coplan = 250000 коп. (2500₽) — до фикса
+    // компонент кормил копейки в formatCurrency и показывал ×100.
+    const rendered = formatCurrency(kopToRub(250000))
+    expect(rendered).toMatch(/2\s?500/)
+    expect(rendered).not.toMatch(/250\s?000/)
+  })
+})
 
 describe('formatCurrency', () => {
   it('formats integer RUB correctly', () => {

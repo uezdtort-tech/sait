@@ -502,6 +502,16 @@ export function formatCurrency(amount: number): string {
   }).format(amount);
 }
 
+/**
+ * Копейки → рубли (Gate 20 A2).
+ * БД хранит денежные суммы в копейках (products.price, event_plans.*_coplan,
+ * inquiries.estimated_price), formatCurrency ожидает рубли. Конвертация
+ * на границе БД→UI; некорректный ввод трактуется как 0.
+ */
+export function kopToRub(kop: number): number {
+  return Math.round((Number(kop) || 0) / 100);
+}
+
 // Форматирование даты
 export function formatDate(date: string | Date): string {
   const d = typeof date === "string" ? new Date(date) : date;
