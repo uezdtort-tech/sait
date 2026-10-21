@@ -7,13 +7,18 @@
  * B2B-заказ хранится в таблице orders с номером с префиксом «B2B-» и
  * payment_method = "invoice" (безналичный расчёт).
  *
+ * POST-логика (Gate 20 G6-g): паритет с /api/orders (G6-b/G6-d):
+ *   • товар не найден / не опубликован (status != "published") → 422 со
+ *     списком проблемных позиций (не молчаливый skip);
+ *   • сбой вставки order_items → компенсирующий delete заказа (без сироты).
+ *
  * Auth: CORPORATE_CLIENT или WHOLESALER (через requireAnyRole).
  *
  * Соответствует таблицам:
  *  - orders (создание заказа)
  *  - order_items (позиции заказа)
  *  - wholesale_prices (оптовые цены для расчёта)
- *  - products (получение розничной цены как fallback)
+ *  - products (получение розничной цены как fallback + published-check)
  */
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
@@ -191,6 +196,15 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const orderItems: B2BOrderItem[] = [];
     let total = 0;
 
+    // G6-g (a): проблемные позиции собираются в список и возвращаются 422,
+    // а не пропускаются молча (раньше: prodErr/!product → continue — заказ
+    // уходил МЕНЬШЕ ожидаемого без объяснения, позиций недосчитаешься).
+    interface ItemProblem {
+      productId: string;
+      reason: string;
+    }
+    const problems: ItemProblem[] = [];
+
     for (const item of items) {
       if (!item.productId || !item.quantity) {
         return NextResponse.json(
@@ -207,14 +221,27 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         );
       }
 
-      // Найти товар
+      // Найти товар (+ G6-g: статус для published-check)
       const { data: product, error: prodErr } = await supabaseAdmin
         .from("products")
-        .select("id, title, price, images")
+        .select("id, title, price, images, status")
         .eq("id", item.productId)
         .maybeSingle();
 
-      if (prodErr || !product) continue;
+      if (prodErr || !product) {
+        problems.push({ productId: String(item.productId), reason: "товар не найден" });
+        continue;
+      }
+
+      // G6-g (b): published-check — паритет G6-b /api/orders (draft-товар
+      // не должен уходить в оптовый заказ).
+      if (product.status !== "published") {
+        problems.push({
+          productId: String(item.productId),
+          reason: `товар не опубликован (status=${product.status})`,
+        });
+        continue;
+      }
 
       // Найти оптовую цену, подходящую под количество
       const { data: wholesalePrices } = await supabaseAdmin
@@ -246,10 +273,24 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       });
     }
 
+    // G6-g (a): невалидные позиции → 422 со списком, заказ НЕ создаётся
+    // (паритет 3a в /api/orders).
+    if (problems.length > 0) {
+      return NextResponse.json(
+        {
+          error: `Некоторые позиции заказа недоступны: ${problems
+            .map((p) => `${p.productId} (${p.reason})`)
+            .join(", ")}`,
+          invalidItems: problems,
+        },
+        { status: 422 }
+      );
+    }
+
     if (orderItems.length === 0) {
       return NextResponse.json(
         { error: "Не найдено валидных товаров" },
-        { status: 400 }
+        { status: 422 }
       );
     }
 
@@ -298,9 +339,27 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       .insert(orderItemsInsert);
 
     if (itemsErr) {
+      // G6-g (c): компенсация как в /api/orders (G6-d) — заказ-сирота без
+      // позиций недопустим (прежде он оставался жить: «Не откатываем заказ»),
+      // клиент получает честный 500 и может повторить заказ.
       console.error("[b2b/orders] items insert error:", itemsErr.message);
-      // Не откатываем заказ — он создан, просто без items
-      // В прод-окружении здесь должна быть транзакция
+      const { error: orphanDelErr } = await supabaseAdmin
+        .from("orders")
+        .delete()
+        .eq("id", order.id);
+      if (orphanDelErr) {
+        console.error(
+          "[b2b/orders] orphan order compensation failed:",
+          orphanDelErr.message,
+          order.id
+        );
+      } else {
+        console.warn("[b2b/orders] orphan order compensated (deleted):", order.id);
+      }
+      return NextResponse.json(
+        { error: "Ошибка создания позиций заказа" },
+        { status: 500 }
+      );
     }
 
     return NextResponse.json(
