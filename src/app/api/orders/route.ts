@@ -13,7 +13,8 @@
  *   7. Серверная валидация промокода (validatePromoCode)
  *   8. Списание бонусов (redeemPoints с проверкой баланса)
  *   9. Создание заказа в БД + order_items (компенсирующий delete при сбое — G6-d)
- *  10. Инкремент usedCount промокода
+ *  10. Промокод: applyPromoCodeToOrder — атомарный инкремент + журнал
+ *      promo_code_usages (единый механизм с checkout — G6-e)
  *  11. Уведомления: ORDER_CREATED покупателю, NEW_MESSAGE кондитеру
  *  12. Создание chat-комнаты для заказа (ensureOrderChatRoom)
  *  13. Telegram notifyNewOrder
@@ -28,7 +29,7 @@
  *  - order_items (позиции заказа)
  *  - confectioners (снапшот тарифа)
  *  - products (получение цены товара)
- *  - promo_codes (валидация и инкремент usedCount)
+ *  - promo_codes (валидация; инкремент used_count — через applyPromoCodeToOrder)
  *  - loyalty_transactions (списание бонусов)
  *  - notifications (ORDER_CREATED, NEW_MESSAGE)
  *  - через @/lib/chat-automation: ensureOrderChatRoom
@@ -848,7 +849,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           `[orders] Redeemed ${bonusPointsRedeemed} bonus points for order ${order.number}`
         );
       } catch (e: any) {
-        // Недостаточно бонусов — отменить заказ
+        // Недостаточно бонусов — отменить заказ.
+        // G6-e: промокод к этому моменту ЕЩЁ НЕ применён (applyPromoCodeToOrder
+        // вызывается ниже, после успешного списания бонусов) — прежний наивный
+        // декремент used_count здесь ВЫЧИТАЛ ЧУЖИЕ использования (инкремент
+        // этого запроса ещё не был сделан) — удалён.
         console.error("[orders] redeemPoints failed:", e?.message);
         await supabaseAdmin
           .from("orders")
@@ -859,21 +864,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           })
           .eq("id", order.id);
 
-        // Откатить инкремент промокода если был
-        if (promoCodeId) {
-          const { data: promo } = await supabaseAdmin
-            .from("promo_codes")
-            .select("used_count")
-            .eq("id", promoCodeId)
-            .maybeSingle();
-          if (promo && promo.used_count > 0) {
-            await supabaseAdmin
-              .from("promo_codes")
-              .update({ used_count: promo.used_count - 1 })
-              .eq("id", promoCodeId);
-          }
-        }
-
         return NextResponse.json(
           { error: e?.message || "Недостаточно бонусов", orderId: order.id },
           { status: 400 }
@@ -881,18 +871,30 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       }
     }
 
-    // 10. Инкремент usedCount промокода
-    if (promoCodeId) {
-      const { data: promo } = await supabaseAdmin
-        .from("promo_codes")
-        .select("used_count")
-        .eq("id", promoCodeId)
-        .maybeSingle();
-      if (promo) {
-        await supabaseAdmin
-          .from("promo_codes")
-          .update({ used_count: (promo.used_count || 0) + 1 })
-          .eq("id", promoCodeId);
+    // 10. Промокод: применяем через ЕДИНЫЙ механизм checkout (G6-e).
+    //     Раньше здесь был read-modify-write used_count (select → +1 → update):
+    //     две параллельные POST с одним кодом давали used_count +1 вместо +2,
+    //     лимит max_uses протекал, а журнал promo_code_usages не писался вовсе
+    //     (per-user защита validatePromoCode не работала для этого пути).
+    //     applyPromoCodeToOrder: атомарный RPC increment_promo_used_count +
+    //     запись в promo_code_usages (идемпотентна по 23505) + каноническая
+    //     связка orders.promo_code/promo_discount. Fail-safe (как в checkout):
+    //     сбой применения не откатывает заказ — счётчик корректируется ревизией.
+    if (promoCodeId && promoCodeApplied) {
+      try {
+        const { applyPromoCodeToOrder } = await import("@/lib/promo-codes");
+        await applyPromoCodeToOrder({
+          code: promoCodeApplied,
+          promoCodeId,
+          orderId: order.id,
+          discountRub: promoDiscount,
+          userId: user.userId as string, // Этап 10 §C1: журнал promo_code_usages
+        });
+      } catch (promoApplyErr: any) {
+        console.warn(
+          "[orders] promo apply failed (non-blocking):",
+          promoApplyErr?.message
+        );
       }
     }
 

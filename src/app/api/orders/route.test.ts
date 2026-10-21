@@ -29,6 +29,8 @@ export const state = {
   deletedOrderIds: [] as string[],
   /** число обращений к promo_codes из РОУТА (validatePromoCode замокан) */
   promoCodesTouched: 0,
+  /** бонусный баланс профиля (maybeSingle для profiles) */
+  profileBonusBalance: 0,
   /** хук перед каждым insert в orders (эмуляция параллельного победителя); fire-once */
   onOrdersInsert: null as null | ((payload: Record<string, unknown>) => void),
 };
@@ -106,7 +108,8 @@ vi.mock("@/lib/supabase/admin", () => ({
       };
 
       const handleMaybeSingle = (): Promise<{ data: unknown; error: unknown }> => {
-        if (table === "profiles") return Promise.resolve({ data: { bonus_balance: 0 }, error: null });
+        if (table === "profiles")
+          return Promise.resolve({ data: { bonus_balance: state.profileBonusBalance }, error: null });
         return Promise.resolve({ data: null, error: null });
       };
 
@@ -241,6 +244,7 @@ export function resetState() {
   state.orderItemsInserts = [];
   state.deletedOrderIds = [];
   state.promoCodesTouched = 0;
+  state.profileBonusBalance = 0;
   state.onOrdersInsert = null;
 }
 
@@ -493,5 +497,73 @@ describe("POST /api/orders: компенсация заказа-сироты п�
       "order.created",
       expect.objectContaining({ orderId: state.orders[0].id })
     );
+  });
+});
+
+describe("POST /api/orders: промокод через applyPromoCodeToOrder (G6-e)", () => {
+  beforeEach(() => {
+    resetState();
+    vi.clearAllMocks();
+  });
+
+  it("валидный промокод → applyPromoCodeToOrder(id, orderId, userId, discount); таблица promo_codes из роута не трогается", async () => {
+    (validatePromoCode as ReturnType<typeof vi.fn>).mockResolvedValue({
+      valid: true,
+      promoCodeId: "promo-1",
+      discountRub: 200,
+    });
+    const body = baseBody();
+    body.promoCode = "welcome10"; // нормализуется к верхнему регистру
+    const res = await POST(makePostRequest(body));
+    expect(res.status).toBe(201);
+    expect(applyPromoCodeToOrder).toHaveBeenCalledTimes(1);
+    expect(applyPromoCodeToOrder).toHaveBeenCalledWith({
+      code: "WELCOME10",
+      promoCodeId: "promo-1",
+      orderId: state.orders[0].id,
+      discountRub: 200,
+      userId: "user-1",
+    });
+    // read-modify-write удалён: ни select, ни update promo_codes из роута
+    expect(state.promoCodesTouched).toBe(0);
+    // скидка учтена в total: 2×2000 + 350 − 200
+    expect(state.orders[0].total).toBe(4150);
+  });
+
+  it("сбой списания бонусов при промокоде: заказ CANCELLED, apply НЕ вызван, наивного декремента promo_codes нет", async () => {
+    (validatePromoCode as ReturnType<typeof vi.fn>).mockResolvedValue({
+      valid: true,
+      promoCodeId: "promo-1",
+      discountRub: 200,
+    });
+    (redeemPoints as ReturnType<typeof vi.fn>).mockRejectedValue(
+      new Error("Недостаточно бонусов")
+    );
+    state.profileBonusBalance = 10000; // чтобы прошёл pre-flight resolveRedeemablePoints
+    const body = baseBody();
+    body.promoCode = "WELCOME10";
+    body.bonusPointsToRedeem = 100;
+    const res = await POST(makePostRequest(body));
+    expect(res.status).toBe(400);
+    // заказ отменён (status CANCELLED в update), промокод ещё не применялся —
+    // прежний код здесь ВЫЧИТАЛ used_count (чужие использования)
+    expect(applyPromoCodeToOrder).not.toHaveBeenCalled();
+    expect(state.promoCodesTouched).toBe(0);
+  });
+
+  it("сбой applyPromoCodeToOrder не валит заказ (fail-safe, как в checkout)", async () => {
+    (validatePromoCode as ReturnType<typeof vi.fn>).mockResolvedValue({
+      valid: true,
+      promoCodeId: "promo-1",
+      discountRub: 200,
+    });
+    (applyPromoCodeToOrder as ReturnType<typeof vi.fn>).mockRejectedValue(
+      new Error("rpc failed (test)")
+    );
+    const body = baseBody();
+    body.promoCode = "WELCOME10";
+    const res = await POST(makePostRequest(body));
+    expect(res.status).toBe(201);
+    expect(state.deletedOrderIds).toHaveLength(0);
   });
 });
