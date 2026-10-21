@@ -24,6 +24,8 @@ export const state = {
   orders: [] as Array<Record<string, unknown>>,
   /** очередь ошибок на каждый insert в orders (null — успех) */
   orderInsertErrors: [] as Array<{ code?: string; message: string } | null>,
+  /** номер из payload каждой ПОПЫТКИ insert в orders (успешной или нет) — для G6-f */
+  orderInsertAttempts: [] as string[],
   itemsInsertError: null as { message: string } | null,
   orderItemsInserts: [] as Array<Record<string, unknown>>,
   deletedOrderIds: [] as string[],
@@ -58,6 +60,9 @@ vi.mock("@/lib/supabase/admin", () => ({
 
       const handleSingle = (): Promise<{ data: unknown; error: unknown }> => {
         if (table === "orders" && rec.insertPayload) {
+          state.orderInsertAttempts.push(
+            String((rec.insertPayload as Record<string, unknown>).number)
+          );
           if (state.onOrdersInsert) {
             const hook = state.onOrdersInsert;
             state.onOrdersInsert = null; // fire-once
@@ -240,6 +245,7 @@ export function resetState() {
   state.products = [{ ...productRow }];
   state.orders = [];
   state.orderInsertErrors = [];
+  state.orderInsertAttempts = [];
   state.itemsInsertError = null;
   state.orderItemsInserts = [];
   state.deletedOrderIds = [];
@@ -497,6 +503,67 @@ describe("POST /api/orders: компенсация заказа-сироты п�
       "order.created",
       expect.objectContaining({ orderId: state.orders[0].id })
     );
+  });
+});
+
+describe("POST /api/orders: retry номера заказа при коллизии (G6-f)", () => {
+  beforeEach(() => {
+    resetState();
+    vi.clearAllMocks();
+  });
+
+  it("коллизия номера (23505 orders_number_key) ×2 → 3-я попытка с ДРУГИМ номером создаёт заказ (раньше — безусловный 500)", async () => {
+    const dup = 'duplicate key value violates unique constraint "orders_number_key"';
+    state.orderInsertErrors = [
+      { code: "23505", message: dup },
+      { code: "23505", message: dup },
+      null,
+    ];
+    const res = await POST(makePostRequest(baseBody()));
+    expect(res.status).toBe(201);
+    // три попытки, все номера попарно различны
+    expect(state.orderInsertAttempts).toHaveLength(3);
+    const [n1, n2, n3] = state.orderInsertAttempts;
+    expect(new Set([n1, n2, n3]).size).toBe(3);
+    expect(state.orders).toHaveLength(1);
+    expect(state.orders[0].number).toBe(n3);
+  });
+
+  it("все 3 повтора исчерпаны (4 коллизии подряд) → 500, заказ не создан, позиций нет", async () => {
+    const dup = 'duplicate key value violates unique constraint "orders_number_key"';
+    state.orderInsertErrors = [dup, dup, dup, dup].map((message) => ({
+      code: "23505",
+      message,
+    }));
+    const res = await POST(makePostRequest(baseBody()));
+    expect(res.status).toBe(500);
+    const body = await res.json();
+    expect(body.error).toContain("создании заказа");
+    expect(state.orders).toHaveLength(0);
+    expect(state.orderItemsInserts).toHaveLength(0);
+    // 1 исходная + 3 retry — не больше
+    expect(state.orderInsertAttempts).toHaveLength(4);
+  });
+
+  it("23505 по индексу идемпотентности (uq_orders_idempotency) с клиентским ключом НЕ расходует retry номера (не number-collision)", async () => {
+    state.orderInsertErrors = [
+      {
+        code: "23505",
+        message: 'duplicate key value violates unique constraint "uq_orders_idempotency"',
+      },
+    ];
+    const res = await POST(
+      new NextRequest("http://localhost:3000/api/orders", {
+        method: "POST",
+        headers: { "content-type": "application/json", "Idempotency-Key": "client-key-777" },
+        body: JSON.stringify(baseBody()),
+      })
+    );
+    // победителя нет, клиентский ключ перечеканивать нельзя → 500,
+    // НО попыток insert ровно одна (retry номера для этого класса не тратится)
+    expect(res.status).toBe(500);
+    expect(state.orderInsertAttempts).toHaveLength(1);
+    expect(state.orders).toHaveLength(0);
   });
 });
 

@@ -685,7 +685,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const totalDiscount = promoDiscount + bonusDiscountRub;
     let finalTotal = Math.max(1, itemsTotal + safeDeliveryCost - totalDiscount);
 
-    // 9. Создание заказа в БД (номер заказа — см. G6-f; retry коллизий ниже)
+    // 9. Создание заказа в БД (G6-f: коллизия номера → до 3 retry, ниже)
     const buildInsertPayload = (orderNumber: string) => ({
       number: orderNumber,
       user_id: user.userId as string,
@@ -723,32 +723,64 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         .select("id, number")
         .single()) as { data: { id: string; number: string } | null; error: { code?: string; message: string } | null };
 
-    const firstOrderNumber = `UK-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`;
+    // G6-f: чеканка номера — детерминированно РАЗЛИЧНАЯ в пределах запроса
+    // (Date.now() в одной миллисекунде даёт тот же хвост: перечекан авто-ключа
+    // мог невольно повторить коллизию; seed инкрементируется при каждой чеканке).
+    let numberSeed = Number(String(Date.now()).slice(-6));
+    const mintOrderNumber = (): string => {
+      numberSeed = (numberSeed + 1) % 1_000_000;
+      return `UK-${new Date().getFullYear()}-${String(numberSeed).padStart(6, "0")}`;
+    };
+    const firstOrderNumber = mintOrderNumber();
     let { data: order, error: orderErr } = await insertOrderOnce(firstOrderNumber);
 
-    if (orderErr || !order) {
-      const pgCode = (orderErr as { code?: string } | null)?.code;
-      if (pgCode === "23505") {
-        // Гонка двух параллельных POST с одним ключом: уникальный индекс 0060
-        // отдал 23505 проигравшему — возвращаем СУЩЕСТВУЮЩИЙ заказ (replay),
-        // не два (паттерн checkout P1.1 §8).
-        const winner = await findReplayableOrder(
-          user.userId as string,
-          activeKey,
-          clientKey != null
+    // Класс 23505 различаем по имени констрейнта в сообщении:
+    //   uq_orders_idempotency (0060) — гонка идемпотентности → replay/перечекан ключа;
+    //   иначе (orders_number_key, prisma 0001) — коллизия номера → G6-f retry.
+    const pgCode = (orderErr as { code?: string } | null)?.code;
+    const pgMessage = (orderErr as { message?: string } | null)?.message ?? "";
+    const isIdemCollision = pgCode === "23505" && pgMessage.includes("uq_orders_idempotency");
+
+    if ((orderErr || !order) && pgCode === "23505") {
+      // Гонка двух параллельных POST с одним ключом: уникальный индекс 0060
+      // отдал 23505 проигравшему — возвращаем СУЩЕСТВУЮЩИЙ заказ (replay),
+      // не два (паттерн checkout P1.1 §8). Поиск по ключу для коллизии номера
+      // безопасно промахивается (у победителя другой ключ).
+      const winner = await findReplayableOrder(
+        user.userId as string,
+        activeKey,
+        clientKey != null
+      );
+      if (winner) {
+        console.info("[orders] idempotency race resolved via unique index (0060)");
+        return NextResponse.json(buildOrderReplay(winner), { status: 200 });
+      }
+      // Победитель не нашёлся И collided именно индекс идемпотентности:
+      // авто-ключ указывает на «мёртвый» заказ (напр. CANCELLED после бонус-
+      // сбоя в ту же минуту) — перечеканиваем авто-ключ И номер («мёртвый»
+      // заказ держит прежний номер → в реальной БД тот же номер снова упал
+      // бы по orders_number_key) и пробуем ещё раз. Для клиентского ключа
+      // перечекан запрещён (replay-семантика), для коллизии номера бессмыслен.
+      if (isIdemCollision && !clientKey && !autoKeyRegenerated) {
+        autoKeyRegenerated = true;
+        activeKey = `${activeKeyInitial}-x${randomBytes(6).toString("hex")}`;
+        ({ data: order, error: orderErr } = await insertOrderOnce(mintOrderNumber()));
+      }
+    }
+
+    // G6-f: коллизия номера заказа (orders_number_key) — номер из Date.now()
+    // при нагрузке может совпасть у двух разных заказов (другой пользователь/
+    // ключ — идемпотентный race-resolution выше не срабатывает). Прежде —
+    // безусловный 500, покупатель терял корзину. Теперь: до 3 повторов с
+    // новым номером (монотонная чеканка — повтор безопасно отличается даже
+    // в одной миллисекунде).
+    if ((orderErr || !order) && pgCode === "23505" && !isIdemCollision) {
+      for (let attempt = 1; attempt <= 3 && (orderErr || !order); attempt++) {
+        const retryNumber = mintOrderNumber();
+        console.warn(
+          `[orders] order number collision, retry ${attempt}/3: ${retryNumber}`
         );
-        if (winner) {
-          console.info("[orders] idempotency race resolved via unique index (0060)");
-          return NextResponse.json(buildOrderReplay(winner), { status: 200 });
-        }
-        // Победитель не нашёлся: либо коллизия номера заказа (см. G6-f),
-        // либо авто-ключ указывает на «мёртвый» заказ (напр. CANCELLED после
-        // бонус-сбоя в ту же минуту) — перечеканиваем авто-ключ и пробуем ещё раз.
-        if (!clientKey && !autoKeyRegenerated) {
-          autoKeyRegenerated = true;
-          activeKey = `${activeKeyInitial}-x${randomBytes(6).toString("hex")}`;
-          ({ data: order, error: orderErr } = await insertOrderOnce(firstOrderNumber));
-        }
+        ({ data: order, error: orderErr } = await insertOrderOnce(retryNumber));
       }
     }
 
