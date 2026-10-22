@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { useAppStore } from '@/lib/store';
 import { Header } from '@/components/layout/header';
@@ -79,14 +79,22 @@ export function RouteFallback({ view, params }: { view: string; params?: Record<
   const currentView = useAppStore((s) => s.nav.view);
   const navParams = useAppStore((s) => s.nav.params);
   const isDashboard = currentView.startsWith('dashboard-');
+  const navigatedRef = useRef<string | null>(null);
   useHistorySync();
 
   useEffect(() => {
-    // Читаем URL params на клиенте
+    // Читаем URL params на клиенте.
+    // Gate 22 (Этап 3): гард идемпотентности — StrictMode вызывает эффект дважды;
+    // после первого navigate URL мог измениться (pushState), и повторный прогон
+    // видел пустой search и стирал nav.params (каталог терял ?q). Ключ фиксирует
+    // (view + url-params) текущего монтирования: повторный прогон с тем же ключом — no-op.
     if (typeof window !== 'undefined') {
       const search = new URLSearchParams(window.location.search);
       const urlParams: Record<string, string> = {};
       search.forEach((value, key) => { urlParams[key] = value; });
+      const navKey = `${view}?${JSON.stringify(urlParams)}`;
+      if (navigatedRef.current === navKey) return;
+      navigatedRef.current = navKey;
       const finalParams = Object.keys(urlParams).length > 0 ? urlParams : params;
       navigate(view as never, finalParams);
     } else {

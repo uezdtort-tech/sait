@@ -66,6 +66,15 @@ export function CatalogPage() {
 
   const [searchQuery, setSearchQuery] = useState(initialQuery);
   const [activeCategory, setActiveCategory] = useState<string>(initialCategory);
+
+  // Gate 22 (Этап 3): ?q= при прямом открытии / SPA-переходе с новым запросом.
+  // useState(initialQuery) фиксирует значение только на монтировании — если
+  // nav.params.q изменился после (прямой переход по /catalog?q=… с уже
+  // открытым каталогом, header-поиск, popstate) — синхронизируем вручную.
+  const navQ = nav.params?.q ?? "";
+  useEffect(() => {
+    setSearchQuery((prev) => (prev === navQ ? prev : navQ));
+  }, [navQ]);
   const [priceRange, setPriceRange] = useState<[number, number]>([0, 15000]);
   const [selectedConfectioners, setSelectedConfectioners] = useState<string[]>([]);
   const [onlyVeg, setOnlyVeg] = useState(false);

@@ -49,12 +49,17 @@ export const VIEW_TO_PATH: Partial<Record<ViewKey, string>> = {
   venues: "/venues",
 };
 
-/** Query-параметры, которые переносятся в URL для соответствующих view */
+/** Query-параметры, которые переносятся в URL для соответствующих view.
+ *  Gate 22 (Этап 3): catalog — q/category/ai/help — параметры, которые читает
+ *  CatalogPage (nav.params): без них pushState после navigate СТИРАЛ ?q из
+ *  адресной строки (контракт schema.org SearchAction /catalog?q={search_term_string}
+ *  нарушался: прямое открытие ссылки / F5 / «поделиться» теряли поисковый запрос). */
 const PARAM_KEYS_BY_VIEW: Partial<Record<string, readonly string[]>> = {
   product: ["id"],
   "recipe-detail": ["id"],
   about: ["legal"],
   legal: ["legal"],
+  catalog: ["q", "category", "ai", "help"],
 };
 
 /**

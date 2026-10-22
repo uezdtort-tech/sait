@@ -41,6 +41,33 @@ describe("viewToUrl (SPA-view → URL)", () => {
     expect(viewToUrl("about", { legal: "terms" })).toBe("/about?legal=terms");
   });
 
+  // Gate 22 (Этап 3): контракт schema.org SearchAction — /catalog?q={search_term_string}.
+  // q/category/ai/help переносятся в URL: pushState после navigate больше не
+  // стирает поисковый запрос, прямое открытие/F5/шаринг сохраняют фильтр.
+  it("catalog с q → '/catalog?q=…' (SearchAction-контракт)", () => {
+    expect(viewToUrl("catalog", { q: "Наполеон" })).toBe(
+      `/catalog?q=${encodeURIComponent("Наполеон")}`
+    );
+  });
+
+  it("catalog с category/ai/help — параметры переносятся, посторонние — нет", () => {
+    expect(viewToUrl("catalog", { category: "cakes" })).toBe("/catalog?category=cakes");
+    const ai = JSON.stringify({ tastes: ["шоколад"] });
+    expect(viewToUrl("catalog", { ai })).toBe(`/catalog?ai=${encodeURIComponent(ai)}`);
+    expect(viewToUrl("catalog", { help: "1" })).toBe("/catalog?help=1");
+    // внутренние/временные параметры не утекают в URL
+    expect(viewToUrl("catalog", { q: "торт", internal: "x" })).toBe(
+      `/catalog?q=${encodeURIComponent("торт")}`
+    );
+  });
+
+  it("roundtrip: viewToUrl → parseUrlToView сохраняет catalog q (popstate)", () => {
+    const url = viewToUrl("catalog", { q: "медовик" })!;
+    const parsed = parseUrlToView(new URL(url, "http://x").pathname, new URL(url, "http://x").search);
+    expect(parsed?.view).toBe("catalog");
+    expect(parsed?.params?.q).toBe("медовик");
+  });
+
   it("view без stub-маршрута → null (URL не меняем)", () => {
     expect(viewToUrl("confectioner-profile", { id: "c1" })).toBeNull();
     expect(viewToUrl("recipe-detail", { id: "r1" })).toBeNull();

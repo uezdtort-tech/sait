@@ -194,332 +194,81 @@ export function ReadyMadePage() {
 
 export function TendersPage() {
   const navigate = useAppStore((s) => s.navigate);
-  const [showForm, setShowForm] = useState(false);
-  const [activeCategory, setActiveCategory] = useState<string>("all");
 
-  const categories = [
-    { id: "all", label: "Все тендеры" },
-    { id: "wedding", label: "Свадьбы" },
-    { id: "corporate", label: "Корпоративы" },
-    { id: "event", label: "Ивенты" },
-    { id: "private", label: "Частные" },
-    { id: "holiday", label: "Праздники" },
-  ];
-
-  const tenders = [
-    {
-      id: "t1",
-      title: "Свадебный торт на 100 человек",
-      company: "Семья Ивановых",
-      city: "Москва",
-      budget: "30 000 — 50 000 ₽",
-      deadline: "2026-07-20",
-      responses: 8,
-      category: "wedding",
-      description: "Ищем кондитера для свадебного торта на 100 человек. 3 яруса, белый с золотом, свежие цветы. Нужна дегустация 2-3 начинок. Доставка в центр Москвы 20 июля, установка с 14:00.",
-      postedAt: "2 часа назад",
-      isHot: true,
-    },
-    {
-      id: "t2",
-      title: "Корпоративные капкейки на 200 шт",
-      company: "ООО «Технополис»",
-      city: "Москва",
-      budget: "20 000 — 35 000 ₽",
-      deadline: "2026-07-15",
-      responses: 12,
-      category: "corporate",
-      description: "Корпоративный заказ на 200 капкейков с логотипом компании (печать на вафельной бумаге). Доставка в офис на Кутузовском 20 июля к 10:00. Оплата по счёту с НДС.",
-      postedAt: "5 часов назад",
-      isHot: true,
-    },
-    {
-      id: "t3",
-      title: "Торты для ивента 5 шт",
-      company: "Event-агентство «Праздник»",
-      city: "Санкт-Петербург",
-      budget: "40 000 — 60 000 ₽",
-      deadline: "2026-08-01",
-      responses: 5,
-      category: "event",
-      description: "5 разных тортов для гастрономического фестиваля «Вкус России». Тематика — русская кухня: медовик, наполеон, прага, птичье молоко, киевский. Каждый торт на 30-40 порций.",
-      postedAt: "1 день назад",
-      isHot: false,
-    },
-    {
-      id: "t4",
-      title: "Торт на день рождения ребёнка (Дракон)",
-      company: "Семья Петровых",
-      city: "Казань",
-      budget: "8 000 — 15 000 ₽",
-      deadline: "2026-07-10",
-      responses: 4,
-      category: "private",
-      description: "Торт на 6 лет сыну в тематике драконов. 2 кг, фото-референт прилагается. Начинка — шоколад + вишня. Самовывоз или доставка в Советский район Казани.",
-      postedAt: "1 день назад",
-      isHot: false,
-    },
-    {
-      id: "t5",
-      title: "Праздничные наборы к 8 марта (50 боксов)",
-      company: "ООО «Женский клуб»",
-      city: "Екатеринбург",
-      budget: "50 000 — 80 000 ₽",
-      deadline: "2026-03-05",
-      responses: 7,
-      category: "holiday",
-      description: "50 подарочных боксов к 8 марта: макаронс (3 шт), шоколадные конфеты (5 шт), мини-торт (300г). Фирменная упаковка с лентой. Доставка 5 марта до 18:00.",
-      postedAt: "2 дня назад",
-      isHot: false,
-    },
-    {
-      id: "t6",
-      title: "Бенто-торты на корпоратив (30 шт)",
-      company: "IT-компания «Код»",
-      city: "Новосибирск",
-      budget: "25 000 — 40 000 ₽",
-      deadline: "2026-07-25",
-      responses: 6,
-      category: "corporate",
-      description: "30 бенто-тортов с поздравительными надписями для сотрудников. Дизайн — минимализм, пастельные тона. 4 разных начинки. Доставка в офис 25 июля к 12:00.",
-      postedAt: "3 дня назад",
-      isHot: false,
-    },
-    {
-      id: "t7",
-      title: "Торт-цифра на юбилей (60 лет)",
-      company: "Семья Сидоровых",
-      city: "Краснодар",
-      budget: "12 000 — 20 000 ₽",
-      deadline: "2026-07-18",
-      responses: 3,
-      category: "private",
-      description: "Торт в форме цифр «60», 4 кг. Зеркальная глазурь, золотистый декор. Начинка — сникерс (арахис + карамель). Доставка в центр Краснодара 18 июля к 19:00.",
-      postedAt: "3 дня назад",
-      isHot: false,
-    },
-    {
-      id: "t8",
-      title: "Десерт-бар на конференцию 300 человек",
-      company: "Конференция «Цифровой маркетинг 2026»",
-      city: "Москва",
-      budget: "80 000 — 150 000 ₽",
-      deadline: "2026-09-15",
-      responses: 9,
-      category: "event",
-      description: "Десерт-бар на 300 гостей: мини-пирожные (5 видов), макаронс (4 вкуса), шоколадные трюфели, фруктовые тарталетки. Брендирование под спонсора. Установка 15 сентября с 8:00.",
-      postedAt: "4 дня назад",
-      isHot: true,
-    },
-  ];
-
-  const filteredTenders = activeCategory === "all"
-    ? tenders
-    : tenders.filter(t => t.category === activeCategory);
+  // Gate 22 (Этап 3, P2): страница больше не показывает демонстрационные записи,
+  // выдаваемые за реальные тендеры, и не рисует фиктивные метрики/формы.
+  // Единственный честный источник данных о тендерах — бэкенд; пока он не подключён,
+  // страница показывает пустое состояние и уводит в реально работающие сценарии:
+  // индивидуальный заказ через конструктор тортов (создаёт запрос сметы) и каталог.
 
   return (
     <div className="container mx-auto px-4 py-6 lg:py-10 max-w-6xl">
       {/* ===== HERO ===== */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
-        <div>
-          <Badge className="mb-3 bg-purple-100 text-purple-800 border-purple-200">
-            <TrendingUp className="h-3 w-3 mr-1" />
-            Тендеры
-          </Badge>
-          <h1 className="font-display text-2xl lg:text-4xl font-bold mb-2">
-            Тендеры на кондитерские изделия
-          </h1>
-          <p className="text-muted-foreground text-lg max-w-2xl">
-            Корпоративные и частные заказы большого объёма. Откликайтесь на
-            тендеры и получайте крупные заказы от проверенных заказчиков.
-          </p>
+      <div className="mb-8">
+        <Badge className="mb-3 bg-purple-100 text-purple-800 border-purple-200">
+          <TrendingUp className="h-3 w-3 mr-1" />
+          Тендеры
+        </Badge>
+        <h1 className="font-display text-2xl lg:text-4xl font-bold mb-2">
+          Тендеры на кондитерские изделия
+        </h1>
+        <p className="text-muted-foreground text-lg max-w-2xl">
+          Раздел для крупных корпоративных и частных заказов. Активных тендеров
+          сейчас нет — как только заказчики разместят их, объявления появятся здесь.
+        </p>
+      </div>
+
+      {/* ===== ЧЕСТНОЕ ПУСТОЕ СОСТОЯНИЕ ===== */}
+      <Card className="p-8 lg:p-12 text-center">
+        <TrendingUp className="h-12 w-12 text-muted-foreground/50 mx-auto mb-4" />
+        <h2 className="font-display text-xl lg:text-2xl font-semibold mb-2">
+          Пока нет активных тендеров
+        </h2>
+        <p className="text-muted-foreground max-w-xl mx-auto mb-6">
+          Мы не публикуем демонстрационные объявления. Здесь появятся только
+          реальные тендеры от заказчиков — с указанием срока, бюджета и откликами
+          кондитеров.
+        </p>
+        <div className="flex flex-col sm:flex-row gap-3 justify-center">
+          <Button onClick={() => navigate("cake-builder")}>
+            <Cake className="h-4 w-4 mr-2" />
+            Заказать индивидуальный торт
+          </Button>
+          <Button variant="outline" onClick={() => navigate("catalog")}>
+            <ArrowRight className="h-4 w-4 mr-2" />
+            Посмотреть каталог
+          </Button>
         </div>
-        <Button onClick={() => setShowForm(!showForm)} size="lg">
-          {showForm ? "Скрыть форму" : "+ Создать тендер"}
+      </Card>
+
+      {/* ===== РЕАЛЬНАЯ АЛЬТЕРНАТИВА ДЛЯ ЗАКАЗЧИКОВ ===== */}
+      <Card className="p-6 mt-6 border-primary/20 bg-primary/5">
+        <h2 className="font-display text-lg font-bold mb-2">
+          Нужен большой заказ уже сейчас?
+        </h2>
+        <p className="text-sm text-muted-foreground mb-4">
+          Индивидуальные и объёмные заказы принимаются через конструктор тортов:
+          опишите изделие, приложите референс — кондитеры пришлют сметы, а вы
+          выберете предложение. Расчёт с исполнителем — через безопасную сделку.
+        </p>
+        <Button size="sm" onClick={() => navigate("cake-builder")}>
+          Оформить запрос на изготовление
         </Button>
-      </div>
+      </Card>
 
-      {/* ===== STATS ===== */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
-        {[
-          { label: "Активных тендеров", value: tenders.length, icon: TrendingUp },
-          { label: "Откликов сегодня", value: 47, icon: Users },
-          { label: "Средний бюджет", value: "35 000 ₽", icon: CreditCard },
-          { label: "Конверсия в заказ", value: "32%", icon: Award },
-        ].map((s, i) => {
-          const Icon = s.icon;
-          return (
-            <Card key={i} className="p-4 text-center">
-              <Icon className="h-5 w-5 mx-auto mb-2 text-primary" />
-              <div className="font-display text-xl lg:text-2xl font-bold">{s.value}</div>
-              <div className="text-xs text-muted-foreground">{s.label}</div>
-            </Card>
-          );
-        })}
-      </div>
-
-      {/* ===== CREATE FORM ===== */}
-      {showForm && (
-        <Card className="p-6 mb-6 border-primary/30">
-          <h3 className="font-display font-semibold mb-4 text-lg">Новый тендер</h3>
-          <div className="grid sm:grid-cols-2 gap-3 mb-3">
-            <div>
-              <Label className="text-sm">Название тендера *</Label>
-              <Input placeholder="Торт на свадьбу 100 чел." className="mt-1" />
-            </div>
-            <div>
-              <Label className="text-sm">Город *</Label>
-              <Input placeholder="Москва" className="mt-1" />
-            </div>
-            <div>
-              <Label className="text-sm">Бюджет</Label>
-              <Input placeholder="30 000 — 50 000 ₽" className="mt-1" />
-            </div>
-            <div>
-              <Label className="text-sm">Срок исполнения *</Label>
-              <Input type="date" className="mt-1" />
-            </div>
-            <div>
-              <Label className="text-sm">Категория</Label>
-              <select className="mt-1 w-full px-3 py-2 rounded-md border border-input bg-background text-sm">
-                <option value="wedding">Свадьба</option>
-                <option value="corporate">Корпоратив</option>
-                <option value="event">Ивент</option>
-                <option value="private">Частный заказ</option>
-                <option value="holiday">Праздник</option>
-              </select>
-            </div>
-            <div>
-              <Label className="text-sm">Количество персон / штук</Label>
-              <Input placeholder="100 человек / 200 шт" className="mt-1" />
-            </div>
-          </div>
-          <div className="mb-3">
-            <Label className="text-sm">Описание *</Label>
-            <Textarea
-              rows={4}
-              placeholder="Подробно опишите, что нужно: тематика, дизайн, начинки, особенности доставки, бюджет..."
-              className="mt-1"
-            />
-          </div>
-          <div className="mb-4">
-            <Label className="text-sm">Фото-референс (необязательно)</Label>
-            <Input type="file" accept="image/*" multiple className="mt-1" />
-          </div>
-          <div className="flex gap-2">
-            <Button
-              onClick={() => {
-                toast.success("Тендер создан!", {
-                  description: "Кондитеры получат уведомление о новом тендере в течение 5 минут",
-                });
-                setShowForm(false);
-              }}
-            >
-              Опубликовать тендер
-            </Button>
-            <Button variant="outline" onClick={() => setShowForm(false)}>
-              Отмена
-            </Button>
-          </div>
-        </Card>
-      )}
-
-      {/* ===== CATEGORY FILTERS ===== */}
-      <div className="flex flex-wrap gap-2 mb-6">
-        {categories.map(cat => {
-          const isActive = activeCategory === cat.id;
-          const count = cat.id === "all"
-            ? tenders.length
-            : tenders.filter(t => t.category === cat.id).length;
-          return (
-            <button
-              key={cat.id}
-              onClick={() => setActiveCategory(cat.id)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium transition-colors ${
-                isActive
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-muted hover:bg-muted/70 text-muted-foreground"
-              }`}
-            >
-              {cat.label}
-              <span className={`text-xs px-1.5 py-0.5 rounded-full ${
-                isActive ? "bg-primary-foreground/20" : "bg-background/70"
-              }`}>{count}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* ===== TENDERS LIST ===== */}
-      <div className="space-y-4">
-        {filteredTenders.map((t) => (
-          <Card key={t.id} className={`p-5 hover:shadow-lg transition-shadow ${t.isHot ? "border-purple-200 bg-purple-50/30" : ""}`}>
-            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-              <div className="flex-1">
-                <div className="flex items-center gap-2 mb-2 flex-wrap">
-                  {t.isHot && (
-                    <Badge className="bg-red-500/10 text-red-600 border-red-500/20">
-                      🔥 Горячий
-                    </Badge>
-                  )}
-                  <h3 className="font-display font-semibold text-lg">{t.title}</h3>
-                  <Badge variant="secondary">{t.responses} откликов</Badge>
-                </div>
-                <p className="text-sm text-muted-foreground mb-3 leading-relaxed">{t.description}</p>
-                <div className="flex flex-wrap gap-4 text-sm text-muted-foreground">
-                  <span className="flex items-center gap-1">
-                    <Users className="h-4 w-4" />
-                    {t.company}
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <MapPin className="h-4 w-4" />
-                    {t.city}
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <Clock className="h-4 w-4" />
-                    до {t.deadline}
-                  </span>
-                  <span className="flex items-center gap-1 text-xs">
-                    опубликован {t.postedAt}
-                  </span>
-                </div>
-              </div>
-              <div className="text-right shrink-0 sm:min-w-[140px]">
-                <div className="text-xs text-muted-foreground">Бюджет</div>
-                <div className="font-display font-bold text-lg mb-2">{t.budget}</div>
-                <Button size="sm" className="w-full">
-                  Откликнуться
-                </Button>
-              </div>
-            </div>
-          </Card>
-        ))}
-      </div>
-
-      {/* ===== INFO ===== */}
-      <Card className="p-6 mt-8 bg-primary/5 border-primary/20">
-        <h2 className="font-display text-xl font-bold mb-3">Как работают тендеры</h2>
-        <div className="grid sm:grid-cols-3 gap-4">
-          {[
-            { num: "1", title: "Опубликуйте тендер", text: "Опишите подробно, что нужно. Приложите фото-референс, укажите бюджет и сроки. Это бесплатно." },
-            { num: "2", title: "Получайте отклики", text: "Кондитеры присылают предложения с ценой, портфолио и условиями. Обычно 5–15 откликов в течение 24 часов." },
-            { num: "3", title: "Выберите исполнителя", text: "Сравните отклики, посмотрите портфолио, пообщайтесь в чате. Выберите лучшего и заключите сделку через эскроу." },
-          ].map((step) => (
-            <div key={step.num} className="flex items-start gap-3">
-              <div className="h-8 w-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-bold text-sm shrink-0">
-                {step.num}
-              </div>
-              <div>
-                <div className="font-semibold text-sm mb-1">{step.title}</div>
-                <div className="text-xs text-muted-foreground leading-relaxed">{step.text}</div>
-              </div>
-            </div>
-          ))}
-        </div>
+      {/* ===== ЧЕСТНАЯ ИНФОРМАЦИЯ ДЛЯ КОНДИТЕРОВ ===== */}
+      <Card className="p-6 mt-6">
+        <h2 className="font-display text-lg font-bold mb-2">Кондитерам</h2>
+        <p className="text-sm text-muted-foreground">
+          Крупные заказы сегодня приходят через запросы смет от конструктора
+          тортов — они появляются в вашем дашборде со статусом «новая заявка».
+          Заполните профиль и портфолио, чтобы заказчики выбирали вас.
+        </p>
       </Card>
     </div>
   );
 }
+
 
 export function BlogPage() {
   const [activeCategory, setActiveCategory] = useState<string>("all");
