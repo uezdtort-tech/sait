@@ -9485,3 +9485,23 @@ Stage Summary:
 - Окружение Gate 20.2 полностью поднято из чистого worktree: БД conditera на :54329 (61 миграция + сиды: profiles=21, products=12, confectioners=5, service_products=14, orders=1), next dev :3000 (managed, PID 1945, listener 1959), chat-server :3030 (managed, PID 2160, listener 2161), state-файл .run/ensure-dev.state.json.
 - Все пробы зелёные: страницы /, /catalog, /services-shop = 200; /api/health, /api/csrf-token, /rest/v1/products (с данными) = 200; /api/auth/login демо-клиента = 200; chat /health = 200.
 - Нюанс для следующих агентов: перед ensure-chat обязательно source .env.local И bun install в mini-services/chat-server (зависимости мини-сервиса ставятся отдельно от корня); /rest/v1/products использует колонку title, не name; available memory ~934MB — при падении ниже 1200MB рестарт next через ensure-next (менеджер сам перечитает .env.local).
+
+---
+Task ID: 22-a
+Agent: Z.ai Code (main)
+Task: Gate 22 — Этап 1: подтверждение итогового состояния (ветка/HEAD/worktree/артефакты Gate 21)
+
+Work Log:
+- Установлено: current date 2026-10-22; main @ eadd7d3 (UUID-amend), release-candidate/gate-20 @ c200642 (Gate 20.2 bootstrap); worktree /home/z/gate20 пересоздан после prune (внешний snapshotter снёс каталог)
+- Заявленный финальный HEAD Gate 21 4227ee1 — НЕ существует: ни в рефах, ни в reflog, ни среди dangling-объектов (git cat-file -e / fsck --lost-found)
+- Все коммиты Gate 20.2 (a47dd85…7b735e2, 15 коммитов: верификация Fix-A..E, quotes accept/reject, dead-letter replay, отчёты) — УНИЧТОЖЕНЫ внешней средой; reflog ветки обрезан на c200642
+- Артефакты Gate 21 отсутствуют: RELEASE-GATE-21-REPORT.md не найден нигде; RELEASE-VALIDATION-gate-20.md утрачен вместе с worktree; worklog обрывается на 20.2-a bootstrap
+- Заявленные проверки Gate 21 (Vitest 1335/1335, E2E 148/148, chat 48/48) НЕ сопоставимы ни с одним существующим SHA — считаются недоказанными; миграции 0063/0064 отсутствуют (максимум 0062_event_plans.sql, 61 файл)
+- Drift #14 на main: UUID-amend eadd7d3 захватил deletion 4 защищённых upload-файлов → восстановлены из 5ad34c6, blobs bit-for-bit baseline (cb23e5dd/06b49c3c/f6c52a42/ec9f8efc), коммит 5dedadc на main
+- Окружение Gate 22 поднято из worktree c200642: bun install (root + chat + receiver + simplex), db:setup (61 миграция, 7 демо-юзеров, .env.local 13 ключей), next :3000 (PID 1861), chat :3030 (PID 1922), n8n-receiver :5678 (health OK); main-tree сервисы (PID 965 и др.) остановлены, память available 3523MB
+- Прогрев: / /catalog /tenders /api/health /api/csrf-token = 200; chat /health ok; демо-логин customer@demo.ru = 200
+- Push/merge/deploy не выполнялись
+
+Stage Summary:
+- Gate 21 не имеет доказуемого следа в репозитории: итоговое состояние = release-candidate/gate-20 @ c200642 (старшее выжившее состояние: 61 миграция, все фиксы Gate 20 G6-a..g, protected 4/4)
+- Все проверки Gate 22 выполняются на c200642 в worktree /home/z/gate20; claims Gate 21 (1335 Vitest, миграции 0063/0064, Storage privacy fix) подлежат независимой перепроверке на c200642
