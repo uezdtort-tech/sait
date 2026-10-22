@@ -29,6 +29,9 @@ const CSRF_EXEMPT_PATHS = [
   "/api/auth/refresh",
   "/api/auth/2fa/login-verify",
   "/api/auth/oauth",
+  // Recovery — pre-auth endpoints (у пользователя нет сессии; confirm защищён
+  // одноразовым токеном из письма). Паритет с login/register.
+  "/api/auth/reset-password",
   "/api/csrf-token",
   "/api/payment/webhook",
   "/api/simplex/incoming",
