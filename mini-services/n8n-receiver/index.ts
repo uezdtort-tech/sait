@@ -17,10 +17,19 @@
  * Запуск: bun run dev из этого каталога.
  */
 
+import { timingSafeEqual } from "node:crypto";
 import { checkAndRecord } from "./dedup";
 
 const PORT = 5678;
 const SECRET = process.env.N8N_WEBHOOK_SECRET || "";
+
+/** Gate 22: тайминг-сейф сравнение секрета (паритет с G10.11 в основном приложении). */
+function safeEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
 
 const received: { at: string; type: string; payload: unknown }[] = [];
 // Дедупликация по eventId (Gate 20 G10.10): TTL 1h, лимит 10000 ключей —
@@ -48,8 +57,8 @@ Bun.serve({
     if (req.method === "POST" && eventPath.startsWith("/conditera-")) {
       const type = eventPath.replace("/conditera-", "");
       if (SECRET) {
-        const header = req.headers.get("x-n8n-secret");
-        if (header !== SECRET) {
+        const header = req.headers.get("x-n8n-secret") ?? "";
+        if (!header || !safeEqual(header, SECRET)) {
           return Response.json({ error: "bad secret" }, { status: 401 });
         }
       }

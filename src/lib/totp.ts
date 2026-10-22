@@ -62,15 +62,21 @@ export function base32Decode(str: string): Buffer {
 import { createCipheriv, createDecipheriv, scryptSync } from "crypto";
 
 // === КРИТИЧНО: ключ шифрования TOTP-секретов ===
+// Fail-closed: в production отсутствие/заглушка TFA_ENCRYPTION_KEY — жёсткая ошибка
+// (паритет с auth.ts JWT-секретами). Dev-заглушка допустима только вне production,
+// иначе секреты 2FA шифровались бы известным из репозитория ключом (Gate 22 R1).
 function getTfaKey(): string {
   const value = process.env.TFA_ENCRYPTION_KEY;
+  const isProd = process.env.NODE_ENV === "production";
   if (!value) {
+    if (isProd) {
+      throw new Error("TFA_ENCRYPTION_KEY is required in production — refusing to encrypt TOTP secrets with a known dev key");
+    }
     console.warn("⚠️ TFA_ENCRYPTION_KEY не задана — dev-ключ. НЕ для production!");
     return "dev_tfa_key_change_me_in_production_aaaaaaaaaaaaaaaaaaaaaaaa";
   }
-  if (process.env.NODE_ENV === "production" &&
-      (value.startsWith("CHANGE_ME") || value.startsWith("dev_"))) {
-    console.error("⚠️ КРИТИЧНО: TFA_ENCRYPTION_KEY содержит заглушку в production!");
+  if (isProd && (value.startsWith("CHANGE_ME") || value.startsWith("dev_"))) {
+    throw new Error("TFA_ENCRYPTION_KEY contains a placeholder in production — refusing to start");
   }
   return value;
 }

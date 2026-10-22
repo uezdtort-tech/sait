@@ -14,6 +14,10 @@ import { promises as fs } from "fs";
 import path from "path";
 import { getPool } from "@/lib/postgrest/pool";
 import { resolveClaims } from "@/lib/postgrest/jwt";
+import { hasAnyRole } from "@/lib/role-guards";
+
+/** MODERATOR | ADMIN | SUPER_ADMIN — паритет с src/lib/product-media/http.ts */
+const MODERATOR_ROLES = ["MODERATOR", "ADMIN", "SUPER_ADMIN"] as const;
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -55,6 +59,33 @@ async function objectRow(bucket: string, objectPath: string, size: number, mime:
   }
 }
 
+/**
+ * Gate 22 (Storage privacy fix): флаг публичности бакета из storage.buckets.
+ * true/false — зарегистрированный бакет; null — бакет не зарегистрирован или
+ * БД недоступна (сохраняем прежнее поведение — не валим раздачу публичных файлов).
+ */
+async function bucketIsPublic(bucket: string): Promise<boolean | null> {
+  try {
+    const pool = getPool();
+    const res = await pool.query(`SELECT public FROM storage.buckets WHERE id = $1 LIMIT 1`, [bucket]);
+    if (res.rows.length === 0) return null;
+    return res.rows[0].public === true;
+  } catch {
+    return null;
+  }
+}
+
+/** Персонал (MODERATOR/ADMIN/SUPER_ADMIN или service_role) для приватных бакетов. */
+async function isStaff(claims: Awaited<ReturnType<typeof resolveClaims>>): Promise<boolean> {
+  if (claims.role === "service_role") return true;
+  if (!claims.sub) return false;
+  try {
+    return await hasAnyRole(claims.sub, [...MODERATOR_ROLES]);
+  } catch {
+    return false;
+  }
+}
+
 async function handle(req: NextRequest, ctx: Ctx): Promise<NextResponse> {
   const { path: rawPath } = await ctx.params;
   const segments = (rawPath ?? []).map((s) => {
@@ -87,8 +118,29 @@ async function handle(req: NextRequest, ctx: Ctx): Promise<NextResponse> {
       return NextResponse.json({ code: "BAD_PATH", message: "Unsafe object path" }, { status: 400 });
     }
 
+    // Gate 22 (privacy fix): приватность бакета больше не конвенция, а проверка.
+    // Зарегистрированные приватные бакеты (documents/messages/chat):
+    //   • public-путь → 404 (объект «не существует» — без утечки факта существования);
+    //   • не-public путь → только staff (MODERATOR/ADMIN/SUPER_ADMIN/service_role):
+    //     anon → 401, аутентифицированный не-staff → 403;
+    //   • кеш — private, no-store (общие кеши не должны хранить приватное).
+    // Незарегистрированный бакет — прежнее поведение (совместимость онбординга).
+    const bucketPrivacy = await bucketIsPublic(bucket);
+    const isPrivateBucket = bucketPrivacy === false;
+
     if (req.method === "GET" || req.method === "HEAD") {
-      if (!isPublicRead) {
+      if (isPublicRead && isPrivateBucket) {
+        return NextResponse.json({ code: "NOT_FOUND", message: "Object not found" }, { status: 404 });
+      }
+      if (isPrivateBucket) {
+        const claims = await resolveClaims(req);
+        if (!(await isStaff(claims))) {
+          return NextResponse.json(
+            { code: claims.role === "anon" ? "UNAUTHORIZED" : "FORBIDDEN", message: "Private objects are staff-only" },
+            { status: claims.role === "anon" ? 401 : 403 }
+          );
+        }
+      } else if (!isPublicRead) {
         const claims = await resolveClaims(req);
         if (claims.role === "anon") {
           return NextResponse.json({ code: "UNAUTHORIZED", message: "Auth required for non-public objects" }, { status: 401 });
@@ -99,7 +151,11 @@ async function handle(req: NextRequest, ctx: Ctx): Promise<NextResponse> {
       const mime = MIME[ext] || "application/octet-stream";
       return new NextResponse(isPublicRead || req.method === "GET" ? new Uint8Array(data) : null, {
         status: 200,
-        headers: { "Content-Type": mime, "Content-Length": String(data.length), "Cache-Control": "public, max-age=3600" },
+        headers: {
+          "Content-Type": mime,
+          "Content-Length": String(data.length),
+          "Cache-Control": isPrivateBucket ? "private, no-store" : "public, max-age=3600",
+        },
       });
     }
 
@@ -107,6 +163,9 @@ async function handle(req: NextRequest, ctx: Ctx): Promise<NextResponse> {
       const claims = await resolveClaims(req);
       if (claims.role === "anon") {
         return NextResponse.json({ code: "UNAUTHORIZED", message: "Auth required to upload" }, { status: 401 });
+      }
+      if (isPrivateBucket && !(await isStaff(claims))) {
+        return NextResponse.json({ code: "FORBIDDEN", message: "Private bucket writes are staff-only" }, { status: 403 });
       }
       const buf = Buffer.from(await req.arrayBuffer());
       await fs.mkdir(path.dirname(absPath), { recursive: true });
@@ -121,6 +180,9 @@ async function handle(req: NextRequest, ctx: Ctx): Promise<NextResponse> {
       const claims = await resolveClaims(req);
       if (claims.role === "anon") {
         return NextResponse.json({ code: "UNAUTHORIZED", message: "Auth required to delete" }, { status: 401 });
+      }
+      if (isPrivateBucket && !(await isStaff(claims))) {
+        return NextResponse.json({ code: "FORBIDDEN", message: "Private bucket deletes are staff-only" }, { status: 403 });
       }
       try {
         await fs.unlink(absPath);

@@ -11,7 +11,7 @@
  * Эти тесты НЕ делают запросов к БД — мы мокаем supabaseAdmin, чтобы
  * проверять только логику валидации без побочных эффектов.
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // Используем vi.hoisted, чтобы mock функции были доступны до vi.mock
 const { mockRpc, mockFrom } = vi.hoisted(() => {
@@ -221,15 +221,91 @@ describe("redeemPoints: валидация входных данных", () => {
 });
 
 describe("redeemPoints: идемпотентность (double-spend prevention)", () => {
-  it("бросает Error если REDEEM уже существует для order_id", async () => {
-    // Мокаем: existing REDEEM найден (id = existing-1)
-    // Нужно поменять mock для chain: select → eq user_id → eq order_id → eq type → limit → maybeSingle
-    // Но в нашем моке maybeSingle всегда возвращает null.
-    // Поэтому тестируем поведение, когда существующего нет — это случай,
-    // когда функция продолжает выполнение.
-    // Для теста existing → нужно полностью мокировать. Пропустим, оставим валидационные тесты.
+  // Оригинальная дефолтная обвязка из hoisted-блока — восстанавливаем после тестов,
+  // чтобы не протекать в соседние describe (vi.clearAllMocks не сбрасывает impl).
+  const originalDefault = mockFrom.getMockImplementation()!;
 
-    expect(true).toBe(true); // placeholder
+  /** Таблицо-осознанная обвязка: loyalty_transactions → txMaybe, profiles → profileMaybe */
+  const installFrom = (opts: {
+    txMaybe?: unknown;
+    profileMaybe?: unknown;
+    insertSpy?: ReturnType<typeof vi.fn>;
+  }) => {
+    const impl = (table: string) => {
+      const chain: any = {
+        select: () => chain,
+        eq: () => chain,
+        limit: () => chain,
+        insert: opts.insertSpy ?? (() => ({ single: () => Promise.resolve({ data: { id: "tx-123" }, error: null }) })),
+        maybeSingle: () =>
+          Promise.resolve(
+            table === "loyalty_transactions"
+              ? opts.txMaybe ?? { data: null, error: null }
+              : table === "profiles"
+                ? opts.profileMaybe ?? { data: null, error: null }
+                : { data: null, error: null }
+          ),
+      };
+      return chain;
+    };
+    // дефолтная hoisted-сигнатура — без аргументов: приводим явно
+    mockFrom.mockImplementation(impl as unknown as typeof originalDefault);
+  };
+
+  afterEach(() => {
+    mockFrom.mockImplementation(originalDefault);
+  });
+
+  it("бросает Error если REDEEM уже существует для order_id (pre-check)", async () => {
+    installFrom({ txMaybe: { data: { id: "tx-existing" }, error: null } });
+
+    await expect(redeemPoints("user-1", "order-1", 1000, 100)).rejects.toThrow(
+      "Бонусы уже списаны для этого заказа"
+    );
+    expect(mockRpc).not.toHaveBeenCalled();
+  });
+
+  it("гонка: RPC вернул 'already exists' → дружелюбная ошибка (авторитетная проверка в SQL)", async () => {
+    installFrom({ profileMaybe: { data: { bonus_balance: 500 }, error: null } });
+    mockRpc.mockResolvedValue({
+      data: null,
+      error: { message: "loyalty redeem already exists for order 11111111" },
+    });
+
+    await expect(redeemPoints("user-1", "order-1", 1000, 100)).rejects.toThrow(
+      "Бонусы уже списаны для этого заказа"
+    );
+  });
+
+  it("happy path: один RPC redeem_bonus_for_order; app-INSERT журнала больше нет", async () => {
+    const insertSpy = vi.fn();
+    installFrom({ profileMaybe: { data: { bonus_balance: 500 }, error: null }, insertSpy });
+    mockRpc.mockResolvedValue({ data: 400, error: null });
+
+    const result = await redeemPoints("user-1", "order-1", 1000, 100);
+
+    expect(result).toEqual({
+      redeemedPoints: 100,
+      discountRub: 100 * POINT_TO_RUBLE_RATE,
+      newBalance: 400,
+    });
+    expect(mockRpc).toHaveBeenCalledTimes(1);
+    expect(mockRpc).toHaveBeenCalledWith("redeem_bonus_for_order", {
+      p_user_id: "user-1",
+      p_order_id: "order-1",
+      p_points: 100,
+    });
+    // Журнал пишет SQL-функция в транзакции списания — app-INSERT удалён (источник дрейфа)
+    expect(insertSpy).not.toHaveBeenCalled();
+  });
+
+  it("недостаточно баланса в RPC → понятная ошибка", async () => {
+    installFrom({ profileMaybe: { data: { bonus_balance: 150 }, error: null } });
+    mockRpc.mockResolvedValue({ data: null, error: { message: "insufficient balance: has 150, needs 300" } });
+
+    await expect(redeemPoints("user-1", "order-1", 1000, 150)).rejects.toThrow(
+      "Недостаточно бонусов на балансе"
+    );
   });
 });
 

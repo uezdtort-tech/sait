@@ -205,9 +205,12 @@ export async function awardOrderPoints(
 
 /**
  * Redeem points for discount on an order.
- * Idempotency: проверяет существующий REDEEM для order_id.
- * Атомарность: balance update через RPC deduct_bonus_balance с проверкой
- * минимального баланса внутри SQL.
+ * Идемпотентность (Gate 22 F4): единственный RPC redeem_bonus_for_order —
+ * под блокировкой строки профиля проверяет существующий REDEEM, списывает
+ * баланс и пишет журнал В ОДНОЙ SQL-транзакции. Прежний check-then-act
+ * (SELECT → deduct → отдельная INSERT) имел окно двойного списания при
+ * параллельных запросах на один заказ.
+ * Быстрый pre-check оставлен как UX-оптимизация; авторитетная проверка — в RPC.
  */
 export async function redeemPoints(
   userId: string,
@@ -264,20 +267,24 @@ export async function redeemPoints(
     );
   }
 
-  // Атомарно списываем баланс через RPC с блокировкой строки (FOR UPDATE)
+  // Атомарно списываем баланс + пишем журнал через RPC с блокировкой строки (FOR UPDATE)
   const { data: newBalance, error: deductErr } = await supabaseAdmin
-    .rpc("deduct_bonus_balance", {
+    .rpc("redeem_bonus_for_order", {
       p_user_id: userId,
+      p_order_id: orderId,
       p_points: requestedPoints,
     });
 
   if (deductErr) {
-    console.error("[loyalty] deduct_bonus_balance RPC failed:", deductErr.message);
+    console.error("[loyalty] redeem_bonus_for_order RPC failed:", deductErr.message);
     if (deductErr.message.includes("user not found")) {
       throw new Error("User not found");
     }
     if (deductErr.message.includes("insufficient balance")) {
       throw new Error("Недостаточно бонусов на балансе");
+    }
+    if (deductErr.message.includes("already exists")) {
+      throw new Error("Бонусы уже списаны для этого заказа");
     }
     throw new Error(`Не удалось списать бонусы: ${deductErr.message}`);
   }
@@ -288,23 +295,8 @@ export async function redeemPoints(
 
   const discountRub = requestedPoints * POINT_TO_RUBLE_RATE;
 
-  // Создаём запись о REDEEM-транзакции
-  const { error: txErr } = await supabaseAdmin
-    .from("loyalty_transactions")
-    .insert({
-      user_id: userId,
-      type: "REDEEM",
-      // Реальная схема: amount = дельта баллов (negative для списания)
-      amount: -requestedPoints,
-      description: `Списание для заказа #${orderId.slice(-6)}`,
-      order_id: orderId,
-      created_at: new Date().toISOString(),
-    });
-
-  if (txErr) {
-    console.error("[loyalty] REDEEM tx insert failed:", txErr.message);
-    // Non-fatal — баланс уже списан, tx можно восстановить ревизией.
-  }
+  // Журнал REDEEM записан RPC'ом в той же транзакции, что и списание —
+  // прежняя не-фатальная app-INSERT убрана (источник дрейфа balance/ledger).
 
   return {
     redeemedPoints: requestedPoints,

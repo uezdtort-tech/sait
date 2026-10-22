@@ -7,7 +7,11 @@
  *
  * Set CRON_SECRET in .env (or docker-compose env) to enable.
  * If CRON_SECRET is unset, the endpoints refuse to run (defensive default).
+ *
+ * Gate 22 R2: сравнение тайминг-сейф (паритет с G10.11 для X-N8N-Secret).
  */
+import { timingSafeEqualStr } from "./secure-compare";
+
 export function verifyCronSecret(req: Request): boolean {
   const expected = process.env.CRON_SECRET?.trim();
   if (!expected) {
@@ -15,7 +19,7 @@ export function verifyCronSecret(req: Request): boolean {
     return false;
   }
   const got = req.headers.get("X-Cron-Secret")?.trim();
-  if (!got || got !== expected) {
+  if (!got || !timingSafeEqualStr(got, expected)) {
     return false;
   }
   return true;
