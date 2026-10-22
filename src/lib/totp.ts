@@ -62,10 +62,14 @@ export function base32Decode(str: string): Buffer {
 import { createCipheriv, createDecipheriv, scryptSync } from "crypto";
 
 // === КРИТИЧНО: ключ шифрования TOTP-секретов ===
-// Fail-closed: в production отсутствие/заглушка TFA_ENCRYPTION_KEY — жёсткая ошибка
-// (паритет с auth.ts JWT-секретами). Dev-заглушка допустима только вне production,
-// иначе секреты 2FA шифровались бы известным из репозитория ключом (Gate 22 R1).
-function getTfaKey(): string {
+// Fail-closed, лениво: в production отсутствие/заглушка TFA_ENCRYPTION_KEY — жёсткая
+// ошибка при ПЕРВОЙ крипто-операции 2FA (не на module-load — иначе next build
+// требует секрет для сбора конфигурации маршрутов; Gate 22 R1, Local Deployment
+// readiness). Dev-заглушка допустима только вне production.
+let tfaKeyCache: Buffer | null = null;
+
+function getTfaKeyBuffer(): Buffer {
+  if (tfaKeyCache) return tfaKeyCache;
   const value = process.env.TFA_ENCRYPTION_KEY;
   const isProd = process.env.NODE_ENV === "production";
   if (!value) {
@@ -73,17 +77,18 @@ function getTfaKey(): string {
       throw new Error("TFA_ENCRYPTION_KEY is required in production — refusing to encrypt TOTP secrets with a known dev key");
     }
     console.warn("⚠️ TFA_ENCRYPTION_KEY не задана — dev-ключ. НЕ для production!");
-    return "dev_tfa_key_change_me_in_production_aaaaaaaaaaaaaaaaaaaaaaaa";
+    tfaKeyCache = scryptSync("dev_tfa_key_change_me_in_production_aaaaaaaaaaaaaaaaaaaaaaaa", "conditera-salt", 32);
+    return tfaKeyCache;
   }
   if (isProd && (value.startsWith("CHANGE_ME") || value.startsWith("dev_"))) {
-    throw new Error("TFA_ENCRYPTION_KEY contains a placeholder in production — refusing to start");
+    throw new Error("TFA_ENCRYPTION_KEY contains a placeholder in production — refusing");
   }
-  return value;
+  tfaKeyCache = scryptSync(value, "conditera-salt", 32);
+  return tfaKeyCache;
 }
 
-const TFA_KEY = scryptSync(getTfaKey(), "conditera-salt", 32);
-
 export function encryptSecret(base32Secret: string): string {
+  const TFA_KEY = getTfaKeyBuffer();
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", TFA_KEY, iv);
   const encrypted = Buffer.concat([
@@ -103,7 +108,7 @@ export function decryptSecret(encrypted: string): string {
   const iv = Buffer.from(ivB64, "base64");
   const tag = Buffer.from(tagB64, "base64");
   const data = Buffer.from(dataB64, "base64");
-  const decipher = createDecipheriv("aes-256-gcm", TFA_KEY, iv);
+  const decipher = createDecipheriv("aes-256-gcm", getTfaKeyBuffer(), iv);
   decipher.setAuthTag(tag);
   const decrypted = Buffer.concat([decipher.update(data), decipher.final()]);
   return decrypted.toString("utf8");
@@ -203,7 +208,7 @@ export function generateBackupCodes(): { codes: string[]; hashes: string[] } {
 }
 
 export function hashBackupCode(code: string): string {
-  return createHmac("sha256", TFA_KEY).update(code).digest("hex");
+  return createHmac("sha256", getTfaKeyBuffer()).update(code).digest("hex");
 }
 
 export function verifyBackupCode(
