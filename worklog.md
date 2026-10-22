@@ -9614,3 +9614,27 @@ Stage Summary:
 - Вердикт Gate 22: GO WITH CONDITIONS на ограниченный запуск; условия — вне кода: (1) push RC-ветки + зелёный CI с production build, (2) боевые ключи YooKassa + N8N_WEBHOOK_SECRET, (3) постоянный Postgres вместо embedded-шим
 - Закрыты риски: TFA fail-open, cron/receiver timing, Storage privacy (заявка Gate 21 реализована фактически), двойное списание бонусов, утрата replay-механики, /tenders дезинформация, потеря /catalog?q=
 - Осталось открытым (осознанно): ledger-журнал баланса (R1 в роадмапе), transactional outbox (отложен), персистентный дедуп приёмника (dev-стаб), прод-интеграции (недоступны для проверки)
+
+---
+Task ID: LDR-final
+Agent: Z.ai Code (main)
+Task: Local Deployment Readiness — production build, финансовый журнал, recovery, бэкап-цикл, docs/deployment
+
+Work Log:
+- Этап 1: HEAD 028b6f8 подтверждён (содержит Gate 22); резервная точка backup/local-deploy-readiness + tag local-deploy-baseline; protected 4/4 baseline
+- Этап 2: lint 0, tsc 0, Vitest 1274/1274; ПЕРВАЯ В ИСТОРИИ успешная production build (exit 0; Turbopack 52s холодная/17s тёплая, TS 37s/6s, 233 static pages, standalone 201MB) — ранее блокировалась политикой среды/памятью; реальный фикс: TFA-ключ переведён на ленивую инициализацию (module-load throw ронял collect page data; fail-closed сохранён на первой 2FA-операции); standalone стартует и отдаёт 200; пересборки на 322/321/3000-origin
+- Этап 3: инспекция существующего Docker (docker-compose.yml полный стек conditera-*, supabase-стек, dev-стек, Dockerfile migrator/runner, profiles simplex/mail/full; web публикует только 127.0.0.1:3000); OLLAMA_* добавлены в .env.production.example; миграционный ledger 64/64 файлов; backup-pg.mjs (COPY-дамп, 231 таблица, манифест sha256) + restore-pg.mjs (pg-copy-streams, ЕДИНЫЙ TRUNCATE всех таблиц — каскадный по-табличный стирал восстановленное через FK-рёбра) + verify; ЖИВОЙ ЦИКЛ dump→клон TEMPLATE→restore→VERIFY PASS (604 строки/231 таблицы); pg-copy-streams добавлен
+- Этап 4: аудит touch-точек баланса (release_escrow_order 0037, add 0036, deduct 0013, legacy CAS-фолбэк) — журнал НЕ писался нигде; 0064: журнал в той же SQL-транзакции в каждой money-RPC + опц. параметры + починка битой RLS-политики 0039 (несуществующий user_id) + гранты; touch-точки приложения параметризованы (payout reserve/reject-refund/compensation, legacy success/compensation); GET /api/confectioner/transactions с on-line сверкой; balance-ledger-verify (--fix-baseline: 4 сид-кондитера закрыты, инвариант GREEN) + escrow-journal-verify (сквозной cron→RPC→журнал, идемпотентность повтора — PASS)
+- Этап 4: recovery — полный пробел закрыт: 0065 password_reset_tokens (sha256, TTL 30мин, одноразовый) + 2 эндпоинта (no user-enumeration, rate-limit, SMTP→local→server-log доставка) + CSRF-исключение (pre-auth) + recovery-verify.sh 7/7 PASS; найдена особенность: антифрод-лимит логина 20/час/ИП персистентен в БД (order_fraud_logs) — chat-gate 48 логинов исчерпывает бюджет тест-сессии (задокументировано)
+- Этап 4 (функции): profile-верификаторы — inventory 8/8, checkout 15/15, order-lifecycle 81/81, product-media 63/63; Ollama недоступность — живой тест: ai-assistant 0.97s rule-based fallback HTTP 200; n8n fail-safe (Gate 22); chat 48/48
+- Этап 5: E2E против PRODUCTION BUILD (origin-корректная сборка): smoke 20/20, auth 28/28, full-flow 70/70, integration 18/18, regional 26/26, recipe-purchase 14/14, api-v2 74/74 (чанками) = 250/0; payment-webhook 6/8 (2 падения — тесты ожидают dev-поведение: неподписанный webhook в prod честно 401 по IP-allowlist — по дизайну); onboarding 0/4 — тестовый долг (захардкожен :3000 в спеке, E2E_BASE_URL игнорируется)
+- Находка production-сборки: NEXT_PUBLIC_SUPABASE_URL инлайнится при сборке (включая server-бандл) — runtime-смена не работает; задокументировано в ENVIRONMENT_VARIABLES.md §4 (симптом: fetch failed + 500 на API при живом health)
+- Этап 6-7: docs/deployment/{LOCAL_DEPLOYMENT,ENVIRONMENT_VARIABLES,BACKUP_AND_RESTORE,SMOKE_TESTS,DOMAIN_AND_EXPOSURE}.md + scripts/deployment/smoke-local.mjs (SMOKE PASS 9/9 дважды: dev и prod)
+- Финальное состояние: production standalone обслуживает :3000 (SMOKE PASS), chat :3030, receiver :5678, PG :54329; push/merge/deploy не выполнялись
+
+Stage Summary:
+- Production build доказан впервые (build+start+serve+E2E против него); сборка воспроизводима на 4GB-среде с NODE_OPTIONS=--max-old-space-size=2800
+- Финансовый журнал кондитера закрыт end-to-end (БД-транзакции + API + верификаторы + baseline)
+- Восстановление доступа реализовано и доказано 7/7
+- Бэкап/восстановление проверены живым циклом с манифестом
+- Готовность: локальная разработка GO; локальная приёмка GO (с оговоркой demo-аккаунтов); ограниченный запуск GO WITH CONDITIONS (ключи/SMTP/бэкап-регламент); публичный production NOT READY (владелец: чек-лист DOMAIN_AND_EXPOSURE.md §5)

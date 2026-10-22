@@ -52,6 +52,13 @@ bash scripts/env-check.sh production    # REQUIRED-лист + длины сек�
 node scripts/deployment/smoke-local.mjs # функциональный smoke после старта
 ```
 
+⚠️ **`NEXT_PUBLIC_SUPABASE_URL` инлайнится при СБОРКЕ** (в том числе в server-бандл
+standalone): сменить его runtime-переменной нельзя — только пересборка
+(`NEXT_PUBLIC_SUPABASE_URL=<публичный origin> bun run build`). Значение должно
+совпадать с фактическим origin, на котором обслуживается приложение, иначе
+server-side шим фетчит сам себя по мёртвому адресу (симптом: `TypeError: fetch failed`
+в логах + 500 на API при живом health — найдено при проверке production-сборки).
+
 ## 5. Чего НЕ делать
 
 - Не класть секреты в `src/**`, `docs/**`, логи, отчёты, коммиты (прецедент-сканер: `node scripts/scan-evidence.mjs` → real=0).
