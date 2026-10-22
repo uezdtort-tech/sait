@@ -158,9 +158,44 @@ async function releaseEscrowLegacy(
         .eq("id", conf.id)
         .eq("balance", conf.balance ?? 0)
         .select("id");
-      if (!compErr && Array.isArray(updRows) && updRows.length > 0) break;
+      if (!compErr && Array.isArray(updRows) && updRows.length > 0) {
+        // Журнал (0064): компенсация — отрицательная строка (legacy-путь без RPC)
+        await supabaseAdmin.from("confectioner_transactions").insert({
+          id: crypto.randomUUID(),
+          confectionerId: confId,
+          type: "escrow_release_compensation",
+          amount: -payout,
+          description: `Компенсация начисления по заказу #${order.id.slice(-6)} (уже релизнут конкурентно)`,
+          orderId: order.id,
+          balanceAfter: (Number(conf.balance) || 0) - payout,
+          metadata: { source: "releaseEscrowLegacy", reason: "already_released" },
+        });
+        break;
+      }
     }
     return 0;
+  }
+
+  // Журнал (0064): успешный legacy-релиз — RPC-путь недоступен, пишем приложение
+  const { data: confAfter } = await supabaseAdmin
+    .from("confectioners")
+    .select("balance")
+    .eq("id", confId)
+    .maybeSingle() as { data: { balance: number | null } | null };
+  const txInsert = await supabaseAdmin.from("confectioner_transactions").insert({
+    id: crypto.randomUUID(),
+    confectionerId: confId,
+    type: "escrow_release",
+    amount: payout,
+    description: `Начисление из эскроу по заказу #${order.id.slice(-6)}`,
+    orderId: order.id,
+    balanceAfter: Number(confAfter?.balance ?? 0),
+    metadata: { source: "releaseEscrowLegacy", legacy: true },
+  });
+  if (txInsert.error) {
+    // Журнал не блокирует начисление (legacy-путь — только для неприменённой 0064),
+    // но дрейф должен быть видимым
+    console.error(`[cron:escrow] JOURNAL WRITE FAILED for ${order.id} (balance may drift from ledger):`, txInsert.error.message);
   }
 
   return 1;

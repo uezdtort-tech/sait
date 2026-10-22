@@ -380,11 +380,14 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       throw new HttpError(500, "Не удалось зарегистрировать выплату");
     }
 
-    // Резервируем средства: атомарное списание баланса через RPC (0013)
+    // Резервируем средства: атомарное списание баланса через RPC (0013, журнал 0064)
     const { error: balanceErr } = await supabaseAdmin
       .rpc("deduct_confectioner_balance", {
         p_confectioner_id: confectioner.id,
         p_amount: body.amount,
+        p_type: "payout_reserve",
+        p_description: `Резерв под заявку на выплату #${payoutRequest.id}`,
+        p_metadata: { source: "payouts_request", payoutRequestId: payoutRequest.id },
       });
 
     if (balanceErr) {
@@ -466,6 +469,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         const { error: refundErr } = await supabaseAdmin.rpc("add_confectioner_balance", {
           p_confectioner_id: confectioner.id,
           p_amount: body.amount,
+          p_type: "payout_reject_refund",
+          p_description: `Компенсация резерва по заявке #${payoutRequest.id} (сбой регистрации)`,
+          p_metadata: { source: "payouts_request_compensation", payoutRequestId: payoutRequest.id },
         });
         if (refundErr) {
           console.error(

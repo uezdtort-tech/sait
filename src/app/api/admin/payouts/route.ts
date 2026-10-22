@@ -338,6 +338,10 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
           const { error: refundErr } = await supabaseAdmin.rpc("add_confectioner_balance", {
             p_confectioner_id: conf.id,
             p_amount: row.amount,
+            // Журнал (0064): возврат резерва — отдельный тип, аудит по payoutId
+            p_type: "payout_reject_refund",
+            p_description: `Возврат резерва по отклонённой заявке на выплату #${row.id}`,
+            p_metadata: { source: "admin_payouts_reject", payoutRequestId: row.id },
           });
           if (refundErr) {
             console.error(
