@@ -54,7 +54,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   let email = "";
   try {
-    ({ email } = (await req.json()) as { email?: string });
+    const body = (await req.json()) as { email?: string };
+    email = body.email ?? "";
   } catch {
     return NextResponse.json({ error: "Некорректный запрос" }, { status: 400 });
   }
