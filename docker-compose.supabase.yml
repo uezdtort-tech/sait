@@ -100,17 +100,48 @@ services:
     container_name: conditera-supabase-kong
     restart: unless-stopped
     environment:
-      KONG_DATABASE: "false"
+      KONG_DATABASE: "off"
       KONG_DECLARATIVE_CONFIG: /var/lib/kong/kong.yml
       KONG_DNS_ORDER: LAST
-      KONG_PLUGINS: request-transformer,cors,key-auth,acl,basic-auth
-      KONG_NGINX_PROXY_PROXY_BUFFER_SIZE: 160k
-      KONG_NGINX_PROXY_PROXY_buffers: 64 160k
-      KONG_NGINX_PROXY_proxy_busy_buffers_size: 320k
+      # rate-limiting ОБЯЗАТЕЛЕН: используется в supabase/kong.yml (сервис auth-v1).
+      # KONG_PLUGINS полностью ЗАМЕНЯЕТ bundled-список — если плагина нет в списке,
+      # Kong 2.8 упадёт на валидации декларативного конфига (plugin not available).
+      KONG_PLUGINS: request-transformer,cors,key-auth,acl,basic-auth,rate-limiting
+      # Kong 2.8: имя env-переменной ДОЛЖНО быть в верхнем регистре —
+      # Kong находит их по префиксу KONG_NGINX_ и приводит к директивам nginx
+      # (KONG_NGINX_PROXY_PROXY_BUFFERS → proxy_buffers 64 160k; в контексте proxy).
+      # Строчные "buffers"/"proxy_busy_buffers_size" Kong игнорирует/падает на parse.
+      # Значения: buffer_size ≤ одного proxy_buffers (160k), busy_buffers ≥ 2 буферов (320k).
+      KONG_NGINX_PROXY_PROXY_BUFFER_SIZE: "160k"
+      KONG_NGINX_PROXY_PROXY_BUFFERS: "64 160k"
+      KONG_NGINX_PROXY_PROXY_BUSY_BUFFERS_SIZE: "320k"
+      # Ключи для подстановки в декларативный конфиг (см. command ниже):
+      # Kong 2.8 сам НЕ интерполирует ${ANON_KEY} в kong.yml — это шаблонные
+      # плейсхолдеры, которые подставляет sed при старте контейнера
+      # (см. scripts/supabase-runtime-poc/supabase-runtime-entrypoint.sh:199-201).
+      ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY:-}
+      SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
     ports:
       - "8000:8000"  # Главный API gateway
     volumes:
-      - ./supabase/kong.yml:/var/lib/kong/kong.yml:ro
+      # Монтируем КАК ШАБЛОН: финальный kong.yml генерируется в command ниже
+      # (в репозитории файл содержит ${ANON_KEY}/${SERVICE_ROLE_KEY} плейсхолдеры)
+      - ./supabase/kong.yml:/var/lib/kong/kong.yml.template:ro
+    command:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        # Fail-closed: без ключей consumers получат пустые apikey → все
+        # запросы клиентов с реальными ключами уйдут в 401 key-auth
+        : "$${ANON_KEY:?ANON_KEY (NEXT_PUBLIC_SUPABASE_ANON_KEY) не задан в env — запуск невозможен}"
+        : "$${SERVICE_ROLE_KEY:?SERVICE_ROLE_KEY (SUPABASE_SERVICE_ROLE_KEY) не задан в env — запуск невозможен}"
+        # Та же подстановка, что в POC entrypoint (строки 199-201)
+        sed \
+          -e 's|$${ANON_KEY}|'"$$ANON_KEY"'|g' \
+          -e 's|$${SERVICE_ROLE_KEY}|'"$$SERVICE_ROLE_KEY"'|g' \
+          /var/lib/kong/kong.yml.template > /var/lib/kong/kong.yml
+        exec /docker-entrypoint.sh kong docker-start
     depends_on:
       supabase-db:
         condition: service_healthy
