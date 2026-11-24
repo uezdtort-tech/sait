@@ -111,10 +111,21 @@ services:
       # Kong находит их по префиксу KONG_NGINX_ и приводит к директивам nginx
       # (KONG_NGINX_PROXY_PROXY_BUFFERS → proxy_buffers 64 160k; в контексте proxy).
       # Строчные "buffers"/"proxy_busy_buffers_size" Kong игнорирует/падает на parse.
-      # Значения: buffer_size ≤ одного proxy_buffers (160k), busy_buffers ≥ 2 буферов (320k).
-      KONG_NGINX_PROXY_PROXY_BUFFER_SIZE: "160k"
-      KONG_NGINX_PROXY_PROXY_BUFFERS: "64 160k"
-      KONG_NGINX_PROXY_PROXY_BUSY_BUFFERS_SIZE: "320k"
+      # ВРЕМЕННО ЗАКОММЕНТИРОВАНО — тюнинг буферов не обязателен для старта,
+      # nginx использует встроенные дефолты. Повод: на проде Kong падал с
+      # "nginx_proxy_proxy_buffers is not a string: 'true'". По исходникам
+      # Kong 2.8.1 (conf_loader.lua, check_and_infer: fmt "%s is not a %s: '%s'")
+      # эта ошибка требует Lua-булева в конфиге, что НЕВОЗМОЖНО через env
+      # (overrides() читает os.getenv — всегда строку; даже строка "true"
+      # проходит type-check и падала бы позже уже на nginx-уровне).
+      # Значит контейнер работал не с этим конфигом. Диагностика:
+      #   docker compose -f docker-compose.supabase.yml config
+      #   docker inspect conditera-supabase-kong --format '{{json .Config.Env}}'
+      #   docker logs conditera-supabase-kong
+      # После стабилизации старта можно раскомментировать:
+      # KONG_NGINX_PROXY_PROXY_BUFFER_SIZE: "160k"
+      # KONG_NGINX_PROXY_PROXY_BUFFERS: "64 160k"
+      # KONG_NGINX_PROXY_PROXY_BUSY_BUFFERS_SIZE: "320k"
       # Ключи для подстановки в декларативный конфиг (см. command ниже):
       # Kong 2.8 сам НЕ интерполирует ${ANON_KEY} в kong.yml — это шаблонные
       # плейсхолдеры, которые подставляет sed при старте контейнера
