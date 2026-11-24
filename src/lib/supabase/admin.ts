@@ -19,18 +19,29 @@ import { createClient } from "@supabase/supabase-js";
 import { resolveSupabaseServerUrl } from "./url";
 
 const supabaseUrl = resolveSupabaseServerUrl();
-const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
 
-// Lazy warning — не падаем в build (next build запускается в production-mode,
-// но env могут отсутствовать в build-окружении). Runtime-проверка
-// делается в запросах, использующих admin operations.
+// Fail-closed (Z-sec): в production runtime отсутствие service-role ключа —
+// отказ старта, а не тихий stub-клиент, маскирующий неработающие админ/RLS
+// операции. Исключение — фаза сборки (NEXT_PHASE=phase-production-build,
+// `next build`): при пререндере (например, sitemap) env может отсутствовать,
+// там — stub + warning, сборка не обязана иметь живую БД (контракт auth.ts).
+const isBuildPhase = process.env.NEXT_PHASE === "phase-production-build";
 const _isStub = !supabaseUrl || !serviceRoleKey;
 if (_isStub) {
   if (process.env.NODE_ENV === "production") {
-    console.warn(
-      "[supabase/admin] SUPABASE_SERVICE_ROLE_KEY not set. " +
-      "Admin operations will fail at runtime. Set the env var before deploy."
-    );
+    if (isBuildPhase) {
+      console.warn(
+        "[supabase/admin] SUPABASE_SERVICE_ROLE_KEY not set during production build — " +
+          "using stub. RUNTIME will refuse to start without the real key."
+      );
+    } else {
+      throw new Error(
+        "[supabase/admin] SUPABASE_SERVICE_ROLE_KEY отсутствует в production. " +
+          "Отказ запуска: admin-операции (обход RLS, бан/удаление, storage) не могут " +
+          "работать со stub-ключом. Задайте реальный service-role ключ в окружении."
+      );
+    }
   } else {
     console.warn(
       "[supabase/admin] SUPABASE_SERVICE_ROLE_KEY not set. Admin operations will fail."

@@ -78,12 +78,24 @@ function getSecretEnv(primary: string, fallbacks: string[]): string {
 
 const JWT_SECRET = new TextEncoder().encode(getSecretEnv("JWT_SECRET", ["AUTH_SECRET"]));
 
-// Refresh-секрет — отдельная env-переменная (НЕ производная от JWT_SECRET).
-// ВНИМАНИЕ: после перехода на JWT_REFRESH_SECRET все прежние refresh-токены
-// инвалидируются — пользователи один раз перелогинятся.
-const JWT_REFRESH_SECRET = new TextEncoder().encode(
-  getSecretEnv("JWT_REFRESH_SECRET", ["AUTH_REFRESH_SECRET", "AUTH_SECRET"])
-);
+/**
+ * Refresh-секрет — ОТДЕЛЬНАЯ env (НЕ производная и НЕ подменяемая).
+ * Production: строго JWT_REFRESH_SECRET — никакие алиасы (AUTH_REFRESH_SECRET,
+ * AUTH_SECRET) не допускаются, иначе отсутствие изолированного секрета
+ * маскировалось бы тихой подменой (getSecretEnv), и refresh-токены подписывались
+ * бы тем же секретом, что и access-токены. В dev алиас AUTH_REFRESH_SECRET
+ * оставлен для обратной совместимости окружений.
+ * ВНИМАНИЕ: после перехода на JWT_REFRESH_SECRET все прежние refresh-токены
+ * инвалидируются — пользователи один раз перелогинятся.
+ */
+function getRefreshSecretEnv(): string {
+  if (process.env.NODE_ENV === "production") {
+    return getRequiredEnv("JWT_REFRESH_SECRET");
+  }
+  return getSecretEnv("JWT_REFRESH_SECRET", ["AUTH_REFRESH_SECRET"]);
+}
+
+const JWT_REFRESH_SECRET = new TextEncoder().encode(getRefreshSecretEnv());
 
 export interface JwtPayload extends JWTPayload {
   userId: string;

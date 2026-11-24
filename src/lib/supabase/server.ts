@@ -15,12 +15,26 @@ import { cookies } from "next/headers";
 import { resolveSupabaseServerUrl, SUPABASE_COOKIE_NAME } from "./url";
 
 const supabaseUrl = resolveSupabaseServerUrl();
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
 
+// Fail-closed (Z-sec): в production runtime отсутствие anon key — отказ старта
+// вместо stub-клиента, который маскировал бы неработающую авторизацию.
+// Build-phase (NEXT_PHASE=phase-production-build) — stub + warning, чтобы
+// сборка не требовала живой БД/GoTrue (контракт src/lib/auth.ts).
 if (!supabaseAnonKey) {
+  if (
+    process.env.NODE_ENV === "production" &&
+    process.env.NEXT_PHASE !== "phase-production-build"
+  ) {
+    throw new Error(
+      "[supabase/server] NEXT_PUBLIC_SUPABASE_ANON_KEY отсутствует в production. " +
+        "Отказ запуска: авторизация не может работать со stub-ключом."
+    );
+  }
   console.warn(
     "[supabase/server] NEXT_PUBLIC_SUPABASE_ANON_KEY not set. " +
-    "Auth will not work."
+      "Auth will not work" +
+      (process.env.NODE_ENV === "production" ? " after build (runtime requires the real key)." : ". Using stub client.")
   );
 }
 

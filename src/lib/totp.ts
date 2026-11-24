@@ -61,16 +61,51 @@ export function base32Decode(str: string): Buffer {
 // Ключ — отдельный от JWT, в env TFA_ENCRYPTION_KEY.
 import { createCipheriv, createDecipheriv, scryptSync } from "crypto";
 
-// === КРИТИЧНО: ключ шифрования TOTP-секретов ===
+// === КРИТИЧНО: ключ шифрования TOTP-секретов (fail-closed) ===
+// Production (runtime): отсутствие/заглушка/неверный формат → процесс
+// отказывается стартовать (throw на module load). Иначе 2FA-секреты и
+// backup-коды шифруются ключом, который нельзя считать безопасным, —
+// это маскировало бы небезопасную конфигурацию под видом «работает».
+// Исключение — фаза сборки (NEXT_PHASE=phase-production-build, `next build`):
+// во время пререндера env может отсутствовать, там используется placeholder
+// с warning; runtime всё равно потребует реальный ключ (контракт auth.ts).
+// Development: dev-ключ с явным предупреждением.
 function getTfaKey(): string {
-  const value = process.env.TFA_ENCRYPTION_KEY;
-  if (!value) {
-    console.warn("⚠️ TFA_ENCRYPTION_KEY не задана — dev-ключ. НЕ для production!");
-    return "dev_tfa_key_change_me_in_production_aaaaaaaaaaaaaaaaaaaaaaaa";
+  const value = process.env.TFA_ENCRYPTION_KEY?.trim();
+  const isStub =
+    !value ||
+    value.startsWith("CHANGE_ME") ||
+    value.startsWith("dev-") ||
+    value.startsWith("dev_") ||
+    value.startsWith("fallback-");
+
+  if (process.env.NODE_ENV === "production") {
+    if (isStub) {
+      if (process.env.NEXT_PHASE === "phase-production-build") {
+        console.warn(
+          "⚠️  [totp] TFA_ENCRYPTION_KEY отсутствует/заглушка во время production-сборки — " +
+            "используется placeholder. РАНТАЙМ потребует реальный ключ (64 hex)!"
+        );
+        return "build-placeholder-TFA_ENCRYPTION_KEY-000000000000000000000000000000";
+      }
+      throw new Error(
+        "[totp] TFA_ENCRYPTION_KEY отсутствует или содержит заглушку в production. " +
+          "Отказ запуска: шифрование 2FA-секретов небезопасным ключом недопустимо. " +
+          "Задайте 64 hex-символа: openssl rand -hex 32"
+      );
+    }
+    if (!/^[0-9a-fA-F]{64}$/.test(value)) {
+      throw new Error(
+        "[totp] TFA_ENCRYPTION_KEY в production должен быть ровно 64 hex-символа " +
+          "(openssl rand -hex 32). Отказ запуска: произвольная строка не гарантирует энтропию."
+      );
+    }
+    return value;
   }
-  if (process.env.NODE_ENV === "production" &&
-      (value.startsWith("CHANGE_ME") || value.startsWith("dev_"))) {
-    console.error("⚠️ КРИТИЧНО: TFA_ENCRYPTION_KEY содержит заглушку в production!");
+
+  if (isStub) {
+    console.warn("⚠️  [totp] TFA_ENCRYPTION_KEY не задана — используется dev-ключ. НЕ для production!");
+    return "dev_tfa_key_change_me_in_production_aaaaaaaaaaaaaaaaaaaaaaaa";
   }
   return value;
 }

@@ -12,21 +12,26 @@
 import { createBrowserClient } from "@supabase/ssr";
 import { resolveSupabaseBrowserUrl, SUPABASE_COOKIE_NAME } from "./url";
 
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
 
-// Lazy warning — не падаем в build, только в runtime.
-const _isStub = !supabaseAnonKey;
-if (_isStub) {
-  if (process.env.NODE_ENV === "development") {
-    console.warn(
-      "[supabase/browser] NEXT_PUBLIC_SUPABASE_ANON_KEY not set. " +
-      "Auth will not work. Using stub client."
-    );
-  } else if (process.env.NODE_ENV === "production") {
-    console.warn(
-      "[supabase/browser] Supabase env not set. Auth will fail at runtime."
+// Fail-closed (Z-sec): в production отсутствие anon key — явный краш загрузки
+// клиентского бандла вместо «приложение открылось, но авторизация молча не
+// работает» (NEXT_PUBLIC_* инлайнятся в бандл при сборке; crash = сборка была
+// сделана без обязательных public-env). Build-phase — stub + warning.
+if (!supabaseAnonKey) {
+  if (
+    process.env.NODE_ENV === "production" &&
+    process.env.NEXT_PHASE !== "phase-production-build"
+  ) {
+    throw new Error(
+      "[supabase/browser] NEXT_PUBLIC_SUPABASE_ANON_KEY отсутствует в production-бандле. " +
+        "Отказ загрузки: пересоберите с обязательным NEXT_PUBLIC_SUPABASE_ANON_KEY."
     );
   }
+  console.warn(
+    "[supabase/browser] NEXT_PUBLIC_SUPABASE_ANON_KEY not set. " +
+      "Auth will not work. Using stub client."
+  );
 }
 
 // Браузерный URL: для локального стека — same-origin (см. url.ts),
@@ -43,7 +48,7 @@ export const supabaseBrowser = createBrowserClient(
  * Проверить, сконфигурирован ли browser-клиат.
  */
 export function isBrowserConfigured(): boolean {
-  return !_isStub;
+  return Boolean(supabaseAnonKey);
 }
 
 // Types helper — использовать для типизации ответов

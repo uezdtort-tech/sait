@@ -67,7 +67,10 @@ get_env() {
   echo "${ENV_VALUES[$1]:-}"
 }
 
-# Проверка что значение не пустое и не stub
+# Проверка что значение не пустое и не stub.
+# Распознаём ВСЕ варианты заглушек, которые используют код и шаблоны:
+#   stub_* | CHANGE_ME* | dev_* | dev-* | fallback-*
+# (см. is_stub-детект в src/lib/auth.ts и getTfaKey в src/lib/totp.ts)
 is_filled() {
   local val="$1"
   if [ -z "$val" ] || [ "$val" = "" ]; then
@@ -77,6 +80,9 @@ is_filled() {
     return 1
   fi
   if [[ "$val" == CHANGE_ME* ]]; then
+    return 1
+  fi
+  if [[ "$val" == dev_* || "$val" == dev-* || "$val" == fallback-* ]]; then
     return 1
   fi
   return 0
@@ -149,12 +155,40 @@ echo ""
 
 # ===== Auth / Security =====
 echo -e "${BOLD}[AUTH / SECURITY]${NC}"
-check_required "JWT_SECRET" "секрет для подписи JWT (мин. 32 символа)"
-check_required "TFA_ENCRYPTION_KEY" "ключ шифрования 2FA backup codes"
+check_required "JWT_SECRET" "секрет подписи access-JWT (мин. 32 символа, openssl rand -hex 32)"
+check_required "JWT_REFRESH_SECRET" "ОТДЕЛЬНЫЙ секрет refresh-токенов (без алиасов и равенства JWT_SECRET)"
+check_required "TFA_ENCRYPTION_KEY" "ключ шифрования 2FA-секретов (ровно 64 hex, openssl rand -hex 32)"
 check_required "CRON_SECRET" "секрет для cron-задач"
+
 JWT=$(get_env "JWT_SECRET")
+REFRESH=$(get_env "JWT_REFRESH_SECRET")
+TFA=$(get_env "TFA_ENCRYPTION_KEY")
+
 if [ ${#JWT} -lt 32 ] && [ ${#JWT} -gt 0 ]; then
-  warn "JWT_SECRET короче 32 символов — рекомендуется openssl rand -hex 32"
+  if [ "$MODE_LABEL" = "production" ]; then
+    err "JWT_SECRET короче 32 символов — откажется запуск в production (src/lib/auth.ts). openssl rand -hex 32"
+  else
+    warn "JWT_SECRET короче 32 символов — рекомендуется openssl rand -hex 32"
+  fi
+fi
+
+# Изоляция refresh-секрета: равенство JWT_SECRET = отсутствие разделения.
+# Production-код (src/lib/auth.ts) больше НЕ подменяет JWT_REFRESH_SECRET алиасами.
+if [ -n "$JWT" ] && [ "$JWT" = "$REFRESH" ]; then
+  if [ "$MODE_LABEL" = "production" ]; then
+    err "JWT_REFRESH_SECRET совпадает с JWT_SECRET — изоляция refresh-токенов нарушена. Сгенерируйте отдельный: openssl rand -hex 32"
+  else
+    warn "JWT_REFRESH_SECRET совпадает с JWT_SECRET — в production это будет ошибкой запуска"
+  fi
+fi
+
+# Формат TFA_ENCRYPTION_KEY: ровно 64 hex (требование src/lib/totp.ts в production)
+if [ -n "$TFA" ] && ! [[ "$TFA" =~ ^[0-9a-fA-F]{64}$ ]]; then
+  if [ "$MODE_LABEL" = "production" ]; then
+    err "TFA_ENCRYPTION_KEY не 64-hex — процесс откажется стартовать в production (src/lib/totp.ts). openssl rand -hex 32"
+  else
+    warn "TFA_ENCRYPTION_KEY не 64-hex — в production это будет ошибкой запуска (openssl rand -hex 32)"
+  fi
 fi
 echo ""
 
