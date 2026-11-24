@@ -19,6 +19,12 @@ const queryClient = new QueryClient({
     queries: {
       staleTime: 30 * 1000, // 30 секунд данные считаются свежими
       gcTime: 5 * 60 * 1000, // 5 минут кэш живёт после последнего использования
+      // Z-hydration: queryFn выполняется только на клиенте. На сервере
+      // относительные fetch-URL ("/api/...") невалидны в Node-fetch, серверный
+      // рендер уходил в error/undefined, а клиент получал данные → hydration
+      // mismatch (например, hero-рейтинг «—» vs «4.7 / 5.0»). Per-query
+      // enabled (условные: !!user, Boolean(slug)) перекрывает этот дефолт.
+      enabled: typeof window !== "undefined",
       retry: (failureCount: number, error: unknown) => {
         // Не ретраить 4xx (клиентские ошибки)
         if (error instanceof Error && "status" in error) {
