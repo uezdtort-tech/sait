@@ -141,7 +141,17 @@ const EMPTY_FORM: ProductFormData = {
   detailImages: [],
 };
 
-export function ConfectionerCatalogManager({ confectionerId }: { confectionerId: string }) {
+export function ConfectionerCatalogManager({
+  confectionerId,
+  autoOpenSignal = 0,
+  onAutoOpened,
+}: {
+  confectionerId: string;
+  /** Сигнал из внешнего дашборда (кнопка «Создать товар» в «Обзоре»): >0 — открыть модалку добавления при маунте. */
+  autoOpenSignal?: number;
+  /** Вызывается после авто-открытия — дашборд сбрасывает сигнал, чтобы повторное открытие вкладки не всплывало модалкой. */
+  onAutoOpened?: () => void;
+}) {
   // Реальные данные: GET /api/products?mine=1 — владелец резолвится СЕРВЕРОМ
   // из сессии (products.confectioner_id = auth-UUID пользователя), поэтому
   // confectionerId-проп дашборда (id из mock-стора кондитеров) не используется.
@@ -169,6 +179,15 @@ export function ConfectionerCatalogManager({ confectionerId }: { confectionerId:
     setEditingProduct(null);
     setShowModal(true);
   };
+
+  // «Создать товар» из «Обзора» дашборда: авто-открытие формы добавления
+  // при маунте вкладки (сигнал >0), после чего сигнал сбрасывается наружу.
+  useEffect(() => {
+    if (autoOpenSignal > 0) {
+      handleAdd();
+      onAutoOpened?.();
+    }
+  }, [autoOpenSignal]);
 
   const handleEdit = (product: RealProduct) => {
     setForm({

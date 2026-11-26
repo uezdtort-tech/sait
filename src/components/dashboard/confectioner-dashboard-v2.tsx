@@ -22,6 +22,7 @@ import {
   Check, X, Factory,
 } from "lucide-react";
 import { ConfectionerProductionTab } from "@/components/dashboard/confectioner-production-tab";
+import { ConfectionerCatalogManager } from "@/components/dashboard/confectioner-catalog-manager";
 import { formatCurrency, formatDate, ORDER_STATUS_LABELS } from "@/lib/finance";
 import {
   DashboardSidebarLayout, SidebarStat, LoadingState, ErrorState,
@@ -54,6 +55,9 @@ export function ConfectionerDashboardV2(): React.JSX.Element {
   const logout = useAppStore((s) => s.logout);
   const [activeTab, setActiveTab] = React.useState("today");
   const [breakdownOrderId, setBreakdownOrderId] = React.useState<string | null>(null);
+  // Сигнал «Создать товар» из «Обзора»: >0 — вкладка «Товары» открывает
+  // форму-конструктор новой карточки сразу при маунте (см. ConfectionerCatalogManager).
+  const [addProductSignal, setAddProductSignal] = React.useState(0);
 
   const { data, isLoading, error, refetch } = useConfectionerDashboard();
 
@@ -103,7 +107,15 @@ export function ConfectionerDashboardV2(): React.JSX.Element {
                   {user.name} • {stats?.publishedProducts || 0} товаров опубликовано
                 </p>
               </div>
-              <Button onClick={() => toast.info("Открыть конструктор")}>
+              <Button
+                onClick={() => {
+                  // Раньше здесь была заглушка toast.info("Открыть конструктор") —
+                  // теперь открываем реальный конструктор карточки (вкладка
+                  // «Товары» + модалка добавления, данные через /api/products).
+                  setAddProductSignal((n) => n + 1);
+                  setActiveTab("products");
+                }}
+              >
                 <Plus className="h-4 w-4 mr-1" /> Создать товар
               </Button>
             </div>
@@ -352,23 +364,14 @@ export function ConfectionerDashboardV2(): React.JSX.Element {
       case "products":
         return (
           <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h1 className="font-display text-2xl font-bold">Мои товары ({stats?.productsCount || 0})</h1>
-              <Button>
-                <Plus className="h-4 w-4 mr-1" /> Добавить товар
-              </Button>
-            </div>
-            <Card className="p-4">
-              <p className="text-sm text-muted-foreground">
-                Опубликовано: {stats?.publishedProducts || 0} из {stats?.productsCount || 0}
-              </p>
-            </Card>
-            <Card className="p-8 text-center">
-              <Package className="h-12 w-12 text-muted-foreground mx-auto mb-2" />
-              <p className="text-sm text-muted-foreground">
-                Управление товарами доступно в Studio или будет добавлено в v2.1
-              </p>
-            </Card>
+            {/* Реальное управление каталогом: список + добавление/редактирование/
+               архивация карточек через POST/PATCH /api/products (раньше здесь
+               был плейсхолдер «доступно в Studio или v2.1» без функций). */}
+            <ConfectionerCatalogManager
+              confectionerId={user.id}
+              autoOpenSignal={addProductSignal}
+              onAutoOpened={() => setAddProductSignal(0)}
+            />
           </div>
         );
 
