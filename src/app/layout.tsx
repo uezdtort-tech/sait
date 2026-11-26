@@ -56,8 +56,17 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+// Идентификатор счётчика Яндекс.Метрики — тот же, что в lib/yandex-metrika.ts.
+// Пустая строка отключает счётчик (локальная разработка без аналитики).
+const METRIKA_ID = process.env.NEXT_PUBLIC_YANDEX_METRIKA_ID || "";
+
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"),
+  // SEO: в production без NEXT_PUBLIC_APP_URL раньше подставлялся localhost:3000 —
+  // og:image/social-превью ломались (баг найден UI-аудитом прода 2026-11-26).
+  metadataBase: new URL(
+    process.env.NEXT_PUBLIC_APP_URL ||
+      (process.env.NODE_ENV === "production" ? "https://conditera.ru" : "http://localhost:3000")
+  ),
   manifest: "/manifest.webmanifest",
   title: `${siteConfig.name} — от торта до сладкого стола`,
   description: siteConfig.description,
@@ -111,8 +120,10 @@ export default function RootLayout({
             CMS-документа на всех маршрутах. Ничего не рендерит. */}
         <BrandThemeApplier />
 
-        {/* Яндекс Метрика — счётчик 111432662 */}
-        {process.env.NEXT_PUBLIC_YANDEX_METRIKA_ID && (
+        {/* Яндекс Метрика — счётчик 111432662 (как в lib/yandex-metrika.ts).
+            Фикс: раньше в tag.js подставлялся NEXT_PUBLIC_YANDEX_METRIKA (без _ID)
+            -> id=undefined и CSP-ошибки, если env задан только с суффиксом _ID. */}
+        {METRIKA_ID && (
           <>
             <Script id="yandex-metrika" strategy="afterInteractive">
               {`
@@ -121,9 +132,9 @@ export default function RootLayout({
                     m[i].l=1*new Date();
                     for (var j = 0; j < document.scripts.length; j++) {if (document.scripts[j].src === r) { return; }}
                     k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)
-                })(window, document,'script','https://mc.yandex.ru/metrika/tag.js?id=${process.env.NEXT_PUBLIC_YANDEX_METRIKA}', 'ym');
+                })(window, document,'script','https://mc.yandex.ru/metrika/tag.js?id=${METRIKA_ID}', 'ym');
 
-                ym(${process.env.NEXT_PUBLIC_YANDEX_METRIKA_ID}, 'init', {
+                ym(${METRIKA_ID}, 'init', {
                   ssr: true,
                   webvisor: true,
                   clickmap: true,
@@ -138,7 +149,7 @@ export default function RootLayout({
             <noscript>
               <div>
                 <img
-                  src={`https://mc.yandex.ru/watch/${process.env.NEXT_PUBLIC_YANDEX_METRIKA_ID}`}
+                  src={`https://mc.yandex.ru/watch/${METRIKA_ID}`}
                   style={{ position: "absolute", left: "-9999px" }}
                   alt=""
                 />
