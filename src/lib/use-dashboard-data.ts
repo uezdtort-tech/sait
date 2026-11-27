@@ -12,6 +12,7 @@
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { csrfFetch } from "@/lib/api-client";
 
 // ==================== Types ====================
 export interface SupplierStats {
@@ -118,7 +119,7 @@ export function useSupplierData() {
   return useQuery<SupplierData>({
     queryKey: ["supplier-dashboard"],
     queryFn: async () => {
-      const res = await fetch("/api/supplier/dashboard");
+      const res = await csrfFetch("/api/supplier/dashboard");
       if (!res.ok) {
         throw new Error(`HTTP ${res.status}: ${res.statusText}`);
       }
@@ -133,7 +134,7 @@ export function useCourierData() {
   return useQuery<CourierData>({
     queryKey: ["courier-dashboard"],
     queryFn: async () => {
-      const res = await fetch("/api/courier/dashboard");
+      const res = await csrfFetch("/api/courier/dashboard");
       if (!res.ok) {
         throw new Error(`HTTP ${res.status}: ${res.statusText}`);
       }
@@ -148,7 +149,7 @@ export function useAdminData() {
   return useQuery<AdminData>({
     queryKey: ["admin-dashboard"],
     queryFn: async () => {
-      const res = await fetch("/api/admin/dashboard");
+      const res = await csrfFetch("/api/admin/dashboard");
       if (!res.ok) {
         throw new Error(`HTTP ${res.status}: ${res.statusText}`);
       }
@@ -202,7 +203,7 @@ export function useUpdateProfile() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (input: UpdateProfileInput) => {
-      const res = await fetch("/api/profile", {
+      const res = await csrfFetch("/api/profile", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(input),
@@ -230,7 +231,7 @@ export function useCreateAddress() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (input: CreateAddressInput) => {
-      const res = await fetch("/api/profile/addresses", {
+      const res = await csrfFetch("/api/profile/addresses", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(input),
@@ -256,7 +257,7 @@ export function useDeleteAddress() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (addressId: string) => {
-      const res = await fetch(`/api/profile/addresses?id=${addressId}`, {
+      const res = await csrfFetch(`/api/profile/addresses?id=${addressId}`, {
         method: "DELETE",
       });
       if (!res.ok) {
@@ -279,7 +280,7 @@ export function useDeleteAddress() {
 export function useChangePassword() {
   return useMutation({
     mutationFn: async (input: ChangePasswordInput) => {
-      const res = await fetch("/api/profile/password", {
+      const res = await csrfFetch("/api/profile/password", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(input),
@@ -303,7 +304,7 @@ export function useChangePassword() {
 export function useDeleteAccount() {
   return useMutation({
     mutationFn: async (confirmEmail: string) => {
-      const res = await fetch("/api/profile/delete", {
+      const res = await csrfFetch("/api/profile/delete", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ confirmEmail }),
@@ -336,7 +337,7 @@ export function useUploadAvatar() {
     mutationFn: async (file: File) => {
       const formData = new FormData();
       formData.append("avatar", file);
-      const res = await fetch("/api/profile/avatar", {
+      const res = await csrfFetch("/api/profile/avatar", {
         method: "POST",
         body: formData,
       });
@@ -362,7 +363,7 @@ export function useCreateOrder() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (input: CreateOrderInput) => {
-      const res = await fetch("/api/orders", {
+      const res = await csrfFetch("/api/orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(input),
@@ -389,7 +390,7 @@ export function useUpdateOrderStatus() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (input: UpdateOrderStatusInput) => {
-      const res = await fetch(`/api/orders/${input.orderId}`, {
+      const res = await csrfFetch(`/api/orders/${input.orderId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: input.status, comment: input.comment }),
@@ -417,7 +418,7 @@ export function useCreatePayoutRequest() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (input: CreatePayoutInput) => {
-      const res = await fetch("/api/payouts/request", {
+      const res = await csrfFetch("/api/payouts/request", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(input),
@@ -449,7 +450,7 @@ export function useApprovePayout() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ payoutId, action }: { payoutId: string; action: PayoutAction }) => {
-      const res = await fetch("/api/admin/payouts", {
+      const res = await csrfFetch("/api/admin/payouts", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ payoutId, action }),
@@ -476,7 +477,7 @@ export function useToggleUserBan() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ userId, banned }: { userId: string; banned: boolean }) => {
-      const res = await fetch(`/api/admin/users/${userId}/${banned ? "unban" : "ban"}`, {
+      const res = await csrfFetch(`/api/admin/users/${userId}/${banned ? "unban" : "ban"}`, {
         method: "POST",
       });
       if (!res.ok) {

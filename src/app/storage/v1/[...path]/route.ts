@@ -3,6 +3,8 @@
  *
  * Покрывает фактическое использование supabase-js storage в проекте:
  *   • upload(path, file, {contentType})      → PUT/POST /storage/v1/object/{bucket}/{path}
+ *     (supabase-js шлёт тело как multipart/form-data с File внутри — шим
+ *     разбирает форму и сохраняет ТОЛЬКО байты файла, а не всю обёртку)
  *   • getPublicUrl(path)                     → GET /storage/v1/object/public/{bucket}/{path}
  *   • remove(paths)                          → DELETE /storage/v1/object/{bucket}/{path}
  * Файлы лежат в <project>/upload/storage/{bucket}/{path}; метаданные — в
@@ -108,11 +110,35 @@ async function handle(req: NextRequest, ctx: Ctx): Promise<NextResponse> {
       if (claims.role === "anon") {
         return NextResponse.json({ code: "UNAUTHORIZED", message: "Auth required to upload" }, { status: 401 });
       }
-      const buf = Buffer.from(await req.arrayBuffer());
+      const ext = path.extname(absPath).toLowerCase();
+      const headerType = req.headers.get("content-type")?.split(";")[0] || "";
+
+      // supabase-js storage.upload отправляет FormData с File внутри.
+      // Исторический баг: тело multipart сохранялось ЦЕЛИКОМ (с boundary и
+      // заголовками), файл на диске оказывался битым. Разбираем форму и берём
+      // только байты файла; mime берём из file.type, затем из заголовка, затем
+      // по расширению.
+      let buf: Buffer;
+      let mime = "";
+      const isMultipart = headerType === "multipart/form-data";
+      if (isMultipart) {
+        const form = await req.formData();
+        const fileEntry = Array.from(form.values()).find((v): v is File => v instanceof File);
+        if (fileEntry) {
+          buf = Buffer.from(await fileEntry.arrayBuffer());
+          mime = fileEntry.type || "";
+        } else {
+          // multipart без файла — нечего сохранять
+          return NextResponse.json({ code: "BAD_UPLOAD", message: "Multipart body without a file part" }, { status: 400 });
+        }
+      } else {
+        buf = Buffer.from(await req.arrayBuffer());
+        mime = headerType;
+      }
+      if (!mime) mime = MIME[ext] || "application/octet-stream";
+
       await fs.mkdir(path.dirname(absPath), { recursive: true });
       await fs.writeFile(absPath, buf);
-      const ext = path.extname(absPath).toLowerCase();
-      const mime = req.headers.get("content-type")?.split(";")[0] || MIME[ext] || "application/octet-stream";
       await objectRow(bucket, objectPath, buf.length, mime);
       return NextResponse.json({ Key: `${bucket}/${objectPath}`, Id: `${bucket}/${objectPath}`, path: objectPath, fullPath: `${bucket}/${objectPath}` }, { status: 200 });
     }
