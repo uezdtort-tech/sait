@@ -95,8 +95,14 @@ async function chatViaZai(messages: LlmMessage[]): Promise<LlmResult | null> {
   const cfg = getAiAgentConfig();
   try {
     const ZAIModule = (await import("z-ai-web-dev-sdk").catch(() => null)) as any;
-    if (!ZAIModule || !(ZAIModule.create || ZAIModule.default?.create)) return null;
-    const ZAI = ZAIModule as any;
+    // SDK экспортирует класс ZAI как default (static async create()).
+    // Разрешаем иnamed/namespace-формы на случай смены формы экспорта:
+    // сначала .default, затем сам модуль. Раньше здесь был баг: проверка
+    // смотрела ZAIModule.default?.create, а вызывался ZAIModule.create —
+    // из-за этого провайдер всегда падал с "ZAI.create is not a function"
+    // и запросы тихо уходили в rule-based fallback.
+    const ZAI = ZAIModule?.default ?? ZAIModule;
+    if (!ZAI || typeof ZAI.create !== "function") return null;
     const zai = await ZAI.create();
     const sampling: Record<string, unknown> = { temperature: cfg.zai.temperature };
     if (cfg.zai.maxTokens !== null) sampling.max_tokens = cfg.zai.maxTokens;

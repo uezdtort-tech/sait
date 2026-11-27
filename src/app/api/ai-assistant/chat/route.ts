@@ -158,9 +158,32 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         .single();
 
       if (newConvErr || !newConv) {
-        console.error("[ai-assistant/chat] conversation create error:", newConvErr?.message);
+        // Полный контекст ошибки в лог сервера (message + PG code/details/hint):
+        // на self-hosted проде это главный источник диагноза «Ошибка при
+        // создании диалога» (типовые причины: нет таблицы — миграции не
+        // применены; FK violation — profile без строки в auth.users; enum
+        // user_role без новых значений).
+        const pgErr = newConvErr as (Error & { code?: string; details?: string; hint?: string }) | null;
+        console.error(
+          "[ai-assistant/chat] conversation create error:",
+          JSON.stringify({
+            message: pgErr?.message,
+            code: pgErr?.code,
+            details: pgErr?.details,
+            hint: pgErr?.hint,
+            userId: user.id,
+            roleContext,
+          })
+        );
+        const isStaff =
+          user.roles.includes("ADMIN") || user.roles.includes("SUPER_ADMIN");
         return NextResponse.json(
-          { error: "Ошибка при создании диалога" },
+          {
+            error: "Ошибка при создании диалога",
+            // Реальная причина — только staff-пользователям (админам).
+            // Обычным пользователям деталь БД не раскрываем.
+            ...(isStaff && pgErr?.message ? { detail: pgErr.message } : {}),
+          },
           { status: 500 }
         );
       }
