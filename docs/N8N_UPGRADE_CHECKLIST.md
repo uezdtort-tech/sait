@@ -51,9 +51,16 @@ n8n 2.x игнорирует `N8N_BASIC_AUTH_*`. При первом откры�
 Эти креденшелы — новые, к аккаунтам магазина отношения не имеют.
 Доступ к UI снаружи по-прежнему через маршрут Caddy `/n8n/` (не изменился).
 
-### 3. Верификация workflow (все 10 из ./n8n-workflows)
+### 3. Верификация workflow (ядро 10 + расширенные из ./n8n-workflows)
 
-- [ ] Все 10 workflow на месте и активны (backup, cleanup, digest,
+В каталоге `./n8n-workflows` 25 файлов: `01`–`26` (файл `22` отсутствует).
+Обязательное ядро — `01`–`10`; `11`–`26` — расширенные (image-processing,
+inventory, order-processing, re-engagement, report-generation, review-analysis,
+quality-inspections, certification, taster, franchisee-reports, pp-certification,
+AI-onboarding, AI-fillings-moderation, AI-smart-cake-search, event-bus) —
+импортировать по мере надобности (монтируются в `/imports`).
+
+- [ ] Все 10 workflow ядра на месте и активны (backup, cleanup, digest,
       bonuses, abandoned-cart, moderation, CRM, forecast, delivery, pricing)
 - [ ] Credential-ноды выжили (шифрование через ключ volume; при СВЕЖЕМ
       volume — пересоздать credential'ы вручную)
