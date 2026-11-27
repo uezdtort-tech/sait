@@ -224,10 +224,12 @@ export function CakeBuilderPage() {
     if (pt.unit === "порция") {
       const servings = cakeBuilder.servings || pt.defaultServings || 8;
       const extraServings = Math.max(0, servings - (pt.minServings || 4));
-      return unitPrice + extraServings * 180;
+      // Защита: цена всегда конечная и неотрицательная (испорченный persisted-state
+      // не должен показывать «−N ₽» или «NaN ₽» в оценке)
+      return Math.max(0, unitPrice + extraServings * 180) || 0;
     } else {
       const quantity = cakeBuilder.quantity || pt.defaultQuantity || 1;
-      return unitPrice * quantity;
+      return Math.max(0, unitPrice * quantity) || 0;
     }
   };
 
@@ -1308,7 +1310,7 @@ export function CakeBuilderPage() {
                   <div className="flex justify-between text-sm">
                     <span className="text-muted-foreground">Оценка:</span>
                     <span className="font-bold text-primary text-lg">
-                      ~{formatCurrency(regionalPrice + deliveryCost)}
+                      {formatCurrency(regionalPrice + deliveryCost)}
                     </span>
                   </div>
                   {regionalResult.multiplier !== 1.0 && (
@@ -1318,7 +1320,7 @@ export function CakeBuilderPage() {
                   )}
                   {requestDiscount && discountPercent > 0 && (
                     <div className="text-xs text-amber-600 text-right">
-                      Со скидкой {discountPercent}%: ~{formatCurrency(Math.round((regionalPrice + deliveryCost) * (1 - discountPercent / 100)))}
+                      Со скидкой {discountPercent}%: {formatCurrency(Math.max(0, Math.round((regionalPrice + deliveryCost) * (1 - discountPercent / 100))))}
                     </div>
                   )}
                   <p className="text-xs text-muted-foreground">
@@ -1638,7 +1640,7 @@ function AdditionalConditionsModal({
                 <div className="text-xs text-muted-foreground">
                   Цена со скидкой:{" "}
                   <span className="text-amber-600 font-medium">
-                    ~{formatCurrency(Math.round(estimatedPrice * (1 - discountPercent / 100)))}
+                    {formatCurrency(Math.max(0, Math.round(estimatedPrice * (1 - discountPercent / 100))))}
                   </span>
                 </div>
                 <p className="text-xs text-muted-foreground">

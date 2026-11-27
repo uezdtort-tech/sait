@@ -20,7 +20,7 @@
  * images по URL, prepTime, confectioner) продолжают работать локально в store.
  */
 
-import { useState, useMemo, useEffect, useCallback } from "react";
+import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAppStore } from "@/lib/store";
 import { Card } from "@/components/ui/card";
@@ -54,7 +54,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import {
   Pencil, Eye, Search, Plus, Check, AlertCircle, EyeOff, Star, Package,
-  Archive, Loader2, X, Globe, ListChecks,
+  Archive, Loader2, X, Globe, ListChecks, ImagePlus,
 } from "lucide-react";
 import { formatCurrency } from "@/lib/finance";
 import { toast } from "sonner";
@@ -1414,6 +1414,12 @@ interface ConfectionerOption {
   city?: string | null;
 }
 
+/** Лимиты фото при создании товара — повторяют серверный контракт POST /api/products/{id}/media. */
+const CREATE_MAX_PHOTOS = 10;
+const CREATE_PHOTO_MAX_MB = 8;
+const CREATE_PHOTO_ACCEPT = "image/jpeg,image/png,image/webp";
+const CREATE_PHOTO_MIMES = ["image/jpeg", "image/png", "image/webp"];
+
 function CreateProductDialog({ onClose }: { onClose: () => void }) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -1421,6 +1427,44 @@ function CreateProductDialog({ onClose }: { onClose: () => void }) {
   const [confectionerId, setConfectionerId] = useState("");
   const [category, setCategory] = useState<string>("none");
   const [saving, setSaving] = useState(false);
+  // Фото, выбранные ДО создания товара: грузятся в медиа-библиотеку после POST /api/products
+  const [stagedPhotos, setStagedPhotos] = useState<File[]>([]);
+  const [photoPreviews, setPhotoPreviews] = useState<string[]>([]);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+
+  const addStagedPhotos = (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const next: File[] = [];
+    for (const f of Array.from(files)) {
+      if (stagedPhotos.length + next.length >= CREATE_MAX_PHOTOS) {
+        toast.error("Не более 10 фотографий на товар", {
+          description: "Остальные можно добавить позже во вкладке «Медиа».",
+        });
+        break;
+      }
+      if (!CREATE_PHOTO_MIMES.includes(f.type)) {
+        toast.error(`${f.name}: допустимы только JPEG, PNG или WebP`);
+        continue;
+      }
+      if (f.size > CREATE_PHOTO_MAX_MB * 1024 * 1024) {
+        toast.error(`${f.name}: файл больше ${CREATE_PHOTO_MAX_MB} МБ`);
+        continue;
+      }
+      next.push(f);
+    }
+    if (next.length === 0) return;
+    setStagedPhotos((prev) => [...prev, ...next]);
+    setPhotoPreviews((prev) => [...prev, ...next.map((f) => URL.createObjectURL(f))]);
+  };
+
+  const removeStagedPhoto = (idx: number) => {
+    setStagedPhotos((prev) => prev.filter((_, i) => i !== idx));
+    setPhotoPreviews((prev) => {
+      const url = prev[idx];
+      if (url) URL.revokeObjectURL(url);
+      return prev.filter((_, i) => i !== idx);
+    });
+  };
 
   // Реальный список кондитеров (GET /api/confectioners)
   const confQuery = useQuery<ConfectionerOption[]>({
@@ -1495,6 +1539,40 @@ function CreateProductDialog({ onClose }: { onClose: () => void }) {
       const data = (await res.json()) as { product?: Record<string, unknown> };
       const row = data.product || {};
 
+      // Загрузка фото в медиа-библиотеку нового товара (multipart POST /api/products/{id}/media).
+      // Файлы проходят серверную валидацию и попадают в карточку после модерации;
+      // первое фото автоматически становится обложкой. Неудачные загрузки
+      // не отменяют создание товара — их можно дозагрузить во вкладке «Медиа».
+      const newProductId = String(row.id || "");
+      const uploadedPhotoUrls: string[] = [];
+      if (newProductId && stagedPhotos.length > 0) {
+        for (const f of stagedPhotos) {
+          try {
+            const fd = new FormData();
+            fd.append("file", f);
+            fd.append("mediaType", "photo");
+            const mres = await csrfFetch(`/api/products/${newProductId}/media`, {
+              method: "POST",
+              body: fd,
+            });
+            if (mres.ok) {
+              const m = (await mres.json().catch(() => null)) as { url?: string } | null;
+              if (m?.url) uploadedPhotoUrls.push(m.url);
+            } else {
+              const mErr = (await mres.json().catch(() => null)) as { error?: string } | null;
+              console.warn("[create-product] media upload failed:", mres.status, mErr?.error);
+            }
+          } catch (uploadErr) {
+            console.warn("[create-product] media upload error:", uploadErr);
+          }
+        }
+        if (uploadedPhotoUrls.length < stagedPhotos.length) {
+          toast.warning("Часть фото не загрузилась", {
+            description: "Товар создан. Дозагрузите фото во вкладке «Медиа» редактора.",
+          });
+        }
+      }
+
       // Добавляем товар в store с РЕАЛЬНЫМ id с сервера (не через addProduct —
       // он перегенерирует id, что сломало бы последующие PATCH и медиа-API)
       const newProduct: Product = {
@@ -1504,7 +1582,7 @@ function CreateProductDialog({ onClose }: { onClose: () => void }) {
         description: String(row.description || description),
         price: Math.round(Number(row.price ?? priceNum)),
         category: (category !== "none" ? category : "cakes") as ProductCategory,
-        images: [],
+        images: uploadedPhotoUrls,
         confectionerId: confectionerId,
         confectionerName: confQuery.data?.find((c) => c.userId === confectionerId)?.businessName,
         rating: 0,
@@ -1587,6 +1665,54 @@ function CreateProductDialog({ onClose }: { onClose: () => void }) {
                 Не удалось загрузить список кондитеров. <AlertCircle className="h-3 w-3 inline" />
               </p>
             )}
+          </div>
+          <div>
+            <Label>Фотографии</Label>
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept={CREATE_PHOTO_ACCEPT}
+              multiple
+              className="hidden"
+              aria-label="Выбрать фото товара"
+              onChange={(e) => {
+                addStagedPhotos(e.target.files);
+                e.target.value = "";
+              }}
+            />
+            <div className="flex items-center gap-2 flex-wrap">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => photoInputRef.current?.click()}
+              >
+                <ImagePlus className="h-4 w-4 mr-1" />
+                Выбрать файлы
+              </Button>
+              <span className="text-[11px] text-muted-foreground">
+                JPEG, PNG или WebP · до {CREATE_PHOTO_MAX_MB} МБ · до {CREATE_MAX_PHOTOS} шт.
+              </span>
+            </div>
+            {photoPreviews.length > 0 && (
+              <div className="flex gap-2 mt-2 flex-wrap">
+                {photoPreviews.map((url, i) => (
+                  <div key={url} className="relative w-16 h-16 rounded overflow-hidden border">
+                    <img src={url} alt={`Фото ${i + 1}`} className="w-full h-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => removeStagedPhoto(i)}
+                      className="absolute top-0 right-0 bg-red-500 text-white p-0.5 rounded-bl"
+                      aria-label={`Удалить фото ${i + 1}`}
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <p className="text-[11px] text-muted-foreground mt-1">
+              Фото попадут в карточку после модерации; первое станет обложкой.
+            </p>
           </div>
         </div>
 

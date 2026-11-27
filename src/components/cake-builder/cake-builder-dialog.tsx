@@ -103,11 +103,13 @@ export function CakeBuilderDialog() {
     if (pt.unit === "порция") {
       const servings = cakeBuilder.servings || pt.defaultServings || 8;
       const extraServings = Math.max(0, servings - (pt.minServings || 4));
-      return unitPrice + extraServings * 180;
+      // Защита: цена всегда конечная и неотрицательная (испорченный persisted-state
+      // не должен показывать «−N ₽» или «NaN ₽» в оценке)
+      return Math.max(0, unitPrice + extraServings * 180) || 0;
     } else {
       // "шт" — цена за штуку × количество
       const quantity = cakeBuilder.quantity || pt.defaultQuantity || 1;
-      return unitPrice * quantity;
+      return Math.max(0, unitPrice * quantity) || 0;
     }
   };
 
@@ -424,7 +426,7 @@ export function CakeBuilderDialog() {
                 <div className="flex justify-between font-semibold">
                   <span>Оценка стоимости:</span>
                   <span className="text-primary">
-                    ~{formatCurrency(regionalPrice + deliveryCost)}
+                    {formatCurrency(regionalPrice + deliveryCost)}
                     {regionalResult.multiplier !== 1.0 && (
                       <span className="text-xs text-muted-foreground ml-1">
                         ({regionalResult.multiplier > 1 ? "+" : ""}{Math.round((regionalResult.multiplier - 1) * 100)}% регион)
@@ -786,7 +788,7 @@ export function CakeBuilderDialog() {
                       {cakeBuilder.comment && <span><strong>Комментарий:</strong> {cakeBuilder.comment}</span>}
                       <div className="pt-2 border-t mt-2">
                         <span className="text-muted-foreground">Оценочная стоимость: </span>
-                        <strong className="text-primary">~{formatCurrency(regionalPrice + deliveryCost)}</strong>
+                        <strong className="text-primary">{formatCurrency(regionalPrice + deliveryCost)}</strong>
                       </div>
                     </div>
 
@@ -922,7 +924,7 @@ export function CakeBuilderDialog() {
                         <Badge className="bg-primary/10 text-primary text-xs">Предварительно</Badge>
                       </div>
                       <div className="font-display text-xl font-bold text-primary mt-1">
-                        ~{formatCurrency(regionalPrice + deliveryCost)}
+                        {formatCurrency(regionalPrice + deliveryCost)}
                     {regionalResult.multiplier !== 1.0 && (
                       <span className="text-xs text-muted-foreground ml-1">
                         ({regionalResult.multiplier > 1 ? "+" : ""}{Math.round((regionalResult.multiplier - 1) * 100)}% регион)
@@ -930,7 +932,7 @@ export function CakeBuilderDialog() {
                     )}
                         {requestDiscount && discountPercent > 0 && (
                           <span className="text-sm text-amber-600 ml-2">
-                            (со скидкой {discountPercent}%: ~{formatCurrency(Math.round((regionalPrice + deliveryCost) * (1 - discountPercent / 100)))})
+                            (со скидкой {discountPercent}%: {formatCurrency(Math.max(0, Math.round((regionalPrice + deliveryCost) * (1 - discountPercent / 100))))})
                           </span>
                         )}
                       </div>

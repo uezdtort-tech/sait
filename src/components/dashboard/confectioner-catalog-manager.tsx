@@ -16,7 +16,7 @@
  *   - Delete = PATCH {status:"archived"} (DELETE-роута в API нет)
  *   - После мутаций список refetch'ится с сервера
  */
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -47,6 +47,7 @@ import {
   ChevronDown,
   ChevronUp,
   Image as ImageIcon,
+  ImagePlus,
   AlertCircle,
   Info,
   Eye,
@@ -98,6 +99,12 @@ const CATEGORIES = [
 ];
 
 const COMMON_ALLERGENS = ["Глютен", "Молоко", "Яйца", "Орехи", "Арахис", "Соя", "Кунжут", "Мёд"];
+
+/** Лимиты фото при загрузке файлов — контракт POST /api/products/{id}/media. */
+const PHOTO_MAX_COUNT = 10;
+const PHOTO_MAX_MB = 8;
+const PHOTO_ACCEPT = "image/jpeg,image/png,image/webp";
+const PHOTO_MIMES = ["image/jpeg", "image/png", "image/webp"];
 
 interface ProductFormData {
   title: string;
@@ -173,10 +180,53 @@ export function ConfectionerCatalogManager({
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   // PR-3: панель «Цены и история стоимости» (реальные API /price-history и др.)
   const [pricePanelProduct, setPricePanelProduct] = useState<RealProduct | null>(null);
+  // Фото, выбранные файлом в диалоге «Новый товар»: после POST /api/products
+  // загружаются в медиа-библиотеку POST /api/products/{id}/media (первое станет обложкой).
+  const [stagedPhotos, setStagedPhotos] = useState<File[]>([]);
+  const [photoPreviews, setPhotoPreviews] = useState<string[]>([]);
+
+  const clearStagedPhotos = () => {
+    photoPreviews.forEach((url) => URL.revokeObjectURL(url));
+    setPhotoPreviews([]);
+    setStagedPhotos([]);
+  };
+
+  const addStagedPhotos = (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const next: File[] = [];
+    for (const f of Array.from(files)) {
+      if (stagedPhotos.length + next.length >= PHOTO_MAX_COUNT) {
+        toast.error("Не более 10 фотографий на товар");
+        break;
+      }
+      if (!PHOTO_MIMES.includes(f.type)) {
+        toast.error(`${f.name}: допустимы только JPEG, PNG или WebP`);
+        continue;
+      }
+      if (f.size > PHOTO_MAX_MB * 1024 * 1024) {
+        toast.error(`${f.name}: файл больше ${PHOTO_MAX_MB} МБ`);
+        continue;
+      }
+      next.push(f);
+    }
+    if (next.length === 0) return;
+    setStagedPhotos((prev) => [...prev, ...next]);
+    setPhotoPreviews((prev) => [...prev, ...next.map((f) => URL.createObjectURL(f))]);
+  };
+
+  const removeStagedPhoto = (idx: number) => {
+    setStagedPhotos((prev) => prev.filter((_, i) => i !== idx));
+    setPhotoPreviews((prev) => {
+      const url = prev[idx];
+      if (url) URL.revokeObjectURL(url);
+      return prev.filter((_, i) => i !== idx);
+    });
+  };
 
   const handleAdd = () => {
     setForm(EMPTY_FORM);
     setEditingProduct(null);
+    clearStagedPhotos();
     setShowModal(true);
   };
 
@@ -190,6 +240,7 @@ export function ConfectionerCatalogManager({
   }, [autoOpenSignal]);
 
   const handleEdit = (product: RealProduct) => {
+    clearStagedPhotos();
     setForm({
       title: product.title,
       description: product.description,
@@ -250,7 +301,7 @@ export function ConfectionerCatalogManager({
       toast.error("Укажите цену больше 0");
       return;
     }
-    if (!editingProduct && form.images.length === 0) {
+    if (!editingProduct && form.images.length === 0 && stagedPhotos.length === 0) {
       toast.error("Добавьте хотя бы одно изображение");
       return;
     }
@@ -270,7 +321,8 @@ export function ConfectionerCatalogManager({
     } else {
       const grams = weightToGrams(form.weight);
       const composition = normalizeComposition(form.composition);
-      // POST /api/products (ветка CONFECTIONER): category — slug (легаси)
+      // POST /api/products (ветка CONFECTIONER): category — slug (легаси);
+      // фото-файлы грузятся В МЕДИА-БИБЛИОТЕКУ после создания (медиа-API требует id товара)
       createProduct.mutate(
         {
           title: form.title.trim(),
@@ -284,7 +336,46 @@ export function ConfectionerCatalogManager({
           ...(form.tags.length > 0 ? { tags: form.tags } : {}),
           ...(composition ? { composition } : {}),
         },
-        { onSuccess: () => setShowModal(false) }
+        {
+          onSuccess: async (data) => {
+            setShowModal(false);
+            clearStagedPhotos();
+            const row = (data?.product ?? null) as { id?: string } | null;
+            const newId = row && typeof row.id === "string" ? row.id : "";
+            if (!newId) return;
+            // Догрузка выбранных файлов в POST /api/products/{id}/media.
+            // Неудачные загрузки не откатывают создание — можно дозагрузить в «Медиа».
+            let uploaded = 0;
+            for (const f of stagedPhotos) {
+              try {
+                const fd = new FormData();
+                fd.append("file", f);
+                fd.append("mediaType", "photo");
+                const mres = await csrfFetch(`/api/products/${newId}/media`, {
+                  method: "POST",
+                  body: fd,
+                });
+                if (mres.ok) {
+                  uploaded += 1;
+                } else {
+                  const me = (await mres.json().catch(() => null)) as { error?: string } | null;
+                  console.warn("[catalog] media upload failed:", mres.status, me?.error);
+                }
+              } catch (uploadErr) {
+                console.warn("[catalog] media upload error:", uploadErr);
+              }
+            }
+            if (uploaded < stagedPhotos.length) {
+              toast.warning("Часть фото не загрузилась", {
+                description: "Товар создан. Дозагрузите фото в карточке товара (медиа).",
+              });
+            } else if (uploaded > 0) {
+              toast.success(`Фото загружены: ${uploaded} шт.`, {
+                description: "Попадут в карточку после модерации; первое — обложка.",
+              });
+            }
+          },
+        }
       );
     }
   };
@@ -523,6 +614,9 @@ export function ConfectionerCatalogManager({
           onClose={() => setShowModal(false)}
           isEditing={!!editingProduct}
           saving={updateProduct.isPending || createProduct.isPending}
+          photoPreviews={photoPreviews}
+          onAddStagedPhotos={addStagedPhotos}
+          onRemoveStagedPhoto={removeStagedPhoto}
         />
       )}
 
@@ -574,6 +668,9 @@ function ProductEditDialog({
   onClose,
   isEditing,
   saving,
+  photoPreviews = [],
+  onAddStagedPhotos,
+  onRemoveStagedPhoto,
 }: {
   form: ProductFormData;
   setForm: (f: ProductFormData) => void;
@@ -581,6 +678,10 @@ function ProductEditDialog({
   onClose: () => void;
   isEditing: boolean;
   saving?: boolean;
+  /** Превью фото-файлов, выбранных до создания (загрузка — после POST /api/products). */
+  photoPreviews?: string[];
+  onAddStagedPhotos?: (files: FileList | null) => void;
+  onRemoveStagedPhoto?: (idx: number) => void;
 }) {
   const [imageUrl, setImageUrl] = useState("");
   const [detailImageUrl, setDetailImageUrl] = useState("");
@@ -588,6 +689,7 @@ function ProductEditDialog({
   const [ingredientInput, setIngredientInput] = useState("");
   const [fillingName, setFillingName] = useState("");
   const [fillingPrice, setFillingPrice] = useState("0");
+  const photoInputRef = useRef<HTMLInputElement>(null);
 
   const addImage = () => {
     if (imageUrl.trim()) {
@@ -747,11 +849,54 @@ function ProductEditDialog({
           {/* Images */}
           <div className="space-y-2">
             <Label>Изображения *</Label>
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept={PHOTO_ACCEPT}
+              multiple
+              className="hidden"
+              aria-label="Выбрать фото товара"
+              onChange={(e) => {
+                onAddStagedPhotos?.(e.target.files);
+                e.target.value = "";
+              }}
+            />
+            <div className="flex items-center gap-2 flex-wrap">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => photoInputRef.current?.click()}
+              >
+                <ImagePlus className="h-4 w-4 mr-1" />
+                Загрузить файлы
+              </Button>
+              <span className="text-[11px] text-muted-foreground">
+                JPEG, PNG или WebP · до {PHOTO_MAX_MB} МБ · до {PHOTO_MAX_COUNT} шт.
+              </span>
+            </div>
+            {photoPreviews.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {photoPreviews.map((url, i) => (
+                  <div key={url} className="relative w-20 h-20 rounded-lg overflow-hidden border">
+                    <img src={url} alt={`Фото ${i + 1}`} className="w-full h-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => onRemoveStagedPhoto?.(i)}
+                      className="absolute top-0 right-0 bg-black/60 text-white p-0.5 rounded-bl-md"
+                      aria-label={`Удалить фото ${i + 1}`}
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="flex gap-2">
               <Input
                 value={imageUrl}
                 onChange={(e) => setImageUrl(e.target.value)}
-                placeholder="https://images.unsplash.com/..."
+                placeholder="или вставьте URL изображения"
                 onKeyDown={(e) => e.key === "Enter" && addImage()}
               />
               <Button type="button" size="sm" onClick={addImage}>
@@ -775,7 +920,7 @@ function ProductEditDialog({
               </div>
             )}
             <p className="text-xs text-muted-foreground">
-              Вставьте URL изображения. Первое изображение — главное.
+              Загрузите файлы с устройства — первое фото станет обложкой и попадёт в карточку после модерации. По-прежнему можно добавить изображения по URL.
             </p>
           </div>
 
