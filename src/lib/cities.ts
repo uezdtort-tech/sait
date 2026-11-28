@@ -5,31 +5,20 @@
  * и из API-роутов, и из клиентских компонентов.
  *
  * Содержит:
- *   - тип CityRef (контракт хранения в localStorage/cookie)
+ *   - алиас CityRef = City из src/types/city.ts (контракт API владельца)
  *   - FALLBACK_CITY (Москва) — когда определить город не удалось
  *   - translitToCyrillic() — поиск городов латиницей («kazan» → «казан…»)
  *   - levenshtein() — мягкая поддержка опечаток (fuzzy-fallback поиска)
  *   - haversineKm() — обратное геокодирование по ближайшему городу
- *   - normalizeCityRow() — приведение строки из public.cities к CityRef
+ *   - normalizeCityRow() — приведение строки из public.cities к City
  */
+import type { City } from "@/types/city";
 
-export interface CityRef {
-  id: string;
-  name: string;
-  slug: string;
-  region?: string | null;
-  latitude?: number | null;
-  longitude?: number | null;
-  isMajor?: boolean;
-}
-
-/** Города с координатами — строка таблицы public.cities (API-сервер). */
-export interface CityRow extends CityRef {
-  isMajor: boolean;
-}
+/** Алиас контракта API — единый тип города во всех слоях. */
+export type CityRef = City;
 
 /** Fallback по ТЗ §3.2: если определить город не удалось — Москва. */
-export const FALLBACK_CITY: CityRef = {
+export const FALLBACK_CITY: City = {
   id: "city_moscow",
   name: "Москва",
   slug: "moskva",

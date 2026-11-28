@@ -34,7 +34,8 @@ import {
   ChefHat, Wrench, ChevronLeft, Home as HomeIcon, MapPin,
 } from "lucide-react";
 import { CATEGORIES, CATEGORY_GROUPS } from "@/lib/mock-data";
-import { LocationPicker } from "@/components/layout/location-picker";
+import { CitySelector } from "@/components/layout/city-selector";
+import { CityConfirmBanner } from "@/components/layout/city-confirm-banner";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { NotificationsBell } from "@/components/layout/notifications-bell";
 import { GlobalSearch } from "@/components/ui/enhanced-components";
@@ -270,10 +271,9 @@ export function Header() {
               </div>
             </button>
 
-            {/* Location picker — desktop */}
-            <div className="hidden md:block">
-              <LocationPicker />
-            </div>
+            {/* Город-селектор (ТЗ v1.0): десктоп-поповер / мобайл компакт-триггер.
+                Один компонент: внутри — Popover (hidden md:flex) и Sheet (md:hidden). */}
+            <CitySelector />
 
             {/* Global search — рядом с локацией */}
             <div className="hidden md:block flex-1 max-w-md">
@@ -702,6 +702,9 @@ export function Header() {
           </div>
         </div>
       </header>
+
+      {/* Баннер подтверждения города «Ваш город — X?» (первый визит) */}
+      <CityConfirmBanner />
 
       {/* Мобильный поиск — полноэкранный оверлей */}
       {mobileSearchOpen && (

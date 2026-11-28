@@ -619,7 +619,12 @@ export function HomePage() {
                   {cat.icon}
                 </div>
                 <div className="text-sm font-semibold text-center leading-snug">{cat.name}</div>
-                {categoryCounts[cat.slug] > 0 && (
+                {/* Гидрация (ревизия 2026-11-29, follow-up): счётчик — волатильное
+                    store-число (products в SSR-HTML из ISR-кэша ≠ гидратированный
+                    стор) — именно он ломал гидрацию карточек категорий.
+                    Гейт за statsMounted: SSR и первый рендер — без badge,
+                    значение появляется после монтирования (как у stats выше). */}
+                {statsMounted && categoryCounts[cat.slug] > 0 && (
                   <div className="text-[11px] font-medium text-muted-foreground bg-white/60 dark:bg-white/10 rounded-full px-2 py-0.5 tnum">
                     {categoryCounts[cat.slug]} товаров
                   </div>

@@ -1,37 +1,37 @@
 /**
- * GET /api/cities/major — крупные города для быстрого доступа (ТЗ §2.3, §4.2).
+ * GET /api/cities/major?page=1&limit=20 — крупные города (контракт v1.0).
  *
- * Возвращает isMajor=true, isActive=true, отсортированные по sortOrder
- * (порядок населённости), с числом верифицированных кондитеров, обслуживающих
- * город (город кондитера ИЛИ его deliveryCities) — показывается в селекторе.
+ * Ответ: PaginatedResponse<City>
+ *   { data: City[], meta: { page, limit, total, totalPages, hasNextPage,
+ *     hasPrevPage } }
  *
- * Кэш: локальная память, 60 секунд (контракт проекта: без Redis, локальный
- * кэш). Список городов меняется редко, счётчики кондитеров допускают минту.
+ * Аддитивное поле confectionersCount на каждом городе (CityWithCount) —
+ * число верифицированных кондитеров, обслуживающих город (city ИЛИ
+ * location.deliveryCities); показывается в селекторе. Строгие потребители
+ * контракта игнорируют лишнее поле — обратная совместимость не нарушается.
+ *
+ * Сортировка: sortOrder (порядок населённости), затем название.
+ * Кэш: локальная память 60с (контракт проекта — без Redis) + CDN 5 мин.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { enforceRateLimit, getClientIP } from "@/lib/rate-limit";
-import { CityRef, FALLBACK_CITY, normalizeCityRow } from "@/lib/cities";
+import { rateLimit, getClientIP } from "@/lib/rate-limit";
+import { majorCitiesParamsSchema, createPaginationMeta } from "@/lib/validations/city";
+import { getCitiesSnapshot } from "@/lib/cities-cache";
+import type { CityWithCount, MajorCitiesResponse } from "@/types/city";
 
 export const runtime = "nodejs";
 
-const MAJOR_LIMIT = 40;
+const MAJOR_POOL_LIMIT = 40; // isMajor-городов в справочнике
 const CONFECTIONER_POOL = 500;
 const CACHE_TTL_MS = 60_000;
 
-interface MajorCity extends CityRef {
-  confectionersCount: number;
-}
-
 interface CacheEntry {
-  cities: MajorCity[];
+  cities: CityWithCount[];
   at: number;
-  fallback: boolean;
 }
 
 let cache: CacheEntry | null = null;
-
-const CITY_COLUMNS = 'id, name, slug, region, latitude, longitude, "isMajor"';
 
 /** Кондитер обслуживает город: city === name или location.deliveryCities включает name. */
 function servesCity(city: string, location: unknown): boolean {
@@ -42,61 +42,84 @@ function servesCity(city: string, location: unknown): boolean {
     : false;
 }
 
+function apiError(status: number, code: string, message: string, headers?: Record<string, string>): NextResponse {
+  return NextResponse.json({ data: null, error: { code, message } }, { status, headers });
+}
+
 async function loadMajorCities(): Promise<CacheEntry> {
   if (cache && Date.now() - cache.at < CACHE_TTL_MS) return cache;
 
-  try {
-    const { data: rows, error } = await supabaseAdmin
-      .from("cities")
-      .select(CITY_COLUMNS)
-      .eq("isActive", true)
-      .eq("isMajor", true)
-      .order("sortOrder", { ascending: true })
-      .limit(MAJOR_LIMIT);
+  // Крупные города — из общего кэш-снапшота (сортировка sortOrder = порядок
+  // населённости, затем имя; ТЗ контракта)
+  const cities = (await getCitiesSnapshot())
+    .filter((c) => c.isMajor)
+    .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999) || a.name.localeCompare(b.name, "ru"))
+    .slice(0, MAJOR_POOL_LIMIT)
+    .map((c) => ({ ...c, confectionersCount: 0 }));
 
-    if (error) throw new Error(error.message);
+  // Счётчики кондитеров: только верифицированные (публичная витрина)
+  const { data: confRows } = await supabaseAdmin
+    .from("confectioners")
+    .select("city, location")
+    .eq("verified", true)
+    .eq("verificationStatus", "approved")
+    .limit(CONFECTIONER_POOL);
 
-    const cities = (rows || []).map(normalizeCityRow);
+  const confs = confRows || [];
+  const withCounts = cities.map((c) => ({
+    ...c,
+    confectionersCount: confs.filter(
+      (k: { city?: string; location?: unknown }) =>
+        (k.city || "").toLowerCase() === c.name.toLowerCase() || servesCity(c.name, k.location)
+    ).length,
+  }));
 
-    // Счётчики кондитеров: только верифицированные (public.confectioners)
-    const { data: confRows } = await supabaseAdmin
-      .from("confectioners")
-      .select("city, location")
-      .eq("verified", true)
-      .eq("verificationStatus", "approved")
-      .limit(CONFECTIONER_POOL);
-
-    const confs = confRows || [];
-    const withCounts: MajorCity[] = cities.map((c) => ({
-      ...c,
-      confectionersCount: confs.filter(
-        (k: { city?: string; location?: unknown }) =>
-          (k.city || "").toLowerCase() === c.name.toLowerCase() || servesCity(c.name, k.location)
-      ).length,
-    }));
-
-    cache = { cities: withCounts, at: Date.now(), fallback: false };
-    return cache;
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.warn("[cities/major] degraded (fallback Москва):", message);
-    // Fail-soft: селектор должен открываться даже при деградации БД
-    return {
-      cities: [{ ...FALLBACK_CITY, confectionersCount: 0 }],
-      at: Date.now(),
-      fallback: true,
-    };
-  }
+  cache = { cities: withCounts, at: Date.now() };
+  return cache;
 }
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const ip = getClientIP(request);
-  const blocked = await enforceRateLimit(request, `cities-major:${ip}`, 30, 60_000);
-  if (blocked) return blocked as NextResponse;
+  const rl = await rateLimit({ key: `cities-major:${ip}`, limit: 60, windowMs: 60_000 });
+  if (!rl.success) {
+    return apiError(429, "RATE_LIMITED", `Превышен лимит 60 запросов/мин. Повторите через ${rl.retryAfterSec} с.`, {
+      "Retry-After": String(rl.retryAfterSec),
+      "X-RateLimit-Remaining": "0",
+    });
+  }
 
-  const entry = await loadMajorCities();
-  return NextResponse.json(
-    { cities: entry.cities, fallback: entry.fallback },
-    { headers: { "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300" } }
-  );
+  const { searchParams } = new URL(request.url);
+  const parsed = majorCitiesParamsSchema.safeParse({
+    page: searchParams.get("page") ?? undefined,
+    limit: searchParams.get("limit") ?? undefined,
+  });
+  if (!parsed.success) {
+    const message = parsed.error.issues[0]?.message || "Невалидные параметры пагинации";
+    return apiError(400, "BAD_REQUEST", message);
+  }
+  const { page, limit } = parsed.data;
+
+  try {
+    const entry = await loadMajorCities();
+    const from = (page - 1) * limit;
+    const cities = entry.cities.slice(from, from + limit);
+
+    const response: MajorCitiesResponse = {
+      data: cities,
+      meta: createPaginationMeta(entry.cities.length, page, limit),
+    };
+    return NextResponse.json(response, {
+      headers: {
+        "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600",
+      },
+    });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn("[cities/major] degraded:", message);
+    // Fail-soft: пустой список — селектор откроется без крупных городов
+    return NextResponse.json({
+      data: [],
+      meta: createPaginationMeta(0, page, limit),
+    });
+  }
 }

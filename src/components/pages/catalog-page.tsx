@@ -18,6 +18,7 @@ import { AiCompareDialog } from "@/components/ai/ai-compare-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { AiSearchFilters } from "@/lib/ai-search-types";
 import { CATEGORIES } from "@/lib/mock-data";
+import { confectionerServesCity } from "@/lib/finance";
 import { useLiveProducts } from "@/lib/supabase/use-marketplace";
 import { isDemoVitrineMode, selectVitrineProducts } from "@/lib/vitrine-products";
 import { productMatchesPaymentFilter, PAYMENT_METHOD_INFO } from "@/lib/finance";
@@ -62,6 +63,8 @@ export function CatalogPage() {
   const navigate = useAppStore((s) => s.navigate);
   const storeProducts = useAppStore((s) => s.products);
   const confectioners = useAppStore((s) => s.confectioners);
+  // ТЗ «Город-селектор» §3.4: выбранный город влияет на выдачу каталога
+  const userCity = useAppStore((s) => s.userCity);
   const nav = useAppStore((s) => s.nav);
 
   // ZV31-017: витрина рендерит только live-данные /api/products.
@@ -246,6 +249,32 @@ export function CatalogPage() {
     }
     return result;
   }, [products, searchQuery, activeCategory, priceRange, selectedConfectioners, onlyHit, paymentFilters, tasteFilters, minRating, confectioners, sortBy, aiServings, aiKeywords, aiExclude, maxPrice, occasion, restrictions, servingsMin]);
+
+  // ТЗ «Город-селектор» §3.4/§6: смена города обновляет выдачу БЕЗ перезагрузки.
+  // Неразрушающе: товары кондитеров, обслуживающих выбранный город, поднимаются
+  // в начало (остальные остаются — каталог не пустеет в малых городах, ТЗ §5).
+  const cityServingIds = useMemo(() => {
+    if (!userCity) return null;
+    const set = new Set<string>();
+    confectioners.forEach((c) => {
+      if (confectionerServesCity(c, userCity)) set.add(c.id);
+    });
+    return set.size > 0 ? set : null;
+  }, [confectioners, userCity]);
+
+  const orderedByCity = useMemo(() => {
+    if (!cityServingIds) return filtered;
+    return [...filtered].sort(
+      (a, b) =>
+        Number(cityServingIds.has(b.confectionerId)) -
+        Number(cityServingIds.has(a.confectionerId))
+    );
+  }, [filtered, cityServingIds]);
+
+  const cityProductsCount = useMemo(() => {
+    if (!cityServingIds) return 0;
+    return filtered.filter((p) => cityServingIds.has(p.confectionerId)).length;
+  }, [filtered, cityServingIds]);
 
   // Честные состояния витрины (по образцу recipes-catalog / корзины):
   //   loading → skeleton; ошибка → сообщение + «Повторить»;
@@ -622,7 +651,7 @@ export function CatalogPage() {
         <p className="text-muted-foreground">
           {isInitialLoading
             ? "Загружаем каталог…"
-            : `${filtered.length} ${filtered.length === 1 ? "товар" : "товаров"} от ${confectioners.length} кондитеров по всей России`}
+            : `${filtered.length} ${filtered.length === 1 ? "товар" : "товаров"} от ${confectioners.length} кондитеров${userCity && cityProductsCount > 0 ? ` · ${cityProductsCount} с доставкой в ваш город — ${userCity}` : " по всей России"}`}
         </p>
       </div>
 
@@ -853,7 +882,7 @@ export function CatalogPage() {
             </Card>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-4">
-              {filtered.map((p) => (
+              {orderedByCity.map((p) => (
                 <ProductCard
                   key={p.id}
                   product={p}

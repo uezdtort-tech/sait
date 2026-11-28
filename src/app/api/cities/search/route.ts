@@ -1,110 +1,104 @@
 /**
- * GET /api/cities/search?q=каз — поиск городов с автодополнением (ТЗ §3.5).
+ * GET /api/cities/search?q=каз&page=1&limit=10 — поиск городов (контракт v1.0).
  *
- * Логика:
- *   1. q >= 2 символов (иначе пустой результат — мгновенный отклик).
- *   2. Основной запрос: ILIKE по name/slug (prefix/подстрока).
- *   3. Транслит: латиница → кириллица, второй ILIKE («kazan» → «казан…»).
- *   4. Опечатки: если точных совпадений нет — fuzzy-фолбэк по Левенштейну
- *      (порог 2 для q<=5 символов, иначе 3) по активным городам.
- *   5. Сортировка: крупные сначала (isMajor desc, sortOrder asc), затем по имени.
+ * Ответ: ApiResponse<City[]> + meta: CitiesSearchMeta
+ *   { data: City[], meta: { page, limit, total, totalPages, hasNextPage,
+ *     hasPrevPage, query } }
  *
- * Только активные города (isActive=true). Лимит 10.
- * Rate limit: 60 запросов/мин с IP (подбор автодополнения — частые запросы).
+ * Ошибки:
+ *   400 BAD_REQUEST  — пустой q / невалидная пагинация (Zod)
+ *   429 RATE_LIMITED — превышен лимит 60 запросов/мин с IP
+ *
+ * Логика поиска (ТЗ §3.5) — фильтрация в JS по кэш-снапшоту (60с):
+ *   1. Подстрока без учёта регистра: name ИЛИ slug (JS toLowerCase —
+ *      корректно фолдит кириллицу в ЛЮБОЙ локали PG; ILIKE в embedded-PG с
+ *      локалью `C` кириллицу не фолдит — см. cities-cache.ts).
+ *   2. Транслит: латиница → кириллица («kazan» → «казан…»).
+ *   3. Опечатки: если подстрок нет — fuzzy по Левенштейну (порог 2/3).
+ *   4. Сортировка: крупные (isMajor) сначала, затем sortOrder, имя.
+ *
+ * Производительность: справочник ~сотни строк; JS-фильтр < 1мс, снапшот
+ * кэшируется 60с. Ответ целиком < 150–200 мс (контракт владельца).
  */
 import { NextRequest, NextResponse } from "next/server";
-import { supabaseAdmin } from "@/lib/supabase/admin";
-import { enforceRateLimit, getClientIP } from "@/lib/rate-limit";
-import {
-  CityRef,
-  FALLBACK_CITY,
-  escapeIlike,
-  hasLatin,
-  levenshtein,
-  normalizeCityRow,
-  sanitizeCityQuery,
-  translitToCyrillic,
-} from "@/lib/cities";
+import { rateLimit, getClientIP } from "@/lib/rate-limit";
+import { citiesSearchParamsSchema, createPaginationMeta } from "@/lib/validations/city";
+import { getCitiesSnapshot } from "@/lib/cities-cache";
+import type { CitiesSearchResponse, City } from "@/types/city";
+import { hasLatin, levenshtein, sanitizeCityQuery, translitToCyrillic } from "@/lib/cities";
 
 export const runtime = "nodejs";
 
-const SEARCH_LIMIT = 10;
-const FUZZY_POOL_LIMIT = 600; // активных городов в справочнике заведомо меньше
+const SEARCH_HARD_LIMIT = 30; // контракт: limit max 30
 
-const CITY_COLUMNS = 'id, name, slug, region, latitude, longitude, "isMajor"';
-
-function sortByMajorThenName(a: CityRef, b: CityRef): number {
-  const majorDiff = Number(b.isMajor === true) - Number(a.isMajor === true);
+function rank(a: City, b: City): number {
+  const majorDiff = Number(b.isMajor) - Number(a.isMajor);
   if (majorDiff !== 0) return majorDiff;
   return a.name.localeCompare(b.name, "ru");
 }
 
+function apiError(status: number, code: string, message: string, headers?: Record<string, string>): NextResponse {
+  return NextResponse.json({ data: null, error: { code, message } }, { status, headers });
+}
+
 export async function GET(request: NextRequest): Promise<NextResponse> {
+  const ip = getClientIP(request);
+
+  // Rate limit: 60/мин с IP (контракт владельца §5)
+  const rl = await rateLimit({ key: `cities-search:${ip}`, limit: 60, windowMs: 60_000 });
+  if (!rl.success) {
+    return apiError(429, "RATE_LIMITED", `Превышен лимит 60 запросов/мин. Повторите через ${rl.retryAfterSec} с.`, {
+      "Retry-After": String(rl.retryAfterSec),
+      "X-RateLimit-Remaining": "0",
+    });
+  }
+
+  // Валидация параметров (Zod, контракт)
+  const { searchParams } = new URL(request.url);
+  const parsed = citiesSearchParamsSchema.safeParse({
+    q: searchParams.get("q") ?? "",
+    page: searchParams.get("page") ?? undefined,
+    limit: searchParams.get("limit") ?? undefined,
+  });
+  if (!parsed.success) {
+    const message = parsed.error.issues[0]?.message || "Невалидные параметры запроса";
+    return apiError(400, "BAD_REQUEST", message);
+  }
+
+  const q = sanitizeCityQuery(parsed.data.q).slice(0, 100);
+  const page = parsed.data.page;
+  const limit = Math.min(parsed.data.limit, SEARCH_HARD_LIMIT);
+  const from = (page - 1) * limit;
+
+  if (q.length === 0) {
+    return apiError(400, "BAD_REQUEST", "Query is required");
+  }
+
   try {
-    const ip = getClientIP(request);
-    const blocked = await enforceRateLimit(request, `cities-search:${ip}`, 60, 60_000);
-    if (blocked) return blocked as NextResponse;
+    const snapshot = await getCitiesSnapshot();
+    const ql = q.toLowerCase();
+    const qTranslit = hasLatin(q) ? translitToCyrillic(q).toLowerCase() : null;
+    const maxDist = ql.length <= 5 ? 2 : 3;
 
-    const { searchParams } = new URL(request.url);
-    const raw = searchParams.get("q") || "";
-    const q = sanitizeCityQuery(raw).slice(0, 64);
+    // 1. Подстрока (регистронезависимо, JS-фолдинг — любой locale PG)
+    let matched = snapshot.filter((c) => {
+      const name = c.name.toLowerCase();
+      const slug = c.slug.toLowerCase();
+      if (name.includes(ql) || slug.includes(ql)) return true;
+      // Прямой поиск латиницей по slug уже покрыт выше; кириллическую
+      // транслитерацию ищем только если запрос латинский (см. 1a)
+      return false;
+    });
 
-    if (q.length < 2) {
-      return NextResponse.json({ cities: [], query: q });
+    // 1a. Транслит: если латинский запрос не дал прямых совпадений — ищем
+    //     транслитерацию («kazan» → «казан…»)
+    if (matched.length === 0 && qTranslit !== null) {
+      matched = snapshot.filter((c) => c.name.toLowerCase().includes(qTranslit));
     }
 
-    const like = `%${escapeIlike(q.toLowerCase())}%`;
-
-    // 2. Основной ILIKE-запрос (name ИЛИ slug)
-    const { data: direct, error: directError } = await supabaseAdmin
-      .from("cities")
-      .select(CITY_COLUMNS)
-      .eq("isActive", true)
-      .or(`name.ilike.${like},slug.ilike.${like}`)
-      .order("isMajor", { ascending: false })
-      .order("sortOrder", { ascending: true })
-      .order("name", { ascending: true })
-      .limit(SEARCH_LIMIT);
-
-    if (directError) {
-      console.warn("[cities/search] query error:", directError.message);
-      // Fail-soft (контракт витрины): отдаём фолбэк-город вместо 500,
-      // чтобы селектор оставался работоспособным при деградации БД.
-      return NextResponse.json({ cities: [FALLBACK_CITY], query: q, fallback: true });
-    }
-
-    let cities: CityRef[] = (direct || []).map(normalizeCityRow);
-
-    // 3. Транслит: латинский запрос мог не совпасть с кириллическим name
-    if (cities.length === 0 && hasLatin(q)) {
-      const cyr = translitToCyrillic(q);
-      if (cyr && cyr !== q.toLowerCase()) {
-        const cyrLike = `%${escapeIlike(cyr)}%`;
-        const { data: translitRows } = await supabaseAdmin
-          .from("cities")
-          .select(CITY_COLUMNS)
-          .eq("isActive", true)
-          .ilike("name", cyrLike)
-          .order("isMajor", { ascending: false })
-          .order("sortOrder", { ascending: true })
-          .order("name", { ascending: true })
-          .limit(SEARCH_LIMIT);
-        cities = (translitRows || []).map(normalizeCityRow);
-      }
-    }
-
-    // 4. Опечатки: fuzzy-фолбэк по Левенштейну среди активных городов
-    if (cities.length === 0) {
-      const { data: pool } = await supabaseAdmin
-        .from("cities")
-        .select(CITY_COLUMNS)
-        .eq("isActive", true)
-        .limit(FUZZY_POOL_LIMIT);
-
-      const rows = (pool || []).map(normalizeCityRow);
-      const ql = q.toLowerCase();
-      const maxDist = ql.length <= 5 ? 2 : 3;
-      const scored = rows
+    // 2. Опечатки: fuzzy-фолбэк по Левенштейну (если подстрок нет)
+    if (matched.length === 0) {
+      matched = snapshot
         .map((c) => ({
           city: c,
           dist: Math.min(
@@ -113,21 +107,29 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
           ),
         }))
         .filter((s) => s.dist <= maxDist)
-        .sort((a, b) => a.dist - b.dist || sortByMajorThenName(a.city, b.city))
-        .slice(0, SEARCH_LIMIT);
-      cities = scored.map((s) => s.city);
+        .sort((a, b) => a.dist - b.dist || rank(a.city, b.city))
+        .slice(0, SEARCH_HARD_LIMIT)
+        .map((s) => s.city);
+    } else {
+      matched = matched.sort(rank);
     }
 
-    return NextResponse.json(
-      { cities, query: q },
-      { headers: { "Cache-Control": "private, no-store" } }
-    );
+    // 3. Пагинация в JS (список мал; total честный по всему результату)
+    const total = matched.length;
+    const cities = matched.slice(from, from + limit);
+
+    const response: CitiesSearchResponse = {
+      data: cities,
+      meta: { ...createPaginationMeta(total, page, limit), query: q },
+    };
+    return NextResponse.json(response, {
+      headers: {
+        "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600",
+      },
+    });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
     console.error("[cities/search] exception:", message);
-    return NextResponse.json(
-      { cities: [FALLBACK_CITY], fallback: true, error: "Внутренняя ошибка", detail: message },
-      { status: 500 }
-    );
+    return apiError(500, "INTERNAL", "Внутренняя ошибка");
   }
 }

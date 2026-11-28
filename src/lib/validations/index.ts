@@ -4,3 +4,4 @@ export * from "./product";
 export * from "./payment";
 export * from "./chat";
 export * from "./review";
+export * from "./city";

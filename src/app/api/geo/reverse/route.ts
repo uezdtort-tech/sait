@@ -1,107 +1,114 @@
 /**
- * POST /api/geo/reverse — обратное геокодирование: lat,lng → город (ТЗ §4.2).
+ * POST /api/geo/reverse — обратное геокодирование (контракт v1.0, ТЗ §4.2).
  *
- * Приоритет 2 в цепочке определения города: пользователь разрешил
- * Geolocation API — переводим координаты в город справочника.
+ * Body: { latitude: number, longitude: number }
+ *
+ * Ответ: ApiResponse<ReverseGeoData>
+ *   найден:          200 { data: { city, distance, source: 'geolocation' } }
+ *   не найден:       404 { data: { city: null,
+ *                                   nearest: CityWithDistance,
+ *                                   source: 'geolocation' } }
+ *   невалидное тело: 400 { data: null, error: { code: 'BAD_REQUEST', message } }
+ *
+ * Порог «не найден»: ближайший город дальше 50 км (областные/сельские точки).
+ * Клиент (useDetectCity) в случае 404 предлагает nearest с пометкой
+ * «ближайший город» — ТЗ §5 «Город не найден в базе → ближайший крупный».
  *
  * Реализация: offline-ближайший город из справочника cities (haversine).
  * Осознанное решение вместо внешнего геокодера (Nominatim/Yandex):
- *   - без внешних зависимостей и утечки координат пользователя наружу
- *     (приватность, GDPR-дружелюбно);
- *   - детерминированно работает в self-hosted/sandbox-окружениях без интернета;
- *   - справочник ~сотни строк — расчёт мгновенный.
- * Точность достаточна для задачи (выбор города, не дома).
- *
- * Тело: { lat: number, lng: number } (JSON).
- * Ответ: { city, distanceKm, approximate } — approximate=true, если ближайший
- * город дальше 50 км (пограничные случаи показываем с пометкой в баннере).
- * Валидация входа + rate limit 30/мин.
+ *   - координаты пользователя не покидают сервер (приватность);
+ *   - детерминированно работает в self-hosted/sandbox без интернета;
+ *   - справочник ~сотни строк — расчёт < 5 мс.
+ * Rate limit: 30/мин с IP.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { supabaseAdmin } from "@/lib/supabase/admin";
-import { enforceRateLimit, getClientIP } from "@/lib/rate-limit";
-import { CityRef, FALLBACK_CITY, haversineKm, normalizeCityRow } from "@/lib/cities";
+import { rateLimit, getClientIP } from "@/lib/rate-limit";
+import { reverseGeoBodySchema } from "@/lib/validations/city";
+import { getCitiesSnapshot } from "@/lib/cities-cache";
+import type { City, ReverseGeoResponse } from "@/types/city";
+import { FALLBACK_CITY, haversineKm } from "@/lib/cities";
 
 export const runtime = "nodejs";
 
-const CITY_COLUMNS = 'id, name, slug, region, latitude, longitude, "isMajor"';
-const POOL_LIMIT = 1000;
-const APPROX_THRESHOLD_KM = 50;
+const NOT_FOUND_THRESHOLD_KM = 50;
+
+function apiError(status: number, code: string, message: string): NextResponse {
+  return NextResponse.json({ data: null, error: { code, message } }, { status });
+}
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
   const ip = getClientIP(request);
-  const blocked = await enforceRateLimit(request, `geo-reverse:${ip}`, 30, 60_000);
-  if (blocked) return blocked as NextResponse;
+  const rl = await rateLimit({ key: `geo-reverse:${ip}`, limit: 30, windowMs: 60_000 });
+  if (!rl.success) {
+    return apiError(429, "RATE_LIMITED", `Превышен лимит 30 запросов/мин. Повторите через ${rl.retryAfterSec} с.`);
+  }
 
-  let body: { lat?: unknown; lng?: unknown };
+  let rawBody: unknown;
   try {
-    body = await request.json();
+    rawBody = await request.json();
   } catch {
-    return NextResponse.json({ error: "Ожидается JSON: { lat, lng }" }, { status: 400 });
+    return apiError(400, "BAD_REQUEST", "Ожидается JSON: { latitude, longitude }");
   }
 
-  const lat = typeof body.lat === "number" ? body.lat : Number(body.lat);
-  const lng = typeof body.lng === "number" ? body.lng : Number(body.lng);
-
-  if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
-    return NextResponse.json(
-      { error: "Некорректные координаты: lat ∈ [-90,90], lng ∈ [-180,180]" },
-      { status: 400 }
-    );
+  // Клиенты могут прислать lat/lng-алиасы — нормализуем до контракта
+  const bodyObj = (rawBody ?? {}) as Record<string, unknown>;
+  const candidate = {
+    latitude: bodyObj.latitude ?? bodyObj.lat,
+    longitude: bodyObj.longitude ?? bodyObj.lng,
+  };
+  const parsed = reverseGeoBodySchema.safeParse(candidate);
+  if (!parsed.success) {
+    const message = parsed.error.issues[0]?.message || "Некорректные координаты: latitude ∈ [-90,90], longitude ∈ [-180,180]";
+    return apiError(400, "BAD_REQUEST", message);
   }
+  const { latitude: lat, longitude: lng } = parsed.data;
 
   try {
-    const { data: pool, error } = await supabaseAdmin
-      .from("cities")
-      .select(CITY_COLUMNS)
-      .eq("isActive", true)
-      .not("latitude", "is", null)
-      .not("longitude", "is", null)
-      .limit(POOL_LIMIT);
+    const snapshot = await getCitiesSnapshot();
 
-    if (error) throw new Error(error.message);
-
-    const rows = (pool || []).map(normalizeCityRow);
-    if (rows.length === 0) {
-      return NextResponse.json({
-        city: FALLBACK_CITY,
-        distanceKm: null,
-        approximate: true,
-        reason: "empty-directory",
-      });
-    }
-
-    let nearest: { city: CityRef; km: number } | null = null;
-    for (const c of rows) {
+    let nearest: { city: City; km: number } | null = null;
+    for (const c of snapshot) {
       if (typeof c.latitude !== "number" || typeof c.longitude !== "number") continue;
       const km = haversineKm(lat, lng, c.latitude, c.longitude);
       if (!nearest || km < nearest.km) nearest = { city: c, km };
     }
 
     if (!nearest) {
-      return NextResponse.json({
-        city: FALLBACK_CITY,
-        distanceKm: null,
-        approximate: true,
-        reason: "no-coordinates",
-      });
+      // Справочник пуст/деградировал — fail-soft: фолбэк-город без distance
+      const response: ReverseGeoResponse = {
+        data: { city: FALLBACK_CITY, source: "geolocation" },
+        meta: { approximate: true, reason: "directory-unavailable" },
+      };
+      return NextResponse.json(response);
     }
 
-    return NextResponse.json({
-      city: nearest.city,
-      distanceKm: nearest.km,
-      approximate: nearest.km > APPROX_THRESHOLD_KM,
-      source: "nearest-city",
-    });
+    if (nearest.km > NOT_FOUND_THRESHOLD_KM) {
+      // Контракт «город не найден»: 404 + ближайший (клиент предложит его)
+      const response: ReverseGeoResponse = {
+        data: {
+          city: null,
+          nearest: { ...nearest.city, distance: nearest.km },
+          source: "geolocation",
+        },
+      };
+      return NextResponse.json(response, { status: 404 });
+    }
+
+    const response: ReverseGeoResponse = {
+      data: {
+        city: nearest.city,
+        distance: nearest.km,
+        source: "geolocation",
+      },
+    };
+    return NextResponse.json(response);
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
-    console.warn("[geo/reverse] degraded (fallback Москва):", message);
-    // Fail-soft: цепочка определения города не должна падать на деградации БД
-    return NextResponse.json({
-      city: FALLBACK_CITY,
-      distanceKm: null,
-      approximate: true,
-      reason: "directory-unavailable",
-    });
+    console.warn("[geo/reverse] degraded:", message);
+    const response: ReverseGeoResponse = {
+      data: { city: FALLBACK_CITY, source: "geolocation" },
+      meta: { approximate: true, reason: "directory-unavailable" },
+    };
+    return NextResponse.json(response);
   }
 }
