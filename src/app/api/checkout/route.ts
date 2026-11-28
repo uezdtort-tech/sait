@@ -26,6 +26,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { APP_URL } from "@/lib/app-url";
 import { z } from "zod";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { invokeInternalEdgeFunction } from "@/lib/supabase/edge-functions";
@@ -845,7 +846,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       const paymentResult = await createPayment({
         amount: total, // рубли
         description: `Заказ ${order.number} — кондитерский маркетплейс «Уездный кондитер»`,
-        returnUrl: `${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/checkout/success?orderId=${order.id}`,
+        returnUrl: `${APP_URL}/checkout/success?orderId=${order.id}`,
         orderId: order.id,
       });
 

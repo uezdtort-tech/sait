@@ -15,6 +15,7 @@
  *   • Type-safe interfaces для всех возвращаемых данных.
  */
 import { NextRequest, NextResponse } from "next/server";
+import { APP_URL } from "@/lib/app-url";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { handleRouteError } from "@/lib/http-helpers";
 
@@ -124,7 +125,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       app: {
         name: "Кондитера",
         description: "Уездный кондитер — от торта до сладкого стола",
-        url: process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000",
+        url: APP_URL,
       },
     });
   } catch (error) {

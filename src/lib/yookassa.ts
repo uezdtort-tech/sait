@@ -7,6 +7,8 @@
 // 3. Укажите их в .env: YOOKASSA_SHOP_ID, YOOKASSA_SECRET_KEY
 // 4. Настройте webhook в личном кабинете на URL: /api/payment/webhook
 
+import { APP_URL } from "@/lib/app-url";
+
 const YOOKASSA_SHOP_ID = process.env.YOOKASSA_SHOP_ID || "test_shop";
 const YOOKASSA_SECRET_KEY =
   process.env.YOOKASSA_SECRET_KEY || "test_secret";
@@ -112,7 +114,7 @@ export async function createPayment(
         amount: { value: data.amount.toFixed(2), currency: "RUB" },
         confirmation: {
           type: "redirect",
-          confirmation_url: `${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/checkout?mock_payment=${data.orderId}`,
+          confirmation_url: `${APP_URL}/checkout?mock_payment=${data.orderId}`,
         },
         metadata: { orderId: data.orderId, ...data.metadata },
         created_at: new Date().toISOString(),

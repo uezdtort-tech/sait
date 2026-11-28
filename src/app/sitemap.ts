@@ -16,9 +16,9 @@
  * slug-роута — источником станет таблица recipe_marketplace.
  */
 import type { MetadataRoute } from "next";
+import { APP_URL } from "@/lib/app-url";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 
-const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
 
 // ISR: перегенерация sitemap раз в минуту (v3 ТЗ, Medium-16).
 // Без revalidate Next.js кэширует sitemap.ts как статический route —
@@ -75,14 +75,16 @@ async function fetchVerifiedConfectioners(): Promise<{ id: string; slug: string;
 }
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const now = new Date();
   const entries: MetadataRoute.Sitemap = [];
 
-  // 1. Статичные страницы
+  // 1. Статичные страницы.
+  // Аудит 2026-11-28 (#7): у статичных страниц нет честной per-entity даты —
+  // раньше всем 24 URL ставился один и тот же lastmod (= момент генерации),
+  // что обесценивает сигнал для поисковиков. lastmod НЕ отдаём вовсе:
+  // по RFC/рекомендациям Google отсутствие lastmod лучше неверного.
   for (const page of STATIC_PAGES) {
     entries.push({
       url: `${APP_URL}/${page.path}`,
-      lastModified: now,
       changeFrequency: page.changeFreq,
       priority: page.priority,
     });
@@ -100,7 +102,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       if (!c?.slug) continue;
       entries.push({
         url: `${APP_URL}/confectioners/${c.slug}`,
-        lastModified: c.updatedAt ? new Date(c.updatedAt) : now,
+        // Честный per-entity lastmod: только реальный updatedAt профиля;
+        // без него lastmod не отдаём (раньше подставлялся общий now).
+        ...(c.updatedAt ? { lastModified: new Date(c.updatedAt) } : {}),
         changeFrequency: "weekly" as const,
         priority: 0.7,
       });

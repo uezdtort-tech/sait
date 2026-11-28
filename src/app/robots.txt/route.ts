@@ -12,7 +12,7 @@
  * Preview-хост (space-z.ai): полностью закрыт от индексации (этап 9 §5.2).
  */
 
-const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+import { APP_URL } from "@/lib/app-url";
 
 /**
  * Этап 9 §5.2 (SEO): preview-окружение НЕ индексируется, пока владелец не

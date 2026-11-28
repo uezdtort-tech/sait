@@ -18,6 +18,7 @@
  *  - через @/lib/chat-automation: sendPaymentReminder
  */
 import { NextRequest, NextResponse } from "next/server";
+import { APP_URL } from "@/lib/app-url";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { verifyCronSecret, cronUnauthorized } from "@/lib/cron-auth";
 import { sendPaymentReminder } from "@/lib/chat-automation";
@@ -89,7 +90,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
     // Записать статус в cron-status (non-blocking)
     try {
-      await fetch(`${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/api/cron/status`, {
+      await fetch(`${APP_URL}/api/cron/status`, {
         method: "POST",
         headers: {
           "X-Cron-Secret": process.env.CRON_SECRET || "",

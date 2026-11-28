@@ -1556,8 +1556,34 @@ function CreateProductDialog({ onClose }: { onClose: () => void }) {
               body: fd,
             });
             if (mres.ok) {
-              const m = (await mres.json().catch(() => null)) as { url?: string } | null;
+              const m = (await mres.json().catch(() => null)) as
+                | { id?: string; url?: string; status?: string }
+                | null;
               if (m?.url) uploadedPhotoUrls.push(m.url);
+              // Создающий — ADMIN/SUPER_ADMIN (доступ к диалогу ограничен
+              // canPublish), т.е. он же модератор: сразу одобряем фото, чтобы
+              // оно попало в публичную карточку без отдельного цикла модерации.
+              // Неуспешное одобрение не фатально — фото останется в модерации.
+              if (m?.id) {
+                try {
+                  const ares = await csrfFetch(
+                    `/api/products/${newProductId}/media/${m.id}`,
+                    {
+                      method: "PATCH",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ action: "approve" }),
+                    }
+                  );
+                  if (!ares.ok) {
+                    console.warn(
+                      "[create-product] auto-approve failed:",
+                      ares.status
+                    );
+                  }
+                } catch (approveErr) {
+                  console.warn("[create-product] auto-approve error:", approveErr);
+                }
+              }
             } else {
               const mErr = (await mres.json().catch(() => null)) as { error?: string } | null;
               console.warn("[create-product] media upload failed:", mres.status, mErr?.error);
@@ -1711,7 +1737,8 @@ function CreateProductDialog({ onClose }: { onClose: () => void }) {
               </div>
             )}
             <p className="text-[11px] text-muted-foreground mt-1">
-              Фото попадут в карточку после модерации; первое станет обложкой.
+              Фото загрузятся сразу при создании и будут опубликованы без ожидания модерации;
+              первое станет обложкой.
             </p>
           </div>
         </div>

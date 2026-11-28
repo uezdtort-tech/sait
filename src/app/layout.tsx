@@ -16,6 +16,7 @@ import { AIAssistantWidget } from "@/components/ai/ai-assistant-widget";
 // П.24: Schema.org — Organization и WebSite на каждой странице
 import { siteConfig } from "@/lib/site-config";
 import { JsonLd, organizationJsonLd, websiteJsonLd } from "@/lib/schema-org";
+import { APP_URL } from "@/lib/app-url";
 
 // Brokgauz & Efron Italic — фирменный шрифт заголовков «Уездного кондитера»
 // (классическая русская энциклопедическая антиква, дарит аутентичный
@@ -61,12 +62,11 @@ const geistMono = Geist_Mono({
 const METRIKA_ID = process.env.NEXT_PUBLIC_YANDEX_METRIKA_ID || "";
 
 export const metadata: Metadata = {
-  // SEO: в production без NEXT_PUBLIC_APP_URL раньше подставлялся localhost:3000 —
-  // og:image/social-превью ломались (баг найден UI-аудитом прода 2026-11-26).
-  metadataBase: new URL(
-    process.env.NEXT_PUBLIC_APP_URL ||
-      (process.env.NODE_ENV === "production" ? "https://conditera.ru" : "http://localhost:3000")
-  ),
+  // SEO: единый источник абсолютного URL — src/lib/app-url.ts.
+  // Аудит 2026-11-28 (#2): env-переменная имела приоритет над prod-защитой,
+  // из-за чего без заданной переменной schema.org/og-URL уезжали на localhost.
+  // Теперь: env → если нет, prod = https://conditera.ru, dev = localhost.
+  metadataBase: new URL(APP_URL),
   manifest: "/manifest.webmanifest",
   title: `${siteConfig.name} — от торта до сладкого стола`,
   description: siteConfig.description,
@@ -101,6 +101,14 @@ export const metadata: Metadata = {
     images: ["/logo.png"],
   },
 };
+
+// Аудит 2026-11-28 (#6): дефолтный Cache-Control статически сгенерированных
+// страниц — s-maxage=31536000 (год). CDN замораживает SPA-оболочку, и краулеры
+// видят вечную «Загрузку…» (наблюдалось на conditera.ru). revalidate=60 делает
+// все статические страницы ISR с s-maxage=60; подстраховка — тот же
+// Cache-Control в src/proxy.ts. Динамические маршруты (cookies/headers/API)
+// остаются динамическими, поведение не меняется.
+export const revalidate = 60;
 
 export default function RootLayout({
   children,

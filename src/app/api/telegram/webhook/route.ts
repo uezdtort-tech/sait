@@ -10,6 +10,7 @@
  *   • При любой ошибке — возвращаем 200 OK (не блокируем Telegram).
  */
 import { NextRequest, NextResponse } from "next/server";
+import { APP_URL } from "@/lib/app-url";
 import { sendTelegramMessage, BOT_COMMANDS } from "@/lib/telegram-bot";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { timingSafeEqualStr } from "@/lib/secure-compare";
@@ -75,7 +76,6 @@ const STATUS_LABELS: Record<string, string> = {
   DISPUTE: "⚠️ Спор",
 };
 
-const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "https://conditera.ru";
 
 /**
  * Проверить, является ли chatId админским.

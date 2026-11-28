@@ -149,11 +149,25 @@ function timingSafeEqual(a: string, b: string): boolean {
   return result === 0;
 }
 
-const ALLOWED_FRAME_ANCESTORS = [
+// Аудит 2026-11-28 (#3): preview-платформа (space-z.ai) и localhost —
+// только в dev-сборке. Production не должен позволять встраивание в iframe
+// со сторонних хостов.
+const IS_DEV_RUNTIME = process.env.NODE_ENV !== "production";
+const DEV_FRAME_ANCESTORS = IS_DEV_RUNTIME
+  ? ["https://*.space-z.ai", "https://space-z.ai", "http://localhost:*"]
+  : [];
+const ALLOWED_FRAME_ANCESTORS = ["'self'", ...DEV_FRAME_ANCESTORS];
+// localhost:8000 — self-hosted Supabase (GoTrue/Storage) для браузерных запросов;
+// 'unsafe-eval' — требуется Next dev (HMR/React refresh).
+const DEV_SUPABASE_HOSTS = IS_DEV_RUNTIME
+  ? ["http://localhost:8000", "http://127.0.0.1:8000"]
+  : [];
+const SCRIPT_SOURCES = [
   "'self'",
-  "https://*.space-z.ai",
-  "https://space-z.ai",
-  "http://localhost:*",
+  "'unsafe-inline'",
+  ...(IS_DEV_RUNTIME ? ["'unsafe-eval'"] : []),
+  "https://yookassa.ru",
+  "https://*.yoomoney.ru",
 ];
 
 export async function middleware(request: NextRequest) {
@@ -270,19 +284,18 @@ export async function proxy(request: NextRequest) {
   response.headers.set("Cross-Origin-Opener-Policy", "same-origin");
   response.headers.set("Cross-Origin-Resource-Policy", "same-origin");
 
-  // CSP — с разрешением iframe для preview-платформы
+  // CSP — с разрешением iframe для preview-платформы (только dev)
   if (!pathname.startsWith("/api/")) {
     response.headers.set(
       "Content-Security-Policy",
       [
         "default-src 'self'",
-        "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://yookassa.ru https://*.yoomoney.ru",
+        `script-src ${SCRIPT_SOURCES.join(" ")}`,
         "style-src 'self' 'unsafe-inline'",
         "font-src 'self' data:",
-        "img-src 'self' data: blob: http://localhost:8000 http://127.0.0.1:8000 https: https://images.unsplash.com https://i.pravatar.cc",
+        `img-src ${["'self'", "data:", "blob:", ...DEV_SUPABASE_HOSTS, "https:", "https://images.unsplash.com", "https://i.pravatar.cc"].join(" ")}`,
         "media-src 'self' data: blob:",
-        // localhost:8000 — self-hosted Supabase (GoTrue/Storage) для браузерных запросов
-        "connect-src 'self' http://localhost:8000 http://127.0.0.1:8000 https: wss: ws:",
+        `connect-src ${["'self'", ...DEV_SUPABASE_HOSTS, "https:", "wss:", "ws:"].join(" ")}`,
         "frame-src 'self' https://www.google.com",
         `frame-ancestors ${ALLOWED_FRAME_ANCESTORS.join(" ")}`,
         "form-action 'self' https://yookassa.ru https://*.yoomoney.ru",
@@ -308,6 +321,24 @@ export async function proxy(request: NextRequest) {
   ) {
     response.headers.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
     response.headers.set("Pragma", "no-cache");
+  }
+
+  // Аудит 2026-11-28 (#6): Next по умолчанию отдаёт статически
+  // prerendered HTML с Cache-Control: s-maxage=31536000 — CDN-прокси
+  // замораживают SPA-оболочку (скелет загрузки) на год, и краулеры/клиенты
+  // без JS видят только «Загрузка…». Для HTML-страниц ставим мягкое
+  // микрокэширование: CDN держит страницу минуту, stale-while-revalidate
+  // освежает в фоне. /_next/static (хешированные ассеты), robots.txt и
+  // sitemap.xml со своими правилами не трогаем.
+  if (
+    !pathname.startsWith("/api/") &&
+    pathname !== "/robots.txt" &&
+    pathname !== "/sitemap.xml"
+  ) {
+    response.headers.set(
+      "Cache-Control",
+      "public, max-age=0, s-maxage=60, stale-while-revalidate=300"
+    );
   }
 
   return response;

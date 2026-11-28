@@ -103,13 +103,18 @@ export function Footer() {
                 <Mail className="h-4 w-4" />
                 {siteConfig.supportEmail}
               </a>
-              <a
-                href={`tel:${siteConfig.phoneHref}`}
-                className="footer-link flex items-center gap-2"
-              >
-                <Phone className="h-4 w-4" />
-                {siteConfig.phone}
-              </a>
+              {/* Аудит 2026-11-28 (#5): телефон рендерится только если задан
+                  NEXT_PUBLIC_SUPPORT_PHONE — без env показываемого фейкового
+                  номера «8 (800) 000-00-00» больше нет */}
+              {siteConfig.phone && (
+                <a
+                  href={`tel:${siteConfig.phoneHref}`}
+                  className="footer-link flex items-center gap-2"
+                >
+                  <Phone className="h-4 w-4" />
+                  {siteConfig.phone}
+                </a>
+              )}
               {siteConfig.address && (
                 <div className="flex items-center gap-2 text-[oklch(0.70_0.02_65)]">
                   <MapPin className="h-4 w-4" />

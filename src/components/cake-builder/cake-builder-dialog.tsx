@@ -81,7 +81,10 @@ export function CakeBuilderDialog() {
   const calculatePrice = () => {
     // Базовая цена зависит от типа изделия
     const pt = productTypeMeta;
-    if (!pt) return 1500; // дефолт для торта
+    // Пустой конфигурации не соответствует никакая «оценка»: пока тип изделия
+    // не выбран, оценка равна 0 (раньше здесь фабриковалась базовая цена торта
+    // 1500 ₽ и диалог показал стоимость за пустой выбор).
+    if (!pt) return 0;
 
     // Базовая цена за единицу или за всё изделие
     let unitPrice = pt.priceBase;
@@ -425,14 +428,18 @@ export function CakeBuilderDialog() {
                 <Separator className="my-2" />
                 <div className="flex justify-between font-semibold">
                   <span>Оценка стоимости:</span>
-                  <span className="text-primary">
-                    {formatCurrency(regionalPrice + deliveryCost)}
-                    {regionalResult.multiplier !== 1.0 && (
-                      <span className="text-xs text-muted-foreground ml-1">
-                        ({regionalResult.multiplier > 1 ? "+" : ""}{Math.round((regionalResult.multiplier - 1) * 100)}% регион)
-                      </span>
-                    )}
-                  </span>
+                  {productTypeMeta ? (
+                    <span className="text-primary">
+                      {formatCurrency(regionalPrice + deliveryCost)}
+                      {regionalResult.multiplier !== 1.0 && (
+                        <span className="text-xs text-muted-foreground ml-1">
+                          ({regionalResult.multiplier > 1 ? "+" : ""}{Math.round((regionalResult.multiplier - 1) * 100)}% регион)
+                        </span>
+                      )}
+                    </span>
+                  ) : (
+                    <span className="text-sm font-medium text-muted-foreground">Выберите изделие</span>
+                  )}
                 </div>
               </div>
             </div>
@@ -788,7 +795,11 @@ export function CakeBuilderDialog() {
                       {cakeBuilder.comment && <span><strong>Комментарий:</strong> {cakeBuilder.comment}</span>}
                       <div className="pt-2 border-t mt-2">
                         <span className="text-muted-foreground">Оценочная стоимость: </span>
-                        <strong className="text-primary">{formatCurrency(regionalPrice + deliveryCost)}</strong>
+                        {productTypeMeta ? (
+                          <strong className="text-primary">{formatCurrency(regionalPrice + deliveryCost)}</strong>
+                        ) : (
+                          <span className="text-sm font-medium text-muted-foreground">Выберите изделие</span>
+                        )}
                       </div>
                     </div>
 
@@ -924,12 +935,18 @@ export function CakeBuilderDialog() {
                         <Badge className="bg-primary/10 text-primary text-xs">Предварительно</Badge>
                       </div>
                       <div className="font-display text-xl font-bold text-primary mt-1">
-                        {formatCurrency(regionalPrice + deliveryCost)}
-                    {regionalResult.multiplier !== 1.0 && (
-                      <span className="text-xs text-muted-foreground ml-1">
-                        ({regionalResult.multiplier > 1 ? "+" : ""}{Math.round((regionalResult.multiplier - 1) * 100)}% регион)
-                      </span>
-                    )}
+                        {productTypeMeta ? (
+                          <>
+                            {formatCurrency(regionalPrice + deliveryCost)}
+                            {regionalResult.multiplier !== 1.0 && (
+                              <span className="text-xs text-muted-foreground ml-1">
+                                ({regionalResult.multiplier > 1 ? "+" : ""}{Math.round((regionalResult.multiplier - 1) * 100)}% регион)
+                              </span>
+                            )}
+                          </>
+                        ) : (
+                          <span className="text-sm font-medium text-muted-foreground">Выберите изделие</span>
+                        )}
                         {requestDiscount && discountPercent > 0 && (
                           <span className="text-sm text-amber-600 ml-2">
                             (со скидкой {discountPercent}%: {formatCurrency(Math.max(0, Math.round((regionalPrice + deliveryCost) * (1 - discountPercent / 100))))})

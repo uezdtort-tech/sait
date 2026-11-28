@@ -9,6 +9,7 @@
  * Auth: CRON_SECRET или ADMIN
  */
 import { NextRequest, NextResponse } from "next/server";
+import { APP_URL } from "@/lib/app-url";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { getUserFromRequest } from "@/lib/auth";
 import { isAdmin } from "@/lib/role-guards";
@@ -78,8 +79,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }
 
     const { sendToChannel } = await import("@/lib/telegram-bot");
-    const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "https://conditera.ru";
-
+    
     let posted = 0;
     let failed = 0;
     const results: Array<{ postId: string; success: boolean; error?: string }> = [];

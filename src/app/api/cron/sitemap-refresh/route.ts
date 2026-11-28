@@ -11,12 +11,12 @@
  * Auth: X-Cron-Secret header (см. src/lib/cron-auth.ts).
  */
 import { NextRequest, NextResponse } from "next/server";
+import { APP_URL } from "@/lib/app-url";
 import { revalidatePath } from "next/cache";
 import { verifyCronSecret, cronUnauthorized } from "@/lib/cron-auth";
 
 export const runtime = "nodejs";
 
-const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
 
 export async function GET(req: NextRequest) {
   if (!verifyCronSecret(req)) return cronUnauthorized();

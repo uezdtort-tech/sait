@@ -20,6 +20,7 @@
  *  - суммы в рублях (orders.total — рубли).
  */
 import { NextRequest, NextResponse } from "next/server";
+import { APP_URL } from "@/lib/app-url";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { getUserFromRequest } from "@/lib/auth";
 import { createPayment, isYookassaConfigured } from "@/lib/yookassa";
@@ -92,7 +93,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const hasCancelledAttempt = priorRows.some((p) => p.status === "cancelled");
     const idempotenceKeySuffix = hasCancelledAttempt ? `:${priorRows.length}` : undefined;
 
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+    const appUrl = APP_URL;
 
     if (!isYookassaConfigured()) {
       // P1: повторная оплата из кабинета/success. Вне production, как и

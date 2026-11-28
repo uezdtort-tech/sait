@@ -209,7 +209,10 @@ export function CakeBuilderPage() {
 
   const calculatePrice = () => {
     const pt = productTypeMeta;
-    if (!pt) return 1500;
+    // Пустой конфигурации не соответствует никакая «оценка»: пока тип изделия
+    // не выбран, оценка равна 0 (раньше здесь фабриковалась базовая цена торта
+    // 1500 ₽ и карточка «Ваш заказ» показала стоимость за пустой выбор).
+    if (!pt) return 0;
     let unitPrice = pt.priceBase;
     const base = CAKE_BUILDER_OPTIONS.bases.find((b) => b.id === cakeBuilder.base);
     if (base) unitPrice += base.priceBase;
@@ -1309,11 +1312,17 @@ export function CakeBuilderPage() {
                 <div className="space-y-2">
                   <div className="flex justify-between text-sm">
                     <span className="text-muted-foreground">Оценка:</span>
-                    <span className="font-bold text-primary text-lg">
-                      {formatCurrency(regionalPrice + deliveryCost)}
-                    </span>
+                    {productTypeMeta ? (
+                      <span className="font-bold text-primary text-lg">
+                        {formatCurrency(regionalPrice + deliveryCost)}
+                      </span>
+                    ) : (
+                      <span className="text-sm font-medium text-muted-foreground">
+                        Выберите изделие
+                      </span>
+                    )}
                   </div>
-                  {regionalResult.multiplier !== 1.0 && (
+                  {productTypeMeta && regionalResult.multiplier !== 1.0 && (
                     <div className="text-xs text-muted-foreground text-right">
                       ({regionalResult.multiplier > 1 ? "+" : ""}{Math.round((regionalResult.multiplier - 1) * 100)}% регион)
                     </div>

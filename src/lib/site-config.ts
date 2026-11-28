@@ -6,20 +6,25 @@
  * Обычные переменные — только на сервере.
  */
 
+import { APP_URL } from "@/lib/app-url";
+
 export const siteConfig = {
   // === Бренд ===
   // ⚠️ Правило №1 ТЗ: бренд — всегда «Уездный кондитер» (не «Кондитера», не «Уездный»)
   name: process.env.NEXT_PUBLIC_APP_NAME || "Уездный кондитер",
   fullName: process.env.NEXT_PUBLIC_APP_NAME || "Уездный кондитер",
-  domain: process.env.NEXT_PUBLIC_APP_URL?.replace(/^https?:\/\//, "") || "conditera.ru",
-  url: process.env.NEXT_PUBLIC_APP_URL || "https://conditera.ru",
+  domain: APP_URL.replace(/^https?:\/\//, ""),
+  url: APP_URL,
 
   // === Контакты ===
   supportEmail: process.env.NEXT_PUBLIC_SUPPORT_EMAIL || "support@conditera.ru",
   infoEmail: process.env.NEXT_PUBLIC_INFO_EMAIL || "info@conditera.ru",
   privacyEmail: process.env.NEXT_PUBLIC_PRIVACY_EMAIL || "privacy@conditera.ru",
-  phone: process.env.NEXT_PUBLIC_SUPPORT_PHONE || "8 (800) 000-00-00",
-  phoneHref: process.env.NEXT_PUBLIC_SUPPORT_PHONE_HREF || "+78000000000",
+  // Аудит 2026-11-28 (#5): плейсхолдер «8 (800) 000-00-00» больше не вшит в код.
+  // Пока владелец не задал NEXT_PUBLIC_SUPPORT_PHONE/_HREF, телефон не рендерится
+  // (footer скрывает пустую строку) — показывать фейковый номер нельзя.
+  phone: process.env.NEXT_PUBLIC_SUPPORT_PHONE || "",
+  phoneHref: process.env.NEXT_PUBLIC_SUPPORT_PHONE_HREF || "",
   address: process.env.NEXT_PUBLIC_COMPANY_ADDRESS || "",
   inn: process.env.NEXT_PUBLIC_COMPANY_INN || "",
   ogrn: process.env.NEXT_PUBLIC_COMPANY_OGRN || "",

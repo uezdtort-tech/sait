@@ -17,6 +17,7 @@
  * Auth: ADMIN или SUPER_ADMIN
  */
 import { NextRequest, NextResponse } from "next/server";
+import { APP_URL } from "@/lib/app-url";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { getUserFromRequest } from "@/lib/auth";
 import { requireAnyRole } from "@/lib/role-guards";
@@ -145,7 +146,7 @@ export async function POST(request: NextRequest, { params }: RouteParams): Promi
       if (images.length > 0) {
         tgText += `\n\n📷 Фото: ${images.length}`;
       }
-      tgText += `\n\n🌐 <a href="${process.env.NEXT_PUBLIC_APP_URL || "https://conditera.ru"}/confectioners">Больше работ на «Кондитере»</a>`;
+      tgText += `\n\n🌐 <a href="${APP_URL}/confectioners">Больше работ на «Кондитере»</a>`;
 
       // Публикуем в Telegram-канал
       try {

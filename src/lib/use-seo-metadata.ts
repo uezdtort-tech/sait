@@ -16,6 +16,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { APP_URL } from "@/lib/app-url";
 
 export interface SeoMeta {
   title: string;
@@ -29,7 +30,6 @@ export interface SeoMeta {
 import { siteConfig } from "./site-config";
 
 const APP_NAME = siteConfig.name;
-const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
 
 /** Карта view → SEO-метаданные.
  *  Каждый view получает уникальный title (для Google) и описание. */

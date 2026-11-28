@@ -14,6 +14,7 @@
 // Неподдерживаемые/ненастроенные провайдеры завершаются безопасной ошибкой.
 
 import { NextRequest, NextResponse } from "next/server";
+import { APP_URL } from "@/lib/app-url";
 import { createServerClient } from "@supabase/ssr";
 import { resolveSupabaseServerUrl } from "@/lib/supabase/url";
 import { createRemoteJWKSet, jwtVerify } from "jose";
@@ -233,7 +234,7 @@ function finishRedirect(
   returnTo: string = "/dashboard",
   secureCookies = process.env.NODE_ENV === "production"
 ): NextResponse {
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+  const baseUrl = APP_URL;
   const url = new URL(error ? "/login" : returnTo, baseUrl);
   if (error) {
     url.searchParams.set("oauthError", error);

@@ -72,6 +72,7 @@ import { toast } from "sonner";
 import { AiDescriptionGenerator } from "@/components/ai/ai-description-generator";
 import { AiCardChecklist } from "@/components/ai/ai-card-checklist";
 import { ProductPricePanel } from "@/components/dashboard/product-price-panel";
+import { csrfFetch } from "@/lib/api-client";
 
 const CATEGORIES = [
   { value: "cakes", label: "Торты" },

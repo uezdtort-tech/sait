@@ -87,25 +87,45 @@ const nextConfig: NextConfig = {
     const previewNoIndexHeaders = isPreviewHost
       ? [{ key: "X-Robots-Tag", value: "noindex, nofollow" }]
       : [];
+
+    // Аудит 2026-11-28 (#3): dev-хосты живут только в dev-сборке.
+    //   localhost:8000 / 127.0.0.1:8000 — self-hosted Supabase (GoTrue/Storage
+    //   через mini-kong) для браузерных signInWithPassword/Storage-upload;
+    //   space-z.ai / localhost:* — preview-платформа (iframe песочницы);
+    //   'unsafe-eval' — требуется Next dev (HMR/React refresh).
+    // В production (NODE_ENV=production) всё это из CSP уходит.
+    const DEV_SUPABASE_HOSTS = IS_PROD
+      ? []
+      : ["http://localhost:8000", "http://127.0.0.1:8000"];
+    const DEV_FRAME_ANCESTORS = IS_PROD
+      ? []
+      : ["https://*.space-z.ai", "https://space-z.ai", "http://localhost:*"];
+    const SCRIPT_SOURCES = [
+      "'self'",
+      "'unsafe-inline'",
+      ...(IS_PROD ? [] : ["'unsafe-eval'"]),
+      "https://yookassa.ru",
+      "https://*.yoomoney.ru",
+    ];
+    const FRAME_ANCESTORS = ["'self'", ...DEV_FRAME_ANCESTORS];
     const csp = [
       "default-src 'self'",
       // Next.js требует 'unsafe-inline' для стилей в dev; в prod — nonce-based (см. ниже)
-      // Для скриптов: только 'self' + whitelist внешних доменов
-      `script-src 'self' 'unsafe-inline' 'unsafe-eval' https://yookassa.ru https://*.yoomoney.ru`,
+      // Для скриптов: только 'self' + whitelist внешних доменов ('unsafe-eval' — только dev)
+      `script-src ${SCRIPT_SOURCES.join(" ")}`,
       // Стили — только self + inline (Next.js инлайнит критичные стили)
       `style-src 'self' 'unsafe-inline'`,
       // Шрифты — только локальные (self-hosted через next/font)
       `font-src 'self' data:`,
       // Изображения — широкий whitelist для каталога
-      `img-src 'self' data: blob: http://localhost:8000 http://127.0.0.1:8000 https: https://images.unsplash.com https://i.pravatar.cc`,
+      `img-src ${["'self'", "data:", "blob:", ...DEV_SUPABASE_HOSTS, "https:", "https://images.unsplash.com", "https://i.pravatar.cc"].join(" ")}`,
       // Медиа (голосовые сообщения в чате)
       `media-src 'self' data: blob:`,
       // WebSocket (Socket.IO чат) + fetch к API
-      // localhost:8000 — self-hosted Supabase (GoTrue/Storage через mini-kong) для браузерных signInWithPassword/Storage-upload
-      `connect-src 'self' http://localhost:8000 http://127.0.0.1:8000 https: wss: ws:`,
-      // iframe — только свои + preview-платформа
+      `connect-src ${["'self'", ...DEV_SUPABASE_HOSTS, "https:", "wss:", "ws:"].join(" ")}`,
+      // iframe — только свои (+ preview-платформа в dev)
       `frame-src 'self' https://www.google.com`,
-      `frame-ancestors 'self' https://*.space-z.ai https://space-z.ai http://localhost:*`,
+      `frame-ancestors ${FRAME_ANCESTORS.join(" ")}`,
       // Запрещаем<object>, <embed> (Flash и т.п.)
       `object-src 'none'`,
       // base-uri — только свой домен (защита от base-tag injection)

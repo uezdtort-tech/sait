@@ -11,6 +11,7 @@
  *   • При сбое — 500 с message.
  */
 import { NextRequest, NextResponse } from "next/server";
+import { APP_URL } from "@/lib/app-url";
 import { setWebhook, setBotCommands, getBotInfo, sendToChannel } from "@/lib/telegram-bot";
 import { verifyCronSecret } from "@/lib/cron-auth";
 import { getUserFromRequest } from "@/lib/auth";
@@ -41,7 +42,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       throw new HttpError(503, "TELEGRAM_WEBHOOK_SECRET не задан или имеет недопустимый формат");
     }
 
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://conditera.ru";
+    const appUrl = APP_URL;
     const webhookUrl = `${appUrl}/api/telegram/webhook`;
 
     // Параллельно: проверка бота, установка webhook, установка команд

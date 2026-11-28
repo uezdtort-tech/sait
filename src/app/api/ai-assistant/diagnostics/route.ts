@@ -107,7 +107,9 @@ export async function GET(request: Request): Promise<NextResponse> {
          JOIN pg_type t ON t.oid = e.enumtypid
         WHERE t.typname='user_role' ORDER BY e.enumsortorder`
     );
-    const enumValues: string[] = enumRows.rows.map((r: { enumlabel: string }) => r.enumlabel);
+    const enumValues: string[] = enumRows.rows.map(
+      (r) => String((r as { enumlabel?: string }).enumlabel ?? "")
+    );
     const missingRoles = ROLE_CONTEXT_USED.filter((r) => !enumValues.includes(r));
 
     // 5. Profiles без auth.users (FK violation candidates)
@@ -117,7 +119,8 @@ export async function GET(request: Request): Promise<NextResponse> {
         WHERE au.id IS NULL`
     );
     // Список (до 5 штук) — для точечного ремонта
-    const orphanList = orphans.rows[0].n > 0
+    const orphanCount = (orphans.rows[0] as { n?: number } | undefined)?.n ?? 0;
+    const orphanList = orphanCount > 0
       ? await c.query(
           `SELECT p.id, p.email FROM profiles p
              LEFT JOIN auth.users au ON au.id = p.id
@@ -139,12 +142,12 @@ export async function GET(request: Request): Promise<NextResponse> {
     return {
       latencyMs,
       columns: cols.rows.map(
-        (r: { column_name: string; data_type: string }) => r.column_name
+        (r) => String((r as { column_name?: string }).column_name ?? "")
       ),
-      logsTableExists: logs.rows[0].n > 0,
+      logsTableExists: ((logs.rows[0] as { n?: number } | undefined)?.n ?? 0) > 0,
       enumValues,
       missingRoles,
-      orphanCount: orphans.rows[0].n,
+      orphanCount,
       orphanSample: orphanList.rows,
       counts: counts.rows[0],
     };

@@ -14,6 +14,7 @@
  * необходимости): { orderId, paymentUrl, paymentId, isStub? }.
  */
 import { NextRequest, NextResponse } from "next/server";
+import { APP_URL } from "@/lib/app-url";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { getUserFromRequest } from "@/lib/auth";
 import { createPayment, isYookassaConfigured } from "@/lib/yookassa";
@@ -168,7 +169,7 @@ export async function POST(
       return NextResponse.json({ error: "Платёжный шлюз не настроен" }, { status: 503 });
     }
 
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+    const appUrl = APP_URL;
     const paymentResult = await createPayment({
       amount: priceRub,
       description: `Рецепт: ${offer.title} (${order.number})`,

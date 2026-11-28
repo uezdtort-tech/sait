@@ -21,6 +21,7 @@
 //     metadata.orderId и раньше отклонялся с 400 — возвраты никогда
 //     не подтверждались.
 import { NextRequest, NextResponse } from "next/server";
+import { APP_URL } from "@/lib/app-url";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { handleRouteError } from "@/lib/http-helpers";
 import {
@@ -819,6 +820,6 @@ export async function GET() {
   return NextResponse.json({
     status: "ok",
     message: "YooKassa webhook endpoint. Настройте URL в личном кабинете YooKassa.",
-    webhookUrl: `${process.env.NEXT_PUBLIC_APP_URL || ""}/api/payment/webhook`,
+    webhookUrl: `${APP_URL}/api/payment/webhook`,
   });
 }
