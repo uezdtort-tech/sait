@@ -15,7 +15,7 @@
  */
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { MapPin, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -34,6 +34,29 @@ export function CityConfirmBanner() {
   const { detect } = useDetectCity();
   const { confirmPending, declinePending } = useChangeCity();
 
+  // Позиция: под ВСЕЙ шапкой. Высота шапки не константа — над ней живой
+  // (закрываемый) топбар, а nav-строка появляется только на lg+ — поэтому
+  // фикс-смещения (top-16/top-[108px]) ломаются: баннер уезжает ПОД nav
+  // и перекрывается липкой шапкой (клики не доходят). Меряем фактический
+  // низ <header> и держим 8px отступ; пересчёт на скролле/резайзе (топбар
+  // не sticky — при скролле шапка прилипает к 0 и баннер подтягивается).
+  const [topPx, setTopPx] = useState(112);
+  const showable = bannerOpen && status === "confirm" && !!pendingCity;
+  useEffect(() => {
+    if (!showable) return;
+    const update = () => {
+      const h = document.querySelector("header");
+      if (h) setTopPx(Math.round(h.getBoundingClientRect().bottom) + 8);
+    };
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+    return () => {
+      window.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+    };
+  }, [showable]);
+
   // ТЗ §2.1: первый визит — определить город автоматически (однократно)
   useEffect(() => {
     if (!city && !detectionDone && status === "idle") {
@@ -48,14 +71,13 @@ export function CityConfirmBanner() {
     return () => clearTimeout(t);
   }, [bannerOpen, setBannerOpen]);
 
-  const visible = bannerOpen && status === "confirm" && !!pendingCity;
-
   return (
     <AnimatePresence>
-      {/* Ниже ВСЕЙ шапки: на lg+ у header вторая nav-строка (h-11) —
-          суммарно 64+44=108px; ниже lg — только верхняя строка (64px) */}
-      {visible && pendingCity && (
-        <div className="fixed top-16 lg:top-[108px] inset-x-0 z-30 flex justify-center px-3 pointer-events-none">
+      {showable && pendingCity && (
+        <div
+          className="fixed inset-x-0 z-30 flex justify-center px-3 pointer-events-none"
+          style={{ top: topPx }}
+        >
           <motion.div
             role="status"
             aria-live="polite"

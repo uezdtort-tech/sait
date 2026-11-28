@@ -25,7 +25,13 @@ import { rateLimit, getClientIP } from "@/lib/rate-limit";
 import { citiesSearchParamsSchema, createPaginationMeta } from "@/lib/validations/city";
 import { getCitiesSnapshot } from "@/lib/cities-cache";
 import type { CitiesSearchResponse, City } from "@/types/city";
-import { hasLatin, levenshtein, sanitizeCityQuery, translitToCyrillic } from "@/lib/cities";
+import {
+  hasLatin,
+  levenshtein,
+  resolveCityAbbrev,
+  sanitizeCityQuery,
+  translitToCyrillic,
+} from "@/lib/cities";
 
 export const runtime = "nodejs";
 
@@ -80,17 +86,35 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const qTranslit = hasLatin(q) ? translitToCyrillic(q).toLowerCase() : null;
     const maxDist = ql.length <= 5 ? 2 : 3;
 
-    // 1. Подстрока (регистронезависимо, JS-фолдинг — любой locale PG)
-    let matched = snapshot.filter((c) => {
-      const name = c.name.toLowerCase();
-      const slug = c.slug.toLowerCase();
-      if (name.includes(ql) || slug.includes(ql)) return true;
-      // Прямой поиск латиницей по slug уже покрыт выше; кириллическую
-      // транслитерацию ищем только если запрос латинский (см. 1a)
-      return false;
-    });
+    let matched: City[] = [];
 
-    // 1a. Транслит: если латинский запрос не дал прямых совпадений — ищем
+    // 1a. Общепринятые сокращения — приоритет ВЫШЕ подстроки: иначе «мск»
+    //     поймаёт «Омск»/«Томск» (подстрока «мск» внутри), а пользователь
+    //     ожидает Москву. «спб»/«spb»/«нск»/«екб»/«питер»… → явный словарь.
+    {
+      const target = resolveCityAbbrev(q);
+      if (target) {
+        const aliased = snapshot.filter((c) => {
+          const n = c.name.toLowerCase();
+          return n === target || n.startsWith(target);
+        });
+        if (aliased.length > 0) matched = aliased;
+      }
+    }
+
+    // 1b. Подстрока (регистронезависимо, JS-фолдинг — любой locale PG)
+    if (matched.length === 0) {
+      matched = snapshot.filter((c) => {
+        const name = c.name.toLowerCase();
+        const slug = c.slug.toLowerCase();
+        if (name.includes(ql) || slug.includes(ql)) return true;
+        // Прямой поиск латиницей по slug уже покрыт выше; кириллическую
+        // транслитерацию ищем только если запрос латинский (см. 1c)
+        return false;
+      });
+    }
+
+    // 1c. Транслит: если латинский запрос не дал прямых совпадений — ищем
     //     транслитерацию («kazan» → «казан…»)
     if (matched.length === 0 && qTranslit !== null) {
       matched = snapshot.filter((c) => c.name.toLowerCase().includes(qTranslit));

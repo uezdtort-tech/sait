@@ -22,8 +22,9 @@
  *   4. Город из ответа сопоставляется со справочником cities.
  *
  * Параметр ?ip=1.2.3.4 — отладочный override (только публичные адреса).
- * Rate limit: 30/мин (внешний вызов дорогой). Всегда HTTP 200 (fail-soft),
- * кроме 429 — селектор не должен ломаться от недоступности геосервиса.
+ * Rate limit: 60/мин (контракт владельца: search + geo/* единый лимит).
+ * Всегда HTTP 200 (fail-soft), кроме 429 — селектор не должен ломаться
+ * от недоступности геосервиса.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { rateLimit, getClientIP } from "@/lib/rate-limit";
@@ -61,9 +62,9 @@ async function resolveCityByName(name: string): Promise<{ city: City | null; fuz
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const ip = getClientIP(request);
-  const rl = await rateLimit({ key: `geo-ip:${ip}`, limit: 30, windowMs: 60_000 });
+  const rl = await rateLimit({ key: `geo-ip:${ip}`, limit: 60, windowMs: 60_000 });
   if (!rl.success) {
-    return apiError(429, "RATE_LIMITED", `Превышен лимит 30 запросов/мин. Повторите через ${rl.retryAfterSec} с.`, {
+    return apiError(429, "RATE_LIMITED", `Превышен лимит 60 запросов/мин. Повторите через ${rl.retryAfterSec} с.`, {
       "Retry-After": String(rl.retryAfterSec),
       "X-RateLimit-Remaining": "0",
     });

@@ -19,7 +19,7 @@
  *   - координаты пользователя не покидают сервер (приватность);
  *   - детерминированно работает в self-hosted/sandbox без интернета;
  *   - справочник ~сотни строк — расчёт < 5 мс.
- * Rate limit: 30/мин с IP.
+ * Rate limit: 60/мин с IP (контракт владельца: search + geo/* единый лимит).
  */
 import { NextRequest, NextResponse } from "next/server";
 import { rateLimit, getClientIP } from "@/lib/rate-limit";
@@ -38,9 +38,9 @@ function apiError(status: number, code: string, message: string): NextResponse {
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
   const ip = getClientIP(request);
-  const rl = await rateLimit({ key: `geo-reverse:${ip}`, limit: 30, windowMs: 60_000 });
+  const rl = await rateLimit({ key: `geo-reverse:${ip}`, limit: 60, windowMs: 60_000 });
   if (!rl.success) {
-    return apiError(429, "RATE_LIMITED", `Превышен лимит 30 запросов/мин. Повторите через ${rl.retryAfterSec} с.`);
+    return apiError(429, "RATE_LIMITED", `Превышен лимит 60 запросов/мин. Повторите через ${rl.retryAfterSec} с.`);
   }
 
   let rawBody: unknown;
