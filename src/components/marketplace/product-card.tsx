@@ -238,7 +238,7 @@ export function ProductCard({ product, variant = "default", onCompare, isCompare
                 size="sm"
                 variant="outline"
                 onClick={handleCustomize}
-                className="h-11 gap-2 rounded-xl px-3"
+                className="h-11 gap-2 rounded-xl px-3 transition-transform duration-100 active:scale-[0.98]"
                 aria-label={`Настроить ${product.title}`}
               >
                 <SlidersHorizontal className="h-4 w-4" />
@@ -251,7 +251,7 @@ export function ProductCard({ product, variant = "default", onCompare, isCompare
             disabled={product.isAvailable === false}
             aria-disabled={product.isAvailable === false}
             title={product.isAvailable === false ? "Нет в наличии" : "Добавить в корзину"}
-            className="h-11 shrink-0 gap-2 rounded-xl px-4 shadow-sm"
+            className="h-11 shrink-0 gap-2 rounded-xl px-4 shadow-sm transition-transform duration-100 active:scale-[0.98]"
             aria-label="Добавить в корзину"
           >
             <ShoppingCart className="h-4 w-4" />

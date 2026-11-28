@@ -274,8 +274,20 @@ export default function Home() {
 
   return (
     <div className="min-h-screen flex flex-col bg-background">
+      {/* A11y (дизайн-ревизия 2026-11-29, п.5): skip-to-content — первый
+          фокусируемый элемент страницы. Виден только при фокусе с клавиатуры
+          (sr-only до него), уводит фокус сразу в <main>, минуя ~15 пунктов
+          навигации шапки. */}
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-primary-foreground focus:shadow-lg focus:outline-none focus:ring-2 focus:ring-ring"
+      >
+        Перейти к основному содержимому
+      </a>
       <Header />
-      <main className="flex-1">{renderView()}</main>
+      {/* tabIndex={-1}: программный фокус на контейнер по skip-ссылке
+          (программный фокус не срабатывает на не-интерактивных элементах без него) */}
+      <main id="main-content" tabIndex={-1} className="flex-1 focus:outline-none">{renderView()}</main>
       {!isDashboard && <Footer />}
 
       {/* Global overlays */}

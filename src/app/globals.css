@@ -158,6 +158,10 @@
   --color-success: oklch(0.55 0.15 145);
   --color-warning: oklch(0.75 0.15 75);
   --color-info: oklch(0.55 0.15 250);
+  /* Дизайн-ревизия 2026-11-29 (п.4.2): семантический error — вишнёво-красный
+     в OKLCH-гамме проекта (не blue/indigo); утилиты — ниже, рядом с
+     success/warning/info */
+  --color-error: oklch(0.55 0.19 25);
 
   /* Eco */
   --color-eco: oklch(0.45 0.12 145);
@@ -1103,10 +1107,19 @@ h3, h4 {
 .bg-eco-light { background-color: var(--color-eco-light); }
 .border-eco\/30 { border-color: var(--color-eco) !important; opacity: 0.3; }
 
-/* ===== Success/warning/info utility ===== */
+/* ===== Success/warning/info/error utility (п.4.2 дизайн-ревизии) ===== */
 .text-success { color: var(--color-success); }
 .text-warning { color: var(--color-warning); }
+.text-info { color: var(--color-info); }
+.text-error { color: var(--color-error); }
 .bg-success { background-color: var(--color-success); }
+.bg-warning { background-color: var(--color-warning); }
+.bg-info { background-color: var(--color-info); }
+.bg-error { background-color: var(--color-error); }
+.border-success { border-color: var(--color-success); }
+.border-warning { border-color: var(--color-warning); }
+.border-info { border-color: var(--color-info); }
+.border-error { border-color: var(--color-error); }
 
 /* ===================================================================
    DESIGN REVAMP V2 — «Пастильная лавка»

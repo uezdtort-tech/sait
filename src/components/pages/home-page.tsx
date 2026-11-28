@@ -193,6 +193,17 @@ export function HomePage() {
     navigate("catalog", { help: JSON.stringify(answers) });
   };
 
+  // Дизайн-ревизия 2026-11-29 (гидрация): волатильные store-числа (рейтинг,
+  // счётчики ленты) на SSR и первом клиентском рендере могут расходиться
+  // (demo-сид vs live-гидрация, ISR-кэш HTML). Гейтим их за флагом
+  // монтирования: SSR и первый клиентский рендер показывают «—»/0 —
+  // рассинхрона нет; после монтирования значения обновляются
+  // (AnimatedCounter и так стартует с 0 при анимации).
+  const [statsMounted, setStatsMounted] = useState(false);
+  useEffect(() => {
+    setStatsMounted(true);
+  }, []);
+
   return (
     <div className="space-y-20 pb-12">
       {/* ===== HERO (Design Revamp V2: пастильная редакционная сцена) ===== */}
@@ -202,6 +213,10 @@ export function HomePage() {
         {/* Декоративные кольца-«печатки» */}
         <div className="absolute -top-28 -right-24 h-[26rem] w-[26rem] decor-ring hidden lg:block" aria-hidden="true" />
         <div className="absolute bottom-10 -left-36 h-80 w-80 decor-ring opacity-60 hidden lg:block" aria-hidden="true" />
+        {/* Дизайн-ревизия 2026-11-29 (п.3.2): мягкий градиентный блоб за текстовой
+            колонкой — глубина сцены (цвета проекта primary, не blue/indigo).
+            Только lg+ — на мобильных не рисуем (экономия paint, контент чище). */}
+        <div className="absolute -left-32 top-24 h-96 w-96 rounded-full bg-primary/10 blur-3xl hidden lg:block" aria-hidden="true" />
         <div className="container mx-auto px-4 pt-10 pb-14 sm:pt-14 sm:pb-20 lg:pt-20 lg:pb-24 relative">
           <div className="grid lg:grid-cols-2 gap-8 lg:gap-12 items-center">
             <motion.div
@@ -220,11 +235,11 @@ export function HomePage() {
 
               {/* ZV31-001: заголовок из CMS (site_settings: hero_title), иначе хардкод */}
               {cmsHero ? (
-                <h1 className="font-display text-4xl sm:text-5xl lg:text-[4rem] leading-[1.1] tracking-tight">
+                <h1 className="font-display text-4xl sm:text-5xl lg:text-[4.5rem] leading-[1.1] tracking-tight">
                   {cmsHero.title}
                 </h1>
               ) : (
-                <h1 className="font-display text-4xl sm:text-5xl lg:text-[4rem] leading-[1.1] tracking-tight">
+                <h1 className="font-display text-4xl sm:text-5xl lg:text-[4.5rem] leading-[1.1] tracking-tight">
                   Торты и десерты
                   <br />
                   <span className="marker-highlight">от уездных</span>{" "}
@@ -335,11 +350,11 @@ export function HomePage() {
                     </div>
                     <div>
                     <div className="text-sm font-bold">
-                      {avgRating > 0 ? `${avgRating} / 5.0` : "—"}
+                      {statsMounted && avgRating > 0 ? `${avgRating} / 5.0` : "—"}
                     </div>
                     <div className="text-xs text-muted-foreground">
                       средний рейтинг
-                      {avgRating === 0 ? " (нет оценённых товаров)" : ""}
+                      {statsMounted && avgRating === 0 ? " (нет оценённых товаров)" : ""}
                     </div>
                     </div>
                   </div>
@@ -378,9 +393,11 @@ export function HomePage() {
                   <Icon className="h-4 w-4 mx-auto text-primary mb-1.5" aria-hidden="true" />
                   <div className="font-display text-2xl tnum">
                     {s.isFloat ? (
-                      <span>{s.value > 0 ? `${s.value} / 5` : "—"}</span>
-                    ) : (
+                      <span>{statsMounted && s.value > 0 ? `${s.value} / 5` : "—"}</span>
+                    ) : statsMounted ? (
                       <AnimatedCounter value={s.value} />
+                    ) : (
+                      <span>0</span>
                     )}
                   </div>
                   <div className="text-xs text-muted-foreground mt-0.5">{s.label}</div>

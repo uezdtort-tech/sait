@@ -5,7 +5,7 @@ import { siteConfig, getCopyrightYears } from "@/lib/site-config";
 import { usePublishedNavMenu } from "@/hooks/use-published-nav-menu";
 import { usePublishedBrand } from "@/hooks/use-published-cms";
 import { isExternalCmsHref, cmsInternalView } from "@/hooks/use-published-cms";
-import { Cake, Mail, Phone, MapPin, Sparkles } from "lucide-react";
+import { Cake, Mail, Phone, MapPin, Sparkles, Send } from "lucide-react";
 import type { ViewKey } from "@/lib/types";
 
 const FOOTER_COLUMNS: {
@@ -120,6 +120,37 @@ export function Footer() {
                   <MapPin className="h-4 w-4" />
                   {siteConfig.address}
                 </div>
+              )}
+            </div>
+            {/* Дизайн-ревизия 2026-11-29 (п.2.4/3.5): соц-иконки с hover-подсветкой.
+                Telegram — из site-config (есть дефолт t.me/conditera); VK — только
+                если задан NEXT_PUBLIC_VK_URL (пустая строка по умолчанию — кнопка
+                не рендерится, тот же паттерн, что у телефона без env).
+                Lucide не содержит бренд-иконок: Telegram — Send (бумажный
+                самолётик), VK — инлайн-SVG фирменного знака.
+                Целевые зоны 44×44 (a11y), aria-label, focus-visible-ring. */}
+            <div className="mt-4 flex items-center gap-2">
+              <a
+                href={siteConfig.telegramUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Telegram-канал «Уездный кондитер»"
+                className="flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-white/10 text-[oklch(0.85_0.02_75)] transition-all duration-200 hover:scale-110 hover:border-white/30 hover:bg-white/20 hover:text-[oklch(0.92_0.012_80)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+              >
+                <Send className="h-5 w-5" aria-hidden="true" />
+              </a>
+              {siteConfig.vkUrl && (
+                <a
+                  href={siteConfig.vkUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Сообщество ВКонтакте"
+                  className="flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-white/10 text-[oklch(0.85_0.02_75)] transition-all duration-200 hover:scale-110 hover:border-white/30 hover:bg-white/20 hover:text-[oklch(0.92_0.012_80)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                >
+                  <svg viewBox="0 0 24 24" className="h-5 w-5 fill-current" aria-hidden="true">
+                    <path d="M13.162 18.994c.609 0 .858-.406.851-.905-.031-1.917.714-2.949 2.059-1.604 1.488 1.488 1.796 2.509 3.603 2.509h3.201c.937 0 1.173-.395.937-.937-.251-.559-1.133-1.631-2.322-2.768-3.684-3.417-4.036-3.92 1.592-7.618 1.391-.921 2.969-2.02 3.974-3.3.516-.652.076-1.438-.543-1.438h-3.527c-.744 0-1.033.451-1.285.878-.845 1.424-2.436 3.481-3.063 3.481-.579 0-.851-.631-.851-1.466V4.993c0-.861-.238-1.466-1.422-1.466h-3.94c-.861 0-1.29.665-1.29 1.243 0 .786.605 1.104 2.375 1.372v4.857c0 1.749-.268 2.069-.942 2.069-1.896 0-4.524-4.293-5.488-6.128-.306-.6-.825-.899-1.412-.899H.479C.19 6.04-.122 6.42.032 7.069c2.009 7.317 6.288 12.19 12.494 12.19h1.21z" />
+                  </svg>
+                </a>
               )}
             </div>
           </div>
