@@ -4,6 +4,25 @@ import type { NextConfig } from "next";
 const APP_DOMAIN = process.env.NEXT_PUBLIC_APP_URL?.replace(/^https?:\/\//, "") || "conditera.ru";
 const IS_PROD = process.env.NODE_ENV === "production";
 
+// Свод ошибок (п.6): валидация критических env для production SSR.
+// Без NEXT_PUBLIC_SUPABASE_URL/ANON_KEY и NEXT_PUBLIC_APP_URL прод
+// деградирует молча (schema.org уезжает в localhost, OAuth/Storage ломаются),
+// поэтому при старте prod-сборки предупреждаем явно. Однострочные литералы:
+// многострочные строки в console.* ломали парсинг конфига (п.2 сводa).
+if (IS_PROD) {
+  const missingCriticalEnv = [
+    "NEXT_PUBLIC_SUPABASE_URL",
+    "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+    "NEXT_PUBLIC_APP_URL",
+  ].filter((name) => !(process.env[name] || "").trim());
+  if (missingCriticalEnv.length > 0) {
+    console.error(
+      "[next.config] Missing required production env vars: " + missingCriticalEnv.join(", ") +
+        ". Set them in .env.production / container env before deploy."
+    );
+  }
+}
+
 const nextConfig: NextConfig = {
   // Standalone-сборка для Docker (генерирует .next/standalone)
   output: "standalone",

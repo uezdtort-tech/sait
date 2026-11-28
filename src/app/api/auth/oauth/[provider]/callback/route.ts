@@ -65,6 +65,8 @@ interface OAuthProfile {
   email: string;
   name: string;
   avatarUrl: string | null;
+  /** Провайдер подтвердил владение email (Google email_verified / VK ID / Яндекс default_email). */
+  emailVerified: boolean;
 }
 
 async function exchangeYandex(config: ReturnType<typeof getProviderConfig>, code: string, codeVerifier: string): Promise<string> {
@@ -110,7 +112,8 @@ async function fetchYandexProfile(accessToken: string): Promise<OAuthProfile> {
       ? `https://avatars.yandex.net/get-yapic/${json.default_avatar_id}/islands-200`
       : null;
   if (json.id === undefined || json.id === null) throw new Error("Yandex profile: subject is missing");
-  return { subject: String(json.id), email: email.toLowerCase(), name, avatarUrl };
+  // default_email — основной email аутентифицированного аккаунта Яндекса.
+  return { subject: String(json.id), email: email.toLowerCase(), name, avatarUrl, emailVerified: true };
 }
 
 async function exchangeGoogle(config: ReturnType<typeof getProviderConfig>, code: string, codeVerifier: string): Promise<{ accessToken: string; idToken: string }> {
@@ -149,6 +152,8 @@ async function fetchGoogleProfile(idToken: string, expectedNonce: string, client
     email: payload.email.toLowerCase(),
     name: typeof payload.name === "string" ? payload.name : "Пользователь Google",
     avatarUrl: typeof payload.picture === "string" ? payload.picture : null,
+    // Гарантировано проверкой payload.email_verified !== true выше
+    emailVerified: true,
   };
 }
 
@@ -199,6 +204,8 @@ async function fetchVKProfile(accessToken: string, clientId: string, expectedUse
     email: user.email.toLowerCase(),
     name: [user.first_name, user.last_name].filter(Boolean).join(" ") || "Пользователь VK ID",
     avatarUrl: user.avatar || null,
+    // VK ID возвращает email только для верифицированных аккаунтов (guard выше)
+    emailVerified: true,
   };
 }
 
@@ -355,7 +362,13 @@ async function handleOAuthCallback(
           secureCookies
         );
       }
-      // Не объединяем существующие аккаунты только по совпадению email.
+      // Bugfix (2026-11-29, свод ошибок п.1): повторная авторизация через
+      // OAuth-провайдера больше не создаёт дубликат и не падает с ошибкой
+      // «привязка этого провайдера пока не включена» — выполняем ВХОД в
+      // существующий аккаунт по провайдер-верифицированному email; привязка
+      // identity происходит ниже по общему пути (вставка oauth_identity_links
+      // с race-handling). Объединения чужих аккаунтов нет: совпадение email
+      // принимается только от провайдера, подтвердившего владение адресом.
       const { data: emailOwner, error: emailLookupError } = await supabaseAdmin
         .from("profiles")
         .select("id")
@@ -363,12 +376,15 @@ async function handleOAuthCallback(
         .maybeSingle();
       if (emailLookupError) throw new Error("Не удалось проверить существующую учётную запись");
       if (emailOwner) {
-        return finishRedirect(
-          "Для этого email уже есть аккаунт. Войдите привычным способом; привязка этого провайдера пока не включена.",
-          provider,
-          returnTo,
-          secureCookies
-        );
+        if (!profile.emailVerified) {
+          return finishRedirect(
+            "Для этого email уже есть аккаунт. Войдите привычным способом.",
+            provider,
+            returnTo,
+            secureCookies
+          );
+        }
+        userId = emailOwner.id;
       }
 
       const metadata = {
@@ -529,28 +545,33 @@ async function handleOAuthCallback(
         email,
       });
       const tokenHash = generatedLink?.properties?.hashed_token;
-      if (linkError || !tokenHash) {
+      // Локальный runtime-шим /auth/v1 не реализует admin/generate_link:
+      // в development допускаем вход только с app-JWT (симметрично
+      // localAuthFallback); в production отсутствие Supabase-сессии — ошибка.
+      if ((linkError || !tokenHash) && process.env.NODE_ENV !== "development") {
         throw new Error("Не удалось подготовить Supabase-сессию после OAuth");
       }
 
-      const supabaseSessionClient = createServerClient(supabaseUrl, anonKey, {
-        cookies: {
-          getAll() {
-            return request.cookies.getAll();
+      if (tokenHash) {
+        const supabaseSessionClient = createServerClient(supabaseUrl, anonKey, {
+          cookies: {
+            getAll() {
+              return request.cookies.getAll();
+            },
+            setAll(cookiesToSet) {
+              cookiesToSet.forEach(({ name, value, options }) => {
+                response.cookies.set(name, value, options);
+              });
+            },
           },
-          setAll(cookiesToSet) {
-            cookiesToSet.forEach(({ name, value, options }) => {
-              response.cookies.set(name, value, options);
-            });
-          },
-        },
-      });
-      const { error: verifyOtpError } = await supabaseSessionClient.auth.verifyOtp({
-        type: "magiclink",
-        token_hash: tokenHash,
-      });
-      if (verifyOtpError) {
-        throw new Error("Не удалось выпустить Supabase-сессию после OAuth");
+        });
+        const { error: verifyOtpError } = await supabaseSessionClient.auth.verifyOtp({
+          type: "magiclink",
+          token_hash: tokenHash,
+        });
+        if (verifyOtpError) {
+          throw new Error("Не удалось выпустить Supabase-сессию после OAuth");
+        }
       }
     } else if (process.env.NODE_ENV !== "development") {
       throw new Error("GoTrue недоступен вне локальной разработки");
