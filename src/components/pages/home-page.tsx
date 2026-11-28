@@ -19,6 +19,7 @@ import { ConfectionersMarquee } from "@/components/marketplace/confectioners-mar
 import { RecentlyViewed } from "@/components/ui/enhanced-components";
 import { AnimatedCounter, GlassCard, FloatWrapper, GradientBorderCard } from "@/components/ui/modern-effects";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Reveal } from "@/components/ui/reveal";
 import { CATEGORIES } from "@/lib/mock-data";
 import { useLiveProducts } from "@/lib/supabase/use-marketplace";
 import { isDemoVitrineMode, selectVitrineProducts } from "@/lib/vitrine-products";
@@ -613,6 +614,9 @@ export function HomePage() {
       </section>
 
       {/* ===== POPULAR PRODUCTS ===== */}
+      {/* Аудит 2026-11-28 (#5): секции ниже первого экрана появляются по скроллу
+          (Reveal — SSR-безопасен, no-JS видит контент, prefers-reduced-motion читается) */}
+      <Reveal>
       <section className="container mx-auto px-4">
         <div className="flex items-end justify-between mb-8">
           <div className="space-y-2">
@@ -682,12 +686,14 @@ export function HomePage() {
           </div>
         )}
       </section>
+      </Reveal>
 
       {/* P2.3: персональные рекомендации (только при якорях избранное/
           история заказов; аноним видит «Популярные товары» выше) */}
       <ForYouBlock />
 
       {/* ===== CAKE BUILDER CTA (V2: глубокая вишнёвая панель) ===== */}
+      <Reveal>
       <section className="container mx-auto px-4">
         <div className="panel-dark relative overflow-hidden rounded-3xl shadow-[var(--shadow-pop)]">
           <div className="absolute inset-0 bg-pattern opacity-40" aria-hidden="true" />
@@ -751,8 +757,10 @@ export function HomePage() {
           </div>
         </div>
       </section>
+      </Reveal>
 
       {/* ===== CONFECTIONERS ===== */}
+      <Reveal>
       <section className="container mx-auto px-4">
         <div className="flex items-end justify-between mb-8">
           <div className="space-y-2">
@@ -830,11 +838,13 @@ export function HomePage() {
           </div>
         </div>
       </section>
+      </Reveal>
 
       <OrnamentDivider />
 
       {/* ===== NEW PRODUCTS ===== */}
       {newProducts.length > 0 && (
+        <Reveal>
         <section className="relative overflow-hidden py-12 bg-secondary/40">
           <div className="container mx-auto px-4 relative">
             <div className="flex items-end justify-between mb-8">
@@ -859,6 +869,7 @@ export function HomePage() {
             </div>
           </div>
         </section>
+        </Reveal>
       )}
 
       {/* ===== ADVANTAGES ===== */}
@@ -1175,6 +1186,7 @@ export function HomePage() {
       </section>
 
       {/* ===== CTA BECOME CONFECTIONER (V2: вишнёвая панель) ===== */}
+      <Reveal>
       <section className="container mx-auto px-4">
         <div className="panel-dark relative overflow-hidden rounded-3xl shadow-[var(--shadow-pop)]">
           <div className="absolute inset-0 bg-pattern opacity-40" aria-hidden="true" />
@@ -1249,6 +1261,7 @@ export function HomePage() {
           </div>
         </div>
       </section>
+      </Reveal>
 
       {/* P2.2: анкета «Помочь выбрать» — короткий вопросник, подбор детерминированный */}
       <HelpChooseDialog
