@@ -28,7 +28,12 @@
 import { supabaseAdmin } from "./supabase/admin";
 import { createHash } from "node:crypto";
 
-export type FraudAction = "order_create" | "register" | "login" | "review";
+export type FraudAction =
+  | "order_create"
+  | "register"
+  | "login"
+  | "review"
+  | "password_reset";
 
 interface RateLimitConfig {
   maxPerHour: number;
@@ -40,6 +45,9 @@ export const LIMITS: Record<FraudAction, RateLimitConfig> = {
   register: { maxPerHour: 3, maxPerDay: 10 },
   login: { maxPerHour: 20, maxPerDay: 100 },
   review: { maxPerHour: 10, maxPerDay: 30 },
+  // Сброс пароля: 5/час — хватит человеку и защищает от mail-bombing через
+  // форму «Забыли пароль?»; 15/сутки — с запасом на легитимные повторы.
+  password_reset: { maxPerHour: 5, maxPerDay: 15 },
 };
 
 /**

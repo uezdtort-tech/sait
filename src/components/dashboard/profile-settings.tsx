@@ -13,7 +13,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useAppStore } from "@/lib/store";
-import { serverLogout } from "@/lib/api-client";
+import { serverLogout, csrfFetch } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -25,7 +25,7 @@ import { Separator } from "@/components/ui/separator";
 import type { LucideIcon } from "lucide-react";
 import {
   User as UserIcon, MapPin, Lock, Shield, Bell, Trash2,
-  Camera, Save, AlertTriangle, CheckCircle2,
+  Camera, Save, AlertTriangle, CheckCircle2, KeyRound, Mail,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -116,6 +116,76 @@ export function ProfileSettings({ user: userProp, onLogout, onOpenAuth }: Profil
   const [oldPassword, setOldPassword] = React.useState("");
   const [newPassword, setNewPassword] = React.useState("");
   const [confirmPassword, setConfirmPassword] = React.useState("");
+
+  // Наличие локального пароля: OAuth-аккаунты (password_hash IS NULL) не могут
+  // «сменить» пароль — им отправляем ссылку «задать пароль» через тот же
+  // forgot-password флоу. Флаг читается из GET /api/profile (hasPassword,
+  // сервер никогда не отдаёт сам хэш). null = ещё загружается.
+  const [hasPassword, setHasPassword] = React.useState<boolean | null>(null);
+  const [resetLinkSending, setResetLinkSending] = React.useState(false);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    (async (): Promise<void> => {
+      try {
+        const res = await csrfFetch("/api/profile");
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as { profile?: { hasPassword?: boolean } };
+        if (!cancelled) setHasPassword(data.profile?.hasPassword !== false);
+      } catch {
+        if (!cancelled) setHasPassword(true); // fail-safe: показываем обычную форму
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  /**
+   * Отправить письмо со ссылкой восстановления (для «Забыли текущий пароль?»
+   * и для «Задать пароль» у OAuth-аккаунтов). В dev без SMTP API вернёт
+   * devResetLink — открываем сразу.
+   */
+  const handleSendResetLink = async (): Promise<void> => {
+    if (!user?.email) return;
+    setResetLinkSending(true);
+    try {
+      const res = await csrfFetch("/api/auth/forgot-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: user.email }),
+      });
+      const data = (await res.json()) as {
+        success?: boolean;
+        message?: string;
+        devResetLink?: string;
+        error?: string;
+      };
+      if (!res.ok || (!data.success && data.error)) {
+        toast.error("Не удалось отправить письмо", {
+          description: data.error || "Попробуйте позже.",
+        });
+        return;
+      }
+      toast.success("Запрос отправлен", {
+        description: data.message || "Проверьте почтовый ящик.",
+      });
+      if (data.devResetLink) {
+        toast.info("Dev-ссылка для сброса", {
+          description: "SMTP не настроен — открываем ссылку напрямую.",
+          duration: 8000,
+          action: {
+            label: "Открыть",
+            onClick: () => window.location.assign(data.devResetLink as string),
+          },
+        });
+      }
+    } catch {
+      toast.error("Сервер недоступен. Попробуйте ещё раз.");
+    } finally {
+      setResetLinkSending(false);
+    }
+  };
 
   // Удаление аккаунта
   const [deleteConfirm, setDeleteConfirm] = React.useState("");
@@ -319,52 +389,96 @@ export function ProfileSettings({ user: userProp, onLogout, onOpenAuth }: Profil
         </div>
       </Card>
 
-      {/* Смена пароля */}
+      {/* Пароль: смена (есть пароль) / установка (OAuth без пароля) */}
       <Card className="p-5 space-y-4">
         <h3 className="font-semibold flex items-center gap-2">
           <Lock className="h-5 w-5 text-primary" />
-          Смена пароля
+          {hasPassword === false ? "Пароль не задан" : "Смена пароля"}
         </h3>
         <Separator />
-        <div className="space-y-3">
-          <div>
-            <Label htmlFor="oldPassword">Текущий пароль</Label>
-            <Input
-              id="oldPassword"
-              type="password"
-              value={oldPassword}
-              onChange={(e) => setOldPassword(e.target.value)}
-              placeholder="••••••••"
-            />
+
+        {hasPassword === null ? (
+          <p className="text-sm text-muted-foreground">Загрузка настроек безопасности…</p>
+        ) : hasPassword === false ? (
+          /* OAuth-аккаунт: пароля нет — форма смены с «текущим паролем»
+             заведомо вернёт 409. Предлагаем установить пароль через
+             одноразовую ссылку на свой email. */
+          <div className="space-y-3">
+            <p className="text-sm text-muted-foreground">
+              Ваш аккаунт создан через внешнюю учётную запись (Яндекс / VK /
+              Google), и пароль для входа по email ещё не задан. Мы отправим на
+              <span className="font-medium text-foreground"> {user.email} </span>
+              одноразовую ссылку (60 минут), по которой вы зададите пароль.
+            </p>
+            <Button
+              onClick={handleSendResetLink}
+              disabled={resetLinkSending}
+              variant="outline"
+            >
+              {resetLinkSending ? (
+                "Отправка..."
+              ) : (
+                <>
+                  <Mail className="h-4 w-4 mr-2" />
+                  Отправить ссылку для установки пароля
+                </>
+              )}
+            </Button>
           </div>
-          <div>
-            <Label htmlFor="newPassword">Новый пароль</Label>
-            <Input
-              id="newPassword"
-              type="password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="Минимум 8 символов"
-            />
+        ) : (
+          <div className="space-y-3">
+            <div>
+              <Label htmlFor="oldPassword">Текущий пароль</Label>
+              <Input
+                id="oldPassword"
+                type="password"
+                value={oldPassword}
+                onChange={(e) => setOldPassword(e.target.value)}
+                placeholder="••••••••"
+              />
+            </div>
+            <div>
+              <Label htmlFor="newPassword">Новый пароль</Label>
+              <Input
+                id="newPassword"
+                type="password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Минимум 8 символов"
+              />
+            </div>
+            <div>
+              <Label htmlFor="confirmPassword">Повторите новый пароль</Label>
+              <Input
+                id="confirmPassword"
+                type="password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="••••••••"
+              />
+            </div>
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <Button
+                onClick={handleChangePassword}
+                variant="outline"
+                disabled={changePassword.isPending}
+              >
+                {changePassword.isPending ? "Изменение..." : "Изменить пароль"}
+              </Button>
+              {/* Забыл текущий пароль → тот же флоу восстановления, что и с
+                  экрана входа; сессия при этом сохраняется */}
+              <button
+                type="button"
+                onClick={handleSendResetLink}
+                disabled={resetLinkSending}
+                className="text-sm text-muted-foreground hover:text-primary underline-offset-2 hover:underline transition-colors inline-flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <KeyRound className="h-3.5 w-3.5" />
+                {resetLinkSending ? "Отправка..." : "Забыли текущий пароль?"}
+              </button>
+            </div>
           </div>
-          <div>
-            <Label htmlFor="confirmPassword">Повторите новый пароль</Label>
-            <Input
-              id="confirmPassword"
-              type="password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              placeholder="••••••••"
-            />
-          </div>
-          <Button
-            onClick={handleChangePassword}
-            variant="outline"
-            disabled={changePassword.isPending}
-          >
-            {changePassword.isPending ? "Изменение..." : "Изменить пароль"}
-          </Button>
-        </div>
+        )}
       </Card>
 
       {/* 2FA */}

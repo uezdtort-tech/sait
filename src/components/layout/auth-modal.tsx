@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
+import { Loader2, KeyRound } from "lucide-react";
 import { getCsrfToken, setStoredAccessToken } from "@/lib/api-client";
 import {
   Cake,
@@ -178,6 +179,14 @@ export function AuthModal() {
   const [ogrn, setOgrn] = useState("");
   const [legalAddress, setLegalAddress] = useState("");
   const [ceoName, setCeoName] = useState("");
+  // Восстановление пароля: диалог «Забыли пароль?» → POST /api/auth/forgot-password.
+  // Ответ API всегда 200 (anti-enumeration) — пользователю показываем нейтральный текст;
+  // в dev без SMTP сервер возвращает devResetLink — даём кнопку «Открыть ссылку».
+  const [forgotOpen, setForgotOpen] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState("");
+  const [forgotLoading, setForgotLoading] = useState(false);
+  const [forgotDevLink, setForgotDevLink] = useState<string | null>(null);
+  const [forgotDone, setForgotDone] = useState(false);
 
   // Согласия не должны сохраняться между разными открытиями окна авторизации.
   useEffect(() => {
@@ -246,6 +255,58 @@ export function AuthModal() {
         description: "Сервер недоступен. Попробуйте ещё раз.",
       });
     }
+  };
+
+  /**
+   * Восстановление пароля: POST /api/auth/forgot-password {email}.
+   * Ответ всегда 200/успех (anti-enumeration) — текст показываем как есть;
+   * devResetLink (только dev без SMTP) даёт возможность пройти флоу без почты.
+   */
+  const handleForgotPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const value = forgotEmail.trim();
+    if (!value || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+      toast.error("Укажите корректный email");
+      return;
+    }
+    setForgotLoading(true);
+    setForgotDevLink(null);
+    try {
+      const res = await fetch("/api/auth/forgot-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: value }),
+      });
+      const data = (await res.json()) as {
+        success?: boolean;
+        message?: string;
+        devResetLink?: string;
+        error?: string;
+      };
+      if (!res.ok || (!data.success && data.error)) {
+        toast.error("Не удалось отправить письмо", {
+          description: data.error || "Попробуйте позже.",
+        });
+        return;
+      }
+      setForgotDone(true);
+      if (data.devResetLink) setForgotDevLink(data.devResetLink);
+      toast.success("Запрос отправлен", {
+        description: data.message || "Проверьте почтовый ящик.",
+      });
+    } catch {
+      toast.error("Сервер недоступен. Попробуйте ещё раз.");
+    } finally {
+      setForgotLoading(false);
+    }
+  };
+
+  const openForgotDialog = () => {
+    // Подставляем введённый на вкладке входа email — меньше ручного ввода
+    if (loginMethod === "email" && email.includes("@")) setForgotEmail(email);
+    setForgotDone(false);
+    setForgotDevLink(null);
+    setForgotOpen(true);
   };
 
   // OAuth: серверный flow для Yandex ID, VK ID и Google.
@@ -448,6 +509,7 @@ export function AuthModal() {
   const legalTypeNeedsKpp = LEGAL_TYPES[legalType]?.needsKpp;
 
   return (
+    <>
     <Dialog open={authModalOpen} onOpenChange={setAuthModalOpen}>
       <DialogContent className="max-w-2xl max-h-[95vh] overflow-y-auto">
         <DialogHeader>
@@ -535,6 +597,14 @@ export function AuthModal() {
               <Button type="submit" className="w-full">
                 Войти
               </Button>
+              {/* Восстановление пароля — открывает отдельный диалог */}
+              <button
+                type="button"
+                onClick={openForgotDialog}
+                className="mx-auto block text-sm text-muted-foreground hover:text-primary underline-offset-2 hover:underline transition-colors"
+              >
+                Забыли пароль?
+              </button>
             </form>
 
             {/* Divider */}
@@ -1016,6 +1086,78 @@ export function AuthModal() {
           </TabsContent>
         </Tabs>
       </DialogContent>
-    </Dialog>
+
+      {/* ===== Диалог «Забыли пароль?» — отдельный Dialog поверх модалки входа ===== */}
+      <Dialog open={forgotOpen} onOpenChange={setForgotOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-xl">
+              <KeyRound className="h-5 w-5 text-primary" />
+              Восстановление пароля
+            </DialogTitle>
+            <DialogDescription>
+              Укажите email, привязанный к аккаунту — мы отправим одноразовую
+              ссылку для установки нового пароля (действует 60 минут).
+            </DialogDescription>
+          </DialogHeader>
+
+          {forgotDone ? (
+            <div className="space-y-4">
+              <div className="rounded-md border border-border bg-muted/30 p-3 text-sm text-muted-foreground">
+                {forgotDevLink
+                  ? "Письмо не отправлено: SMTP не настроен в этом окружении. Используйте отладочную ссылку ниже (видна только в dev-режиме)."
+                  : "Если такой email зарегистрирован, письмо со ссылкой уже отправлено. Проверьте папку «Входящие» и «Спам»."}
+              </div>
+              {forgotDevLink && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  onClick={() => {
+                    window.location.href = forgotDevLink;
+                  }}
+                >
+                  Открыть ссылку сброса (dev)
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                className="w-full"
+                onClick={() => setForgotOpen(false)}
+              >
+                Вернуться ко входу
+              </Button>
+            </div>
+          ) : (
+            <form onSubmit={handleForgotPassword} className="space-y-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="forgot-email">Email</Label>
+                <Input
+                  id="forgot-email"
+                  type="email"
+                  placeholder="your@email.ru"
+                  value={forgotEmail}
+                  onChange={(e) => setForgotEmail(e.target.value)}
+                  required
+                  autoFocus
+                />
+              </div>
+              <Button type="submit" className="w-full" disabled={forgotLoading}>
+                {forgotLoading ? (
+                  <>
+                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                    Отправка...
+                  </>
+                ) : (
+                  "Отправить ссылку"
+                )}
+              </Button>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
+      </Dialog>
+    </>
   );
 }

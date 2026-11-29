@@ -29,15 +29,23 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
   try {
     // Загружаем профиль (владение через .eq("id", user.id) — эквивалент RLS)
+    // password_hash читается ТОЛЬКО для расчёта hasPassword и НИКОГДА не
+    // возвращается клиенту — нужен UI-сценарию «задать пароль» для
+    // OAuth-аккаунтов (password_hash IS NULL).
     const { data: profile, error } = await supabaseAdmin
       .from("profiles")
-      .select("id, email, name, phone, bio, avatar_url, city, default_delivery_address, two_factor_enabled")
+      .select(
+        "id, email, name, phone, bio, avatar_url, city, default_delivery_address, two_factor_enabled, password_hash"
+      )
       .eq("id", user.id)
       .single();
 
     if (error || !profile) {
       return NextResponse.json({ error: "Профиль не найден" }, { status: 404 });
     }
+
+    // Хэш не покидает сервер — наружу только булев флаг
+    const { password_hash: passwordHash, ...profileSafe } = profile;
 
     // Загружаем адреса доставки
     const { data: addresses } = await supabaseAdmin
@@ -48,8 +56,9 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
     return NextResponse.json({
       profile: {
-        ...profile,
-        avatarPublicUrl: profile.avatar_url,
+        ...profileSafe,
+        hasPassword: Boolean(passwordHash),
+        avatarPublicUrl: profileSafe.avatar_url,
       },
       addresses: addresses || [],
     });
