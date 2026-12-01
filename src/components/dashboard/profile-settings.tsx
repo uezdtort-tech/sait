@@ -24,10 +24,11 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Separator } from "@/components/ui/separator";
 import type { LucideIcon } from "lucide-react";
 import {
-  User as UserIcon, MapPin, Lock, Shield, Bell, Trash2,
-  Camera, Save, AlertTriangle, CheckCircle2, KeyRound, Mail,
+  User as UserIcon, MapPin, Lock, Bell, Trash2,
+  Camera, Save, AlertTriangle, KeyRound, Mail,
 } from "lucide-react";
 import { toast } from "sonner";
+import { TfaSettings } from "@/components/dashboard/tfa-settings";
 import {
   useUpdateProfile, useCreateAddress, useDeleteAddress,
   useChangePassword, useDeleteAccount, useUploadAvatar,
@@ -275,7 +276,6 @@ export function ProfileSettings({ user: userProp, onLogout, onOpenAuth }: Profil
     deleteAccount.mutate(user.email);
   };
 
-  const tfaEnabled = (user as { tfaEnabled?: boolean }).tfaEnabled === true;
   const isSaving = updateProfile.isPending || uploadAvatar.isPending;
 
   return (
@@ -481,37 +481,11 @@ export function ProfileSettings({ user: userProp, onLogout, onOpenAuth }: Profil
         )}
       </Card>
 
-      {/* 2FA */}
-      <Card className="p-5 space-y-4">
-        <h3 className="font-semibold flex items-center gap-2">
-          <Shield className="h-5 w-5 text-primary" />
-          Двухфакторная аутентификация
-        </h3>
-        <Separator />
-        <div className="flex items-center justify-between">
-          <div>
-            <p className="text-sm font-medium">2FA через TOTP</p>
-            <p className="text-xs text-muted-foreground">
-              Google Authenticator, Authy, 1Password
-            </p>
-          </div>
-          <Badge variant="outline">
-            {tfaEnabled ? (
-              <>
-                <CheckCircle2 className="h-3 w-3 mr-1 text-emerald-500" />
-                Включена
-              </>
-            ) : (
-              "Не включена"
-            )}
-          </Badge>
-        </div>
-        {!tfaEnabled && (
-          <Button variant="outline" onClick={() => toast.info("Откройте TFASettings")}>
-            Настроить 2FA
-          </Button>
-        )}
-      </Card>
+      {/* 2FA — A-20 (аудит 2026-12-02): раньше была мёртвая кнопка
+          toast.info("Откройте TFASettings"). Теперь полноценный TfaSettings
+          (POST /api/auth/2fa/setup|verify|disable) встроен прямо сюда —
+          во всех кабинетах, где рендерится ProfileSettings. */}
+      <TfaSettings />
 
       {/* Уведомления */}
       <Card className="p-5 space-y-4">

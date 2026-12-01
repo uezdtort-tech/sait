@@ -505,13 +505,6 @@ export function CustomerDashboard() {
                   onClick={() => setActiveTab("venueBookings")}
                 />
                 <SidebarTab
-                  icon={FileText}
-                  label="Предложения"
-                  badge={String(negotiationsPendingCount)}
-                  active={activeTab === "negotiations"}
-                  onClick={() => setActiveTab("negotiations")}
-                />
-                <SidebarTab
                   icon={Settings}
                   label="Настройки"
                   active={activeTab === "settings"}
@@ -1061,9 +1054,12 @@ export function CustomerDashboard() {
                       value={user.legalInfo.documentsVerified ? `✓ ${user.legalInfo.verifiedAt || ""}` : "На проверке"}
                     />
                   </div>
-                  <Button className="mt-4" onClick={() => toast.info("Форма редактирования реквизитов")}>
+                  {/* A-19 (аудит 2026-12-02): было toast.info — кнопка ничего не делала.
+                      PATCH /api/profile не поддерживает legalInfo — честно отключено. */}
+                  <Button className="mt-4" disabled title="Редактирование реквизитов — в разработке (пока через поддержку)">
                     Редактировать реквизиты
                   </Button>
+                  <p className="text-xs text-muted-foreground mt-2">Редактирование реквизитов — в разработке</p>
                 </Card>
 
                 <Card className="p-4">
@@ -1097,36 +1093,39 @@ export function CustomerDashboard() {
                     Перейдите на аккаунт юридического лица, чтобы получать счета на оплату,
                     работать с НДС и участвовать в корпоративных тендерах.
                   </p>
+                  {/* A-19: раньше updateUserAccountType менял тип ТОЛЬКО в локальном
+                      store — пользователь считал себя юрлицом, но на сервере ничего
+                      не сохранялось. Пока перевода нет — честно отключено. */}
                   <Button
-                    onClick={() => {
-                      useAppStore.getState().updateUserAccountType(user.id, "legal");
-                      toast.success("Тип аккаунта изменён на «Юрлицо»");
-                    }}
+                    disabled
+                    title="Перевод на юрлицо требует верификации — функция в разработке"
                   >
                     Стать юрлицом
                   </Button>
+                  <p className="text-xs text-muted-foreground mt-2">
+                    Перевод на юрлицо — через поддержку (верификация реквизитов)
+                  </p>
                 </Card>
               </div>
             )}
 
             {activeTab === "addresses" && (
               <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <h1 className="font-display text-2xl font-bold">Мои адреса</h1>
-                  <Button onClick={() => toast.info("Форма добавления адреса")}>
-                    Добавить
+                <h1 className="font-display text-2xl font-bold">Мои адреса</h1>
+                {/* A-19 (аудит 2026-12-02): раньше здесь был мок «ул. Тверская, д. 12»
+                    и мёртвая кнопка «Добавить». Реальный CRUD адресов
+                    (POST/DELETE /api/profile/addresses) живёт в разделе «Настройки» —
+                    ведём туда вместо фейковых данных. */}
+                <Card className="p-8 text-center">
+                  <MapPin className="h-12 w-12 mx-auto text-muted-foreground mb-3" />
+                  <h3 className="font-semibold mb-1">Адреса доставки</h3>
+                  <p className="text-sm text-muted-foreground mb-4">
+                    Добавление и удаление адресов — в разделе «Настройки»,
+                    блок «Адреса доставки».
+                  </p>
+                  <Button onClick={() => setActiveTab("settings")}>
+                    Перейти в настройки
                   </Button>
-                </div>
-                <Card className="p-4">
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <div className="font-semibold mb-1">Домашний</div>
-                      <div className="text-sm text-muted-foreground">
-                        {user.city}, ул. Тверская, д. 12, кв. 45
-                      </div>
-                    </div>
-                    <Badge>По умолчанию</Badge>
-                  </div>
                 </Card>
               </div>
             )}

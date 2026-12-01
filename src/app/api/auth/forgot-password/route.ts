@@ -91,7 +91,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       to: profile.email,
       toName: name,
       userId: profile.id,
-      template: "password_reset",
+      // template убран: имя шаблона — первый аргумент sendTemplateEmail,
+      // лишнее свойство ломало типизацию (TS2353).
       params: {
         name,
         resetUrl,

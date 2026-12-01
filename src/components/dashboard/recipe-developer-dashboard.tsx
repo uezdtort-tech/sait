@@ -455,7 +455,11 @@ export function RecipeDeveloperDashboard(): React.JSX.Element {
                   5% — стандартная ставка. Изменение применяется только к новым рецептам.
                 </p>
               </div>
-              <Button>Сохранить</Button>
+              {/* A-18 (аудит 2026-12-02): была мёртвая кнопка без onClick.
+                  Роялти сейчас фиксируется при публикации рецепта (OI-fin-3),
+                  отдельного PATCH профиля автора нет. */}
+              <Button disabled title="Сохранение профиля автора — в разработке">Сохранить</Button>
+              <span className="text-xs text-muted-foreground ml-2">Редактирование — в разработке</span>
             </div>
           </Card>
         );

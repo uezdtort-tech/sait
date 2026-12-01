@@ -217,7 +217,12 @@ export function VenueOwnerDashboard() {
                 <Building2 className="h-12 w-12 mx-auto text-muted-foreground mb-3" />
                 <h3 className="font-semibold mb-1">У вас пока нет площадки</h3>
                 <p className="text-sm text-muted-foreground mb-4">Создайте карточку площадки, чтобы начать принимать бронирования</p>
-                <Button><Plus className="h-4 w-4 mr-1" />Создать площадку</Button>
+                {/* A-17 (аудит 2026-12-02): кнопка была без onClick — имитация.
+                    Создание карточки площадки через кабинет пока не реализовано. */}
+                <Button disabled title="Создание площадки через кабинет — в разработке; пока через поддержку">
+                  <Plus className="h-4 w-4 mr-1" />Создать площадку
+                </Button>
+                <p className="text-xs text-muted-foreground mt-2">Функция в разработке — пока через поддержку</p>
               </Card>
             )}
 
@@ -268,7 +273,9 @@ export function VenueOwnerDashboard() {
                   <div><Label>Email</Label><Input defaultValue={myVenue?.email || user.email} /></div>
                   <div><Label>Сайт</Label><Input defaultValue={myVenue?.website || ""} placeholder="https://..." /></div>
                 </div>
-                <Button>Сохранить</Button>
+                {/* A-17: была мёртвая кнопка без onClick. */}
+                <Button disabled title="Сохранение карточки площадки — в разработке">Сохранить</Button>
+                <span className="text-xs text-muted-foreground ml-2">Редактирование — в разработке</span>
               </Card>
             )}
           </div>
@@ -369,7 +376,8 @@ function VenueProfileTab({ venue }: { venue: NonNullable<ReturnType<typeof useAp
       <Card className="p-4">
         <h3 className="font-semibold mb-2">Описание</h3>
         <Textarea rows={4} defaultValue={venue.description} />
-        <Button size="sm" className="mt-2">Сохранить</Button>
+        {/* A-17: была мёртвая кнопка без onClick. */}
+        <Button size="sm" className="mt-2" disabled title="Сохранение описания — в разработке">Сохранить</Button>
       </Card>
     </div>
   );

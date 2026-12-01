@@ -2,7 +2,12 @@
  * supplier-dashboard.tsx — дашборд поставщика (v2.0, прямой supabase-js).
  *
  * Использует useSupplierDashboard() из use-dashboards.ts — прямые supabase-js запросы.
- * 8 tabs: Обзор, Заказы, Товары, Финансы, Аналитика, Anti-fraud, Кондитеры, Настройки
+ * 9 табов: Обзор, Профиль, Закупочные заказы, Каталог и остатки, Внутренний склад,
+ * Заказы покупателей, Финансы, Аналитика, Настройки.
+ * A-10 (аудит 2026-12-02): табы «Anti-fraud» и «Кондитеры» удалены — они рендерили
+ * ADMIN-only компоненты (AdminFraudMonitor → /api/admin/fraud-monitor требует
+ * ADMIN/SUPER_ADMIN; AdminConfectionerVerification → /api/admin/confectioners/* —
+ * тоже), у SUPPLIER это гарантированный 403 и вечно пустые экраны.
  */
 
 import { useState } from "react";
@@ -17,11 +22,9 @@ import {
 import {
   Package, Coins, TrendingUp, Settings, LogOut,
   ShoppingCart, Star, MapPin, Clock, Boxes, Building2,
-  FileText, ShieldAlert, UserCheck, LayoutDashboard, Plus,
+  FileText, ShieldAlert, LayoutDashboard, Plus,
 } from "lucide-react";
 import { formatCurrency, formatDate } from "@/lib/finance";
-import { AdminFraudMonitor } from "@/components/dashboard/admin-fraud-monitor";
-import { AdminConfectionerVerification } from "@/components/dashboard/admin-confectioner-verification";
 import { toast } from "sonner";
 import { ProfileSettings } from "@/components/dashboard/profile-settings";
 import { SupplierProductsManager } from "@/components/dashboard/supplier-products-manager";
@@ -42,8 +45,6 @@ const TABS = [
   { id: "orders", label: "Заказы покупателей", icon: FileText },
   { id: "finance", label: "Финансы", icon: Coins },
   { id: "analytics", label: "Аналитика", icon: TrendingUp },
-  { id: "fraud", label: "Anti-fraud", icon: ShieldAlert },
-  { id: "confectioners", label: "Кондитеры", icon: UserCheck },
   { id: "settings", label: "Настройки", icon: Settings },
 ];
 
@@ -204,12 +205,6 @@ export function SupplierDashboard() {
             </Card>
           </div>
         );
-
-      case "fraud":
-        return <AdminFraudMonitor />;
-
-      case "confectioners":
-        return <AdminConfectionerVerification />;
 
       case "settings":
         return <ProfileSettings />;

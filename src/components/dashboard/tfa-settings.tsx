@@ -13,7 +13,7 @@
  * Также: чекбокс «Требовать 2FA для выплат» — управляет tfaRequiredFor.
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -46,8 +46,31 @@ export function TfaSettings() {
   const [disableCode, setDisableCode] = useState("");
   const [disableBackup, setDisableBackup] = useState("");
 
-  // status
-  const [enabled, setEnabled] = useState(false); // заглушка: в реальном коде тянем с /api/auth/me
+  // status — A-21 (аудит 2026-12-02): была заглушка useState(false) — компонент
+  // всегда показывал «Выключена» при загрузке, даже когда 2FA включена.
+  // Реальный статус: GET /api/profile → two_factor_enabled.
+  const [enabled, setEnabled] = useState(false);
+  const [statusLoaded, setStatusLoaded] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await csrfFetch("/api/profile");
+        if (res.ok && !cancelled) {
+          const data = await res.json();
+          setEnabled(data?.profile?.two_factor_enabled === true || data?.two_factor_enabled === true);
+        }
+      } catch {
+        // статус остаётся «неизвестен» — не блокируем настройку
+      } finally {
+        if (!cancelled) setStatusLoaded(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // === SETUP ===
   async function handleSetup() {
@@ -148,7 +171,7 @@ export function TfaSettings() {
             ) : (
               <Badge variant="outline">
                 <ShieldAlert className="h-3 w-3 mr-1" />
-                Выключена
+                {statusLoaded ? "Выключена" : "Проверяем статус..."}
               </Badge>
             )}
           </div>

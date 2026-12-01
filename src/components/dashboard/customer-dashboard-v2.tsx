@@ -22,6 +22,10 @@ import {
   BookOpen, Cake,
 } from "lucide-react";
 import { CustomerSubscriptionsTab } from "@/components/dashboard/customer-subscriptions-tab";
+import { ProfileSettings } from "@/components/dashboard/profile-settings";
+import { TfaSettings } from "@/components/dashboard/tfa-settings";
+import { csrfFetch } from "@/lib/api-client";
+import { toast } from "sonner";
 import { formatCurrency, formatDate, ORDER_STATUS_LABELS } from "@/lib/finance";
 import {
   DashboardSidebarLayout, SidebarStat, LoadingState, ErrorState,
@@ -36,7 +40,7 @@ const TABS = [
   { id: "subscriptions", label: "Подписки", icon: Cake },
   { id: "myRecipes", label: "Мои рецепты", icon: BookOpen },
   { id: "favorites", label: "Избранное", icon: Heart },
-  { id: "inquiries", label: "Запросы", icon: MessageSquare, badge: "0" },
+  { id: "inquiries", label: "Запросы", icon: MessageSquare },
   { id: "bonuses", label: "Бонусы", icon: Coins },
   { id: "venues", label: "Брони площадок", icon: CalendarDays },
   { id: "settings", label: "Настройки", icon: Settings },
@@ -49,6 +53,23 @@ export function CustomerDashboardV2(): React.JSX.Element {
   const [activeTab, setActiveTab] = React.useState("overview");
 
   const { data, isLoading, error, refetch } = useCustomerDashboard();
+  const [removingFavId, setRemovingFavId] = React.useState<string | null>(null);
+
+  // A-11 (аудит 2026-12-02): кнопка-сердце в «Избранном» была без onClick —
+  // теперь реальное удаление через DELETE /api/wishlist (toggle-API).
+  const removeFromFavorites = async (productId: string) => {
+    setRemovingFavId(productId);
+    try {
+      const res = await csrfFetch(`/api/wishlist?productId=${productId}`, { method: "DELETE" });
+      if (!res.ok) throw new Error("wishlist delete failed");
+      toast.success("Удалено из избранного");
+      refetch();
+    } catch {
+      toast.error("Не удалось удалить из избранного");
+    } finally {
+      setRemovingFavId(null);
+    }
+  };
 
   if (!user) {
     return (
@@ -230,7 +251,16 @@ export function CustomerDashboardV2(): React.JSX.Element {
                   <div className="font-medium text-sm line-clamp-2">{fav.product?.title || "—"}</div>
                   <div className="flex items-center justify-between mt-2">
                     <span className="font-semibold">{fav.product ? formatCurrency(fav.product.price) : "—"}</span>
-                    <Button size="sm" variant="ghost"><Heart className="h-4 w-4 fill-rose-500 text-rose-500" /></Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label="Удалить из избранного"
+                      title="Удалить из избранного"
+                      disabled={!fav.product || removingFavId === fav.id}
+                      onClick={() => fav.product && removeFromFavorites(fav.product.id)}
+                    >
+                      <Heart className="h-4 w-4 fill-rose-500 text-rose-500" />
+                    </Button>
                   </div>
                 </Card>
               ))}
@@ -324,16 +354,15 @@ export function CustomerDashboardV2(): React.JSX.Element {
         return <VenueBookingsManager mode="customer" />;
 
       case "settings":
+        // A-10 (аудит 2026-12-02): раньше здесь был dead-end navigate("settings") —
+        // вью «settings» не существует (вечный skeleton). Теперь полноценные
+        // настройки прямо в табе, как в v1.
         return (
-          <Card className="p-4">
-            <h3 className="font-semibold mb-3">Настройки профиля</h3>
-            <p className="text-sm text-muted-foreground">
-              Открыть полные настройки профиля через кнопку ниже.
-            </p>
-            <Button className="mt-3" onClick={() => navigate("settings" as never)}>
-              <Settings className="h-4 w-4 mr-2" /> Открыть настройки
-            </Button>
-          </Card>
+          <div className="space-y-6 max-w-3xl">
+            <h1 className="fade-up font-display text-2xl font-bold">Настройки</h1>
+            <ProfileSettings />
+            <TfaSettings />
+          </div>
         );
 
       default:

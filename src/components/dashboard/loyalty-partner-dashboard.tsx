@@ -449,7 +449,13 @@ export function LoyaltyPartnerDashboard(): React.JSX.Element {
               </div>
             </div>
             <div className="mt-4 flex items-center gap-3">
-              <Button>Сохранить изменения</Button>
+              {/* A-16 (аудит 2026-12-02): была мёртвая кнопка без onClick — имитация
+                  сохранения. Пока нет PATCH-эндпоинта для loyalty_partners — кнопка
+                  честно отключена. */}
+              <Button disabled title="Раздел в разработке — редактирование профиля появится позже">
+                Сохранить изменения
+              </Button>
+              <span className="text-xs text-muted-foreground">Редактирование профиля — в разработке</span>
               <Badge variant={partner.is_verified ? "default" : "secondary"}>
                 {partner.is_verified ? "Верифицирован" : "На модерации"}
               </Badge>
@@ -563,11 +569,9 @@ export function LoyaltyPartnerDashboard(): React.JSX.Element {
             <div className="space-y-4">
               <div>
                 <Label>API ключ</Label>
-                <Input
-                  type="password"
-                  defaultValue="••••••••••••••••"
-                  disabled
-                />
+                {/* A-16: было фейковое «••••…» — ключ мог не существовать. Честно:
+                    показываем статус «не выдан». */}
+                <Input type="password" placeholder="Ключ не выдан" disabled />
                 <p className="text-xs text-muted-foreground mt-1">
                   API ключ генерируется отдельно. Не передавайте его третьим лицам.
                 </p>
@@ -580,7 +584,11 @@ export function LoyaltyPartnerDashboard(): React.JSX.Element {
                   <Badge variant="secondary">read:balance</Badge>
                 </div>
               </div>
-              <Button variant="outline">Сгенерировать новый API ключ</Button>
+              {/* A-16: была мёртвая кнопка — генерации ключей на сервере ещё нет. */}
+              <Button variant="outline" disabled title="Генерация API-ключей появится позже">
+                Сгенерировать новый API ключ
+              </Button>
+              <span className="text-xs text-muted-foreground">Функция в разработке</span>
             </div>
           </Card>
         );

@@ -41,6 +41,7 @@ export function ConfectionerSliceEditorTab() {
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState(false);
   const [activeTab, setActiveTab] = useState<"fillings" | "products">("fillings");
 
   // Локальное состояние правок
@@ -53,16 +54,21 @@ export function ConfectionerSliceEditorTab() {
   const loadFillings = async () => {
     setLoading(true);
     try {
-      const res = await csrfFetch("/api/fillings?status=APPROVED");
+      // Канонический роут — /api/fillings/list (коллекционного /api/fillings не существует).
+      const res = await csrfFetch("/api/fillings/list?status=APPROVED&limit=500");
       if (res.ok) {
         const data = await res.json();
         setFillings(data.fillings || []);
+        setLoadError(false);
       } else {
-        // Fallback на mock-данные
-        setFillings(MOCK_FILLINGS);
+        // Честная ошибка вместо mock-фолбэка: мок-начинки имели фейковые id,
+        // из-за которых PUT /api/fillings/[id]/slice бил в несуществующие записи.
+        setFillings([]);
+        setLoadError(true);
       }
-    } catch (err) {
-      setFillings(MOCK_FILLINGS);
+    } catch {
+      setFillings([]);
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -187,6 +193,18 @@ export function ConfectionerSliceEditorTab() {
             <Card className="p-8 text-center text-muted-foreground">
               Загрузка начинок...
             </Card>
+          ) : loadError ? (
+            <Card className="p-8 text-center">
+              <AlertCircle className="h-12 w-12 mx-auto mb-2 text-destructive opacity-60" />
+              <p className="text-sm font-medium mb-1">Не удалось загрузить начинки</p>
+              <p className="text-xs text-muted-foreground mb-4">
+                Сервис вернул ошибку. Проверьте соединение и попробуйте ещё раз.
+              </p>
+              <Button size="sm" variant="outline" onClick={loadFillings} className="gap-1">
+                <RefreshCw className="h-3.5 w-3.5" />
+                Повторить
+              </Button>
+            </Card>
           ) : filtered.length === 0 ? (
             <Card className="p-8 text-center text-muted-foreground">
               <Cake className="h-12 w-12 mx-auto mb-2 opacity-40" />
@@ -302,52 +320,3 @@ export function ConfectionerSliceEditorTab() {
     </div>
   );
 }
-
-// Mock-начинки для dev/fallback
-const MOCK_FILLINGS: Filling[] = [
-  {
-    id: "f1",
-    name: "Шоколадный бисквит + ганаш",
-    description: "Классическое сочетание: насыщенный шоколадный бисквит с прослойкой тёмного ганаша на 70% шоколаде.",
-    category: "CHOCOLATE",
-    color: "#3d2817",
-    consistency: "плотный, влажный",
-    status: "APPROVED",
-  },
-  {
-    id: "f2",
-    name: "Ванильный бисквит + маскарпоне",
-    description: "Воздушный ванильный бисквит с натуральной ванилью Бурбон и кремом из маскарпоне.",
-    category: "CREAM",
-    color: "#f4e4c1",
-    consistency: "воздушный",
-    status: "APPROVED",
-  },
-  {
-    id: "f3",
-    name: "Красный бархат + сливочный сыр",
-    description: "Знаменитый красный бисквит с лёгкой шоколадной ноткой и классическим кремом из сливочного сыра.",
-    category: "CREAM",
-    color: "#a4161a",
-    consistency: "бархатистый",
-    status: "APPROVED",
-  },
-  {
-    id: "f4",
-    name: "Клубничный конфитюр + сливки",
-    description: "Свежая клубника в конфитюре с взбитыми сливками 33% на бисквитной основе.",
-    category: "BERRY",
-    color: "#dc2626",
-    consistency: "ягодная",
-    status: "APPROVED",
-  },
-  {
-    id: "f5",
-    name: "Солёная карамель + бисквит",
-    description: "Карамельный бисквит с прослойкой солёной карамели и крем-чизом.",
-    category: "CARAMEL",
-    color: "#92400e",
-    consistency: "влажный",
-    status: "APPROVED",
-  },
-];

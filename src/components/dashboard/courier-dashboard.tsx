@@ -328,7 +328,9 @@ export function CourierDashboard() {
               <SidebarStat icon={Coins} label="Сегодня" value={formatCurrency(stats?.earningsToday || 0)} color="text-emerald-600 bg-emerald-100" />
               <SidebarStat icon={TrendingUp} label="За месяц" value={formatCurrency(stats?.earningsMonth || 0)} color="text-primary bg-primary/10" />
               <SidebarStat icon={Clock} label="В обработке" value={formatCurrency(0)} color="text-amber-600 bg-amber-100" />
-              <SidebarStat icon={Package} label="За всё время" value={formatCurrency((stats?.earningsMonth || 0) * 6)} color="text-purple-600 bg-purple-100" />
+              {/* A-15 (аудит 2026-12-02): было (earningsMonth * 6) — выдуманная цифра.
+                  Теперь честная сумма по фактическим доставкам из истории. */}
+              <SidebarStat icon={Package} label="За всё время" value={formatCurrency(history.reduce((s, h) => s + (Number(h.courier_earnings) || 0), 0))} color="text-purple-600 bg-purple-100" />
             </div>
             <Card className="p-4">
               <h3 className="font-semibold mb-3">Транзакции</h3>
@@ -362,15 +364,17 @@ export function CourierDashboard() {
               </div>
               <div>
                 <div className="text-xs text-muted-foreground">Транспорт</div>
-                <div className="font-medium">Автомобиль</div>
+                {/* A-15: было захардкожено «Автомобиль» — теперь честное «не указан»,
+                    пока нет поля transport в профиле курьера. */}
+                <div className="font-medium">Не указан</div>
               </div>
               <div>
                 <div className="text-xs text-muted-foreground">Рейтинг</div>
-                <div className="font-medium">⭐ {stats?.rating || 0}</div>
+                <div className="font-medium">⭐ {stats?.rating || "—"}</div>
               </div>
               <div>
                 <div className="text-xs text-muted-foreground">Статус</div>
-                <div className="font-medium text-emerald-600">Активен</div>
+                <div className="font-medium">—</div>
               </div>
             </div>
           </Card>

@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { serverLogout } from "@/lib/api-client";
+import { pickPrimaryRole } from "@/lib/primary-role";
 import { useRouter } from "next/navigation";
 
 // ==================== Единый logout (как в header.tsx / customer-dashboard) ====================
@@ -872,7 +873,10 @@ export function ExtraDashboards() {
     );
   }
 
-  const role = (activeRole || user?.roles?.[0] || "FOOD_SERVICE") as string;
+  // A-13 (аудит 2026-12-02): fallback по roles[0] возрождал D-01 (мультрольные
+  // аккаунты получали кабинет первой попавшейся роли) — теперь канонический
+  // pickPrimaryRole, тот же, что в store и /dashboard.
+  const role = (activeRole || pickPrimaryRole(user.roles) || "FOOD_SERVICE") as string;
 
   const roleMap: Record<string, () => React.JSX.Element> = {
     FOOD_SERVICE: () => <FoodServiceDashboard />,
@@ -899,6 +903,17 @@ export function ExtraDashboards() {
     // РАЗРАБОТЧИК РЕЦЕПТОВ — был осиротевшим в этом роутере (монт был только
     // на /dashboard); тот же паттерн, что у остальных ролей карты
     RECIPE_DEVELOPER: () => <RecipeDeveloperDashboard />,
+    // СЛУЖЕБНАЯ РОЛЬ (A-14, аудит 2026-12-02): раньше AI_ASSISTANT падал в ветку
+    // «Назначьте роль…» (экран ошибки). Теперь честное объяснение вместо тупика.
+    AI_ASSISTANT: () => (
+      <div className="container mx-auto px-4 py-20 text-center max-w-md">
+        <h1 className="font-display text-xl font-bold mb-2">AI-ассистент</h1>
+        <p className="text-sm text-muted-foreground">
+          Это служебная роль бота — у неё нет личного кабинета. Диалог с
+          AI-ассистентом доступен через чат на любой странице сайта.
+        </p>
+      </div>
+    ),
   };
 
   const DashboardComponent = roleMap[role];

@@ -89,7 +89,10 @@ export type CitiesSearchResponse = PaginatedResponse<City> & {
 // ======================
 // 2. GET /api/cities/major
 // ======================
-export type MajorCitiesResponse = PaginatedResponse<City>;
+// Фикс (аудит 2026-12-02): роут реально возвращает CityWithCount
+// (аддитивное confectionersCount, см. api/cities/major/route.ts) —
+// раньше тип был PaginatedResponse<City> и ломал типизацию селектора.
+export type MajorCitiesResponse = PaginatedResponse<CityWithCount>;
 
 // ======================
 // 3. GET /api/geo/ip

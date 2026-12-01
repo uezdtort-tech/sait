@@ -32,6 +32,9 @@ import { ConfectionerTodayTab } from "@/components/dashboard/confectioner-today-
 import { ConfectionerScaleSettings } from "@/components/dashboard/confectioner-scale-settings";
 import { OrderBreakdownDialog } from "@/components/dashboard/order-breakdown-dialog";
 import { ConfectionerRecipeAcceptancesTab } from "@/components/dashboard/confectioner-recipe-acceptances-tab";
+import { ConfectionerInquiriesTab } from "@/components/dashboard/confectioner-inquiries-tab";
+import { ProfileSettings } from "@/components/dashboard/profile-settings";
+import { TfaSettings } from "@/components/dashboard/tfa-settings";
 import { useRealUpdateOrderStatus } from "@/lib/use-real-orders";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -188,40 +191,13 @@ export function ConfectionerDashboardV2(): React.JSX.Element {
         );
 
       case "inquiries":
+        // A-12 (аудит 2026-12-02): раньше был read-only список с мёртвой кнопкой
+        // «Ответить» (без onClick). Теперь полный рабочий таб из v1 с реальной
+        // формой оффера: GET /api/inquiries + PATCH /api/negotiations/[id].
         return (
           <div className="space-y-4">
             <h1 className="font-display text-2xl font-bold">Запросы на торты</h1>
-            <Card className="p-4">
-              <div className="space-y-3">
-                {inquiries.map((inq) => (
-                  <div key={inq.id} className="p-3 border border-border rounded">
-                    <div className="flex items-center justify-between mb-2">
-                      <div className="font-medium">{inq.event_type || "Индивидуальный"}</div>
-                      <Badge variant="outline">истекает {formatDate(inq.expires_at)}</Badge>
-                    </div>
-                    <div className="text-sm text-muted-foreground">
-                      Основа: {inq.base || "—"} • Начинка: {inq.filling || "—"} • {inq.servings} порций
-                    </div>
-                    <div className="text-sm text-muted-foreground mt-1">
-                      Город: {inq.city || "—"}
-                    </div>
-                    <div className="flex items-center justify-between mt-2">
-                      <div className="font-semibold">
-                        {inq.estimated_price ? formatCurrency(inq.estimated_price) : "—"}
-                      </div>
-                      <Button size="sm">
-                        <MessageSquare className="h-4 w-4 mr-1" /> Ответить
-                      </Button>
-                    </div>
-                  </div>
-                ))}
-                {inquiries.length === 0 && (
-                  <p className="text-sm text-muted-foreground py-4 text-center">
-                    Нет запросов
-                  </p>
-                )}
-              </div>
-            </Card>
+            <ConfectionerInquiriesTab />
           </div>
         );
 
@@ -425,19 +401,14 @@ export function ConfectionerDashboardV2(): React.JSX.Element {
         );
 
       case "settings":
+        // A-10 (аудит 2026-12-02): dead-end navigate("settings") заменён на
+        // полноценные настройки прямо в табе (вью «settings» не существует).
         return (
-          <div className="space-y-4">
+          <div className="space-y-6">
             {/* P0.5 Core Adaptive: масштаб бизнеса (профиль возможностей) */}
             <ConfectionerScaleSettings />
-            <Card className="p-4">
-              <h3 className="font-semibold mb-3">Настройки кондитера</h3>
-              <p className="text-sm text-muted-foreground">
-                Открыть полные настройки профиля и тариф.
-              </p>
-              <Button className="mt-3" onClick={() => navigate("settings" as never)}>
-                <Settings className="h-4 w-4 mr-2" /> Открыть настройки
-              </Button>
-            </Card>
+            <ProfileSettings />
+            <TfaSettings />
           </div>
         );
 
