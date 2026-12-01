@@ -32,7 +32,9 @@ import {
   FileText,
   Bell,
   BookOpen,
+  Cake,
 } from "lucide-react";
+import { CustomerSubscriptionsTab } from "@/components/dashboard/customer-subscriptions-tab";
 import { ProductCard } from "@/components/marketplace/product-card";
 import { VenueBookingsManager } from "@/components/dashboard/venue-bookings-manager";
 import {
@@ -418,6 +420,12 @@ export function CustomerDashboard() {
                   badge={String(myOrders.length)}
                   active={activeTab === "orders"}
                   onClick={() => setActiveTab("orders")}
+                />
+                <SidebarTab
+                  icon={Cake}
+                  label="Подписки"
+                  active={activeTab === "subscriptions"}
+                  onClick={() => setActiveTab("subscriptions")}
                 />
                 <SidebarTab
                   icon={BookOpen}
@@ -938,6 +946,16 @@ export function CustomerDashboard() {
                     })}
                   </div>
                 )}
+              </div>
+            )}
+
+            {activeTab === "subscriptions" && (
+              <div className="space-y-4">
+                <h1 className="fade-up font-display text-2xl font-bold">Мои подписки на торты</h1>
+                <p className="text-sm text-muted-foreground -mt-2">
+                  Регулярные доставки со скидкой 15% — пауза и отмена в один клик
+                </p>
+                <CustomerSubscriptionsTab />
               </div>
             )}
 

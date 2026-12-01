@@ -118,6 +118,7 @@ import {
   ConfectionerPromotionsManager,
 } from "@/components/dashboard/confectioner-promotions-recipes-manager";
 import { RecipeAuthorManager } from "@/components/recipes/recipe-author-manager";
+import { ConfectionerRecipeAcceptancesTab } from "@/components/dashboard/confectioner-recipe-acceptances-tab";
 import { ConfectionerProductionTab } from "@/components/dashboard/confectioner-production-tab";
 import { ConfectionerCalendarManager } from "@/components/dashboard/confectioner-calendar-manager";
 import { TfaSettings } from "@/components/dashboard/tfa-settings";
@@ -351,6 +352,7 @@ export function ConfectionerDashboard() {
                 <SidebarTab icon={Calculator} label="НПД и налоги" active={activeTab === "tax"} onClick={() => setActiveTab("tax")} />
                 <SidebarTab icon={Gift} label="Акции" badge={String(promotionsCount)} active={activeTab === "promotions"} onClick={() => setActiveTab("promotions")} />
                 <SidebarTab icon={ChefHat} label="Рецепты" active={activeTab === "recipes"} onClick={() => setActiveTab("recipes")} />
+                <SidebarTab icon={ClipboardList} label="Принятые рецепты" active={activeTab === "accepted-recipes"} onClick={() => setActiveTab("accepted-recipes")} />
                 <SidebarTab icon={Target} label="Статистика рецептов" active={activeTab === "recipe-stats"} onClick={() => setActiveTab("recipe-stats")} />
                 <SidebarTab icon={Cake} label="Срезы тортов" active={activeTab === "slices"} onClick={() => setActiveTab("slices")} />
                 <SidebarTab icon={Brain} label="Прогноз спроса (AI)" active={activeTab === "predictions"} onClick={() => setActiveTab("predictions")} />
@@ -1059,6 +1061,16 @@ export function ConfectionerDashboard() {
             )}
 
             {activeTab === "recipes" && <RecipeAuthorManager />}
+
+            {activeTab === "accepted-recipes" && (
+              <div className="space-y-4">
+                <h1 className="fade-up font-display text-2xl font-bold">Рецепты к производству</h1>
+                <p className="text-sm text-muted-foreground -mt-2">
+                  Чужие рецепты, по которым вы подтвердили готовность печь — видны покупателям на карточках рецептов
+                </p>
+                <ConfectionerRecipeAcceptancesTab />
+              </div>
+            )}
 
             {activeTab === "production" && <ConfectionerProductionTab />}
 
