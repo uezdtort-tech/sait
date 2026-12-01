@@ -19,7 +19,7 @@ import {
 import {
   Package, Coins, TrendingUp, Settings, LogOut,
   MessageSquare, ShoppingBag, Star, Plus, Calendar, Cake, Sunrise, ClipboardList,
-  Check, X, Factory,
+  Check, X, Factory, BookOpen,
 } from "lucide-react";
 import { ConfectionerProductionTab } from "@/components/dashboard/confectioner-production-tab";
 import { ConfectionerCatalogManager } from "@/components/dashboard/confectioner-catalog-manager";
@@ -31,6 +31,7 @@ import { useConfectionerDashboard } from "@/lib/supabase/use-dashboards";
 import { ConfectionerTodayTab } from "@/components/dashboard/confectioner-today-tab";
 import { ConfectionerScaleSettings } from "@/components/dashboard/confectioner-scale-settings";
 import { OrderBreakdownDialog } from "@/components/dashboard/order-breakdown-dialog";
+import { ConfectionerRecipeAcceptancesTab } from "@/components/dashboard/confectioner-recipe-acceptances-tab";
 import { useRealUpdateOrderStatus } from "@/lib/use-real-orders";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -45,6 +46,7 @@ const TABS = [
   { id: "orders", label: "Заказы", icon: ShoppingBag },
   { id: "products", label: "Товары", icon: Package },
   { id: "production", label: "Карты и партии", icon: Factory },
+  { id: "recipes", label: "Рецепты к произв.", icon: BookOpen },
   { id: "earnings", label: "Финансы", icon: Coins },
   { id: "settings", label: "Настройки", icon: Settings },
 ];
@@ -410,6 +412,17 @@ export function ConfectionerDashboardV2(): React.JSX.Element {
 
       case "production":
         return <ConfectionerProductionTab />;
+
+      case "recipes":
+        return (
+          <div className="space-y-4">
+            <h1 className="fade-up font-display text-2xl font-bold">Рецепты к производству</h1>
+            <p className="text-sm text-muted-foreground">
+              Чужие рецепты, по которым вы подтвердили готовность печь — видны покупателям на карточках рецептов
+            </p>
+            <ConfectionerRecipeAcceptancesTab />
+          </div>
+        );
 
       case "settings":
         return (

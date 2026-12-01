@@ -1,9 +1,17 @@
 # Дополнения к «Полное описание кабинетов, профилей, дашбордов и настроек»
 
-> Версия 1.0. Дата: 2026-12-01. Ревью документа по ролям против фактического кода.
+> Версия 1.1. Дата: 2026-12-01. Ревью документа по ролям против фактического кода.
 > Основание: `src/lib/primary-role.ts` (30 ролей + GUEST/AI_ASSISTANT), prisma/schema.prisma
-> (131 модель), supabase/migrations 0000–0091, n8n-workflows 01–26, financial-model.md v2.0.
+> (131 модель), supabase/migrations 0000–0091(+0092), n8n-workflows 01–26, financial-model.md v2.0.
 > Формат: (А) правки фактов, (Б) дополнения по ролям, (В) новые сквозные разделы, (Г) приоритеты.
+>
+> **Статус внедрения (v1.1)**: из P0-блока Г реализовано в коде — «Мои подписки»
+> CUSTOMER (таб `subscriptions` в customer-dashboard-v2 + PATCH пауза/возобновление
+> в /api/subscriptions), «Принятые рецепты» CONFECTIONER (таб `recipes` в
+> confectioner-dashboard-v2 + join рецепта и PATCH pause/resume/remove в
+> /api/confectioner/recipe-acceptances), миграция 0092 (канонизация
+> recipe_acceptances — см. A-8). DashboardShell уже существовал
+> (_shared.tsx: DashboardShell / DashboardSidebarLayout / EmptyState / StatCard).
 
 ---
 
@@ -18,6 +26,7 @@
 | A-5 | Не отражена мультит-рольность | `pickPrimaryRole` по `ROLE_PRIORITY`; пример: курьер имеет roles=[CUSTOMER, COURIER], кабинет выбирается по приоритету, не по roles[0] | Новый сквозной раздел «Мультит-роли и переключение кабинетов» (В-4) |
 | A-6 | «Реальные данные (никаких MOCK)» | Точно; добавить: mock-данные допустимы только за feature-flag демо-режима (seed-gating) | Уточнить формулировку |
 | A-7 | ВЕНЬ сервисных ролей | + сервисные контуры: n8n event bus (workflow 26), supabase functions (yookassa-webhook, abandoned-cart, bonus-expiry, tasting-reminder, daily-digest, send-push/email/notification, auto-close-tenders) | Добавить раздел «Системные подписчики» — кто получает какие события |
+| A-8 | (добавлено при внедрении 2026-12-01) Таблица recipe_acceptances | Schema drift: миграция 0010 создала «отметки о приготовлении» (user_id/rating/photo_url), а Prisma-модель RecipeAcceptance и API-роуты (/api/confectioner/recipe-acceptances, /api/recipes/[id]/acceptances) ждут «принятые к производству» (confectioner_id/price_from/prep_days/status) — роуты молча уходили в fallback против реальной таблицы. Исправлено миграцией 0092: старая таблица переименована в recipe_cook_logs (данные сохранены), создана каноническая recipe_acceptances (snake_case, RLS) | Применить 0092 в dev/прод; перегенерировать types.generated.ts |
 
 ---
 

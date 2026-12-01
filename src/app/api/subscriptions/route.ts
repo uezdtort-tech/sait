@@ -1,6 +1,7 @@
 /**
  * GET    /api/subscriptions — список подписок пользователя
  * POST   /api/subscriptions — создать подписку на торт
+ * PATCH  /api/subscriptions?id=... — пауза / возобновление подписки
  * DELETE /api/subscriptions?id=... — отменить подписку
  *
  * Auth: AUTHENTICATED
@@ -10,8 +11,8 @@
  *   • POST: schedule — enum (weekly/biweekly/monthly).
  *   • POST: pricePerDelivery — положительное число.
  *   • POST: servings — целое число (1-99).
- *   • DELETE: ownership check через .eq("user_id", user.id) — нельзя отменить
- *     чужую подписку, даже зная subId.
+ *   • PATCH/DELETE: ownership check через .eq("user_id", user.id) — нельзя
+ *     изменить чужую подписку, даже зная subId.
  *   • При DB error не возвращаем детали БД клиенту.
  */
 import { NextRequest, NextResponse } from "next/server";
@@ -44,14 +45,40 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
     const { data, error } = await supabaseAdmin
       .from("cake_subscriptions")
-      .select("*")
+      .select("*, product:products(id, title, price, servings)")
       .eq("user_id", user.userId)
       .order("created_at", { ascending: false });
 
     if (error) {
       console.warn("[subscriptions] GET error:", error.message);
     }
-    return NextResponse.json({ subscriptions: data || [] });
+
+    // Имена кондитеров вторым запросом: cake_subscriptions.confectioner_id
+    // ссылается на auth.users(id), а не на confectioners.id, поэтому
+    // вложенный join PostgREST тут не работает
+    const subs = data || [];
+    const confectionerIds = [...new Set(subs.map((s) => s.confectioner_id as string))];
+    let namesByUser: Record<string, { businessName: string | null; avatar: string | null }> = {};
+    if (confectionerIds.length > 0) {
+      const { data: confs } = await supabaseAdmin
+        .from("confectioners")
+        .select("userId, businessName, avatar")
+        .in("userId", confectionerIds);
+      namesByUser = Object.fromEntries(
+        (confs || []).map((c) => [
+          c.userId,
+          { businessName: c.businessName ?? null, avatar: c.avatar ?? null },
+        ])
+      );
+    }
+
+    return NextResponse.json({
+      subscriptions: subs.map((s) => ({
+        ...s,
+        confectionerName: namesByUser[s.confectioner_id as string]?.businessName ?? null,
+        confectionerAvatar: namesByUser[s.confectioner_id as string]?.avatar ?? null,
+      })),
+    });
   } catch (error) {
     return handleRouteError(error);
   }
@@ -149,6 +176,71 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }
 
     return NextResponse.json({ subscription: sub }, { status: 201 });
+  } catch (error) {
+    return handleRouteError(error);
+  }
+}
+
+export async function PATCH(request: NextRequest): Promise<NextResponse> {
+  try {
+    const user = await getUserFromRequest(request);
+    if (!user) throw new HttpError(401, "Не авторизован");
+
+    const { searchParams } = new URL(request.url);
+    const subId = searchParams.get("id");
+    if (!subId) throw new HttpError(400, "Укажите id");
+
+    const { data: body, error: parseErr } = await safeJsonBody<{ action?: string }>(request);
+    if (parseErr) throw new HttpError(400, parseErr);
+    if (!body) throw new HttpError(400, "Тело запроса обязательно");
+
+    // Действие: pause | resume (enum, всё остальное — 422)
+    const actionResult = readEnumField(body, "action", ["pause", "resume"], { required: true });
+    if (actionResult.error || !actionResult.value) {
+      throw new HttpError(422, actionResult.error || "action должен быть pause или resume");
+    }
+    const action = actionResult.value;
+
+    // При возобновлении next_delivery_at пересчитывается от текущего момента,
+    // чтобы пауза не «схлопывала» даты в прошлое
+    const now = new Date();
+    const patch: Record<string, unknown> = {
+      status: action === "pause" ? "paused" : "active",
+      updated_at: now.toISOString(),
+    };
+
+    if (action === "resume") {
+      // Читаем подписку (только свою) для пересчёта next_delivery_at
+      const { data: existing, error: readErr } = await supabaseAdmin
+        .from("cake_subscriptions")
+        .select("schedule")
+        .eq("id", subId)
+        .eq("user_id", user.userId)
+        .single();
+      if (readErr || !existing) {
+        throw new HttpError(404, "Подписка не найдена");
+      }
+      const next = new Date(now);
+      switch (existing.schedule) {
+        case "weekly": next.setDate(next.getDate() + 7); break;
+        case "biweekly": next.setDate(next.getDate() + 14); break;
+        default: next.setMonth(next.getMonth() + 1);
+      }
+      patch.next_delivery_at = next.toISOString();
+    }
+
+    const { error } = await supabaseAdmin
+      .from("cake_subscriptions")
+      .update(patch)
+      .eq("id", subId)
+      .eq("user_id", user.userId)
+      .in("status", ["active", "paused"]); // отменённую/упавшую паузить/возобновлять нельзя
+
+    if (error) {
+      console.error("[subscriptions] patch failed:", error.message);
+      throw new HttpError(500, "Не удалось изменить подписку");
+    }
+    return NextResponse.json({ success: true, status: action === "pause" ? "paused" : "active" });
   } catch (error) {
     return handleRouteError(error);
   }

@@ -19,8 +19,9 @@ import {
 import {
   Package, Heart, Coins, TrendingUp, Clock, Star, Settings, LogOut,
   ChevronLeft, ShoppingBag, Gift, MessageSquare, Calendar, CalendarDays,
-  BookOpen,
+  BookOpen, Cake,
 } from "lucide-react";
+import { CustomerSubscriptionsTab } from "@/components/dashboard/customer-subscriptions-tab";
 import { formatCurrency, formatDate, ORDER_STATUS_LABELS } from "@/lib/finance";
 import {
   DashboardSidebarLayout, SidebarStat, LoadingState, ErrorState,
@@ -32,6 +33,7 @@ import { MyPurchasedRecipes } from "@/components/dashboard/my-purchased-recipes"
 const TABS = [
   { id: "overview", label: "Обзор", icon: Package },
   { id: "orders", label: "Заказы", icon: ShoppingBag },
+  { id: "subscriptions", label: "Подписки", icon: Cake },
   { id: "myRecipes", label: "Мои рецепты", icon: BookOpen },
   { id: "favorites", label: "Избранное", icon: Heart },
   { id: "inquiries", label: "Запросы", icon: MessageSquare, badge: "0" },
@@ -194,6 +196,17 @@ export function CustomerDashboardV2(): React.JSX.Element {
                 </Card>
               )}
             </div>
+          </div>
+        );
+
+      case "subscriptions":
+        return (
+          <div className="space-y-4">
+            <h1 className="fade-up font-display text-2xl font-bold">Мои подписки на торты</h1>
+            <p className="text-sm text-muted-foreground">
+              Регулярные доставки со скидкой 15% — пауза и отмена в один клик
+            </p>
+            <CustomerSubscriptionsTab />
           </div>
         );
 
