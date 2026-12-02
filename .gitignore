@@ -97,3 +97,4 @@ upload/storage/
 
 # D13 durable: вложенный v2-репозиторий (свой git; игнор => git clean -fd не трогает)
 conditera-v2/
+/deliverables/
