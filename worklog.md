@@ -10492,3 +10492,22 @@ N8N_BASIC_AUTH для UI. Prod-compose пинился на 1.95.0 (~18 мес), 
 - Remote github.com/uezdtort-tech/conditera читается из песочницы; origin/main (3b643462) — предок локальной main (12fed6b6), fast-forward, локально +29 коммитов.
 - Push из песочницы недоступен (нет кредов — норма по безопасности); доставка владельцу — git bundle (один файл) из deliverables/ (добавлен в .gitignore, чтобы автокоммитер не втянул ~200MB в историю).
 - Релизы — по тегам, не по движущейся main (история содержит UUID-автокоммиты watcher'а, см. этот документ выше).
+
+## 2026-12-02 — Remote переключён на выделенный sait.git (позднее решение того же дня)
+- Владелец: github.com/uezdtort-tech/conditera.git занят другим агентом; выделен отдельный
+  репозиторий github.com/uezdtort-tech/sait.git — единственный remote этого проекта.
+- Безопасность: старый origin (conditera.git) УДАЛЁН из конфига до подключения нового —
+  случайный push в чужой репозиторий теперь невозможен физически.
+- Сведение истории: локальная main (1191 коммит) + sait/main (7479fbba, initial commit —
+  1-строчный README владельца, unrelated history) слиты через
+  `git merge origin/main --allow-unrelated-histories -X ours`; конфликт README.md (add/add)
+  разрешён в пользу версии проекта. Force-push не потребовался: push = чистый fast-forward
+  (origin/main — предок main, +1192 коммита).
+- Upstream: main → origin/main; checkout: user.name "Z User" / email z@container (без изменений).
+- Push из песочницы: по-прежнему требует PAT (repo scope) — кредов в песочнице нет
+  (gh CLI, ~/.git-credentials, ~/.netrc, SSH-ключи отсутствуют; ssh-клиента нет).
+  Готов скрипт scripts/git/push-sait.sh: токен передаётся через env GH_TOKEN,
+  в credential store/на диск не пишется, --force блокирован намеренно.
+- Единственный оставшийся шаг владельца: создать PAT и выполнить
+  `GH_TOKEN=... scripts/git/push-sait.sh` (в песочнице или на своей машине после pull).
+- Fallback доставки (git bundle из deliverables/) сохраняется на случай отсутствия токена.
