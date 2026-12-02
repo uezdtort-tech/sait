@@ -10511,3 +10511,16 @@ N8N_BASIC_AUTH для UI. Prod-compose пинился на 1.95.0 (~18 мес), 
 - Единственный оставшийся шаг владельца: создать PAT и выполнить
   `GH_TOKEN=... scripts/git/push-sait.sh` (в песочнице или на своей машине после pull).
 - Fallback доставки (git bundle из deliverables/) сохраняется на случай отсутствия токена.
+
+## 2026-12-03 — ПЕРВЫЙ УСПЕШНЫЙ PUSH в sait.git: main = 311eea30 на GitHub
+- Владелец выдал fine-grained PAT (срок 30 дней). Двухступенчатая отладка скоупов:
+  1) push 403 "denied" → у токена не было Contents: Read and write (API показывал
+     push:True — это роль владельца, не скоуп токена; типичная ловушка fine-grained PAT);
+  2) "refusing to ... workflow .github/workflows/ci.yml without workflow scope" → для
+     репо с Actions-файлами ОБЯЗАТЕЛЬЕН ещё и Workflows: Read and write.
+- Итог: 7479fbba..311eea30, fast-forward +1194 коммита; ls-remote подтвердил
+  remote main == local HEAD (311eea30). Pack ~61 MiB, блобов >50MB в истории нет.
+- ПАМЯТКА БУДУЩИМ ПУШАМ (fine-grained PAT): нужны ДВА скоупа — Contents:RW + Workflows:RW;
+  Repository access должен включать sait. Токен в env, на диск не пишется.
+- Fallback (git bundle) больше не нужен для плановой доставки; остаётся для аварийных
+  сценариев (нет сети/токена).
