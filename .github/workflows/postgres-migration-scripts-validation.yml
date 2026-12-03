@@ -24,7 +24,7 @@ jobs:
   validate-scripts:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Проверить синтаксис Bash
         run: |
           bash -n scripts/ops/backup-dual-postgres-before-pg17.sh
