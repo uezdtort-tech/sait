@@ -28,7 +28,6 @@ import { LiveDecorHydrator } from "@/components/marketplace/live-decor-hydrator"
 import { PromoPopup } from "@/components/layout/promo-popup";
 import { CartDrawer } from "@/components/marketplace/cart-drawer";
 import { ChatWidget } from "@/components/chat/chat-widget";
-import { CakeBuilderDialog } from "@/components/cake-builder/cake-builder-dialog";
 import { RouteFallback } from "@/components/route-fallback";
 import { RecipesPage } from "@/components/pages/recipes-catalog";
 import { RecipeDetailPage } from "@/components/pages/recipe-detail-page";
@@ -91,7 +90,6 @@ export function RecipesRoute({
       <PromoPopup />
       <CartDrawer />
       <ChatWidget />
-      <CakeBuilderDialog />
     </div>
   );
 }

@@ -65,7 +65,13 @@ import { format, parseISO } from "date-fns";
 import { ru } from "date-fns/locale";
 import type { CakeBuilderState } from "@/lib/types";
 import { csrfFetch } from "@/lib/api-client";
-import { useSubmitInquiry } from "@/lib/use-inquiry-submit"; // ZV33-4 §B12: реальный поток inquiries/negotiations
+import {
+  buildInquiryProjectPayload,
+  submitCakeBuilderInquiry,
+  CakeBuilderValidationError,
+  filterAuthUserIds,
+  isAuthUserId,
+} from "@/lib/cake-builder-submit"; // CB-1: единый контракт отправки RFQ
 
 // Тип для начинки из БД (40+ начинок, добавляются кондитерами, модерация админом)
 interface DbFilling {
@@ -147,8 +153,6 @@ export function CakeBuilderPage() {
   const [dbFillings, setDbFillings] = useState<DbFilling[]>([]);
   const [fillingsLoading, setFillingsLoading] = useState(false);
   const [activeFlavorGroup, setActiveFlavorGroup] = useState<string>("all");
-  // ZV33-4 §B12: мутация создания inquiry (+negotiations) из черновика
-  const submitInquiry = useSubmitInquiry();
 
   // Загрузка начинок из API при монтировании
   useEffect(() => {
@@ -245,7 +249,14 @@ export function CakeBuilderPage() {
       case 4: return !!cakeBuilder.coating;
       case 5: return true;
       case 6: return true;
-      case 7: return !!cakeBuilder.city && !!cakeBuilder.deliveryDate && !!cakeBuilder.deliveryType;
+      // CB-6/CB-1: правило совпадает с сервером (zod superRefine) — при delivery адрес обязателен
+      case 7:
+        return (
+          !!cakeBuilder.city &&
+          !!cakeBuilder.deliveryDate &&
+          !!cakeBuilder.deliveryType &&
+          (cakeBuilder.deliveryType === "pickup" || Boolean(cakeBuilder.address?.trim()))
+        );
       case 8: return selectedConfectioners.length > 0;
       default: return true;
     }
@@ -253,6 +264,9 @@ export function CakeBuilderPage() {
 
   const availableConfectioners = useMemo(() => {
     return confectioners.filter((c) => {
+      // CB-1/§6.1: демо-записи магазина (userId не auth-UUID) не показываем —
+      // сервер всё равно отклонит их (negotiations матчятся только с auth users)
+      if (!isAuthUserId(c.userId)) return false;
       if (!cakeBuilder.city) return true;
       const cityMatch = c.city === cakeBuilder.city;
       const deliveryCities = (c.location as { deliveryCities?: string[] })?.deliveryCities;
@@ -319,41 +333,58 @@ export function CakeBuilderPage() {
         confectioner_ids: selectedConfectioners,
       };
 
-      // ZV33-4 §B12: ПЕРВИЧНЫЙ путь — реальный поток inquiries/negotiations
-      // (создаёт черновик + POST /api/inquiries; переговоры попадают во вкладку
-      // «Предложения кондитеров» покупателя и «Заявки из конструктора»
-      // кондитера). При недоступности (нет Supabase-сессии в песочнице и т.п.)
-      // — откат на legacy /api/quotes (quote_requests) ниже.
+      // CB-1 (фазы 0+1 плана консолидации): ПЕРВИЧНЫЙ путь — рабочий контракт
+      // /api/inquiries {project, confectionerIds(userId), estimatedPriceRubles}.
+      // Атомарно создаёт draft+inquiry+negotiations на сервере — заявки попадают
+      // во вкладку «Заявки из конструктора» кондитера.
+      // Резолв confectioners.id -> auth userId из данных магазина (лишний GET
+      // /api/confectioners больше не нужен); демо-записи отсекаются UUID-фильтром.
+      const confectionerUserIds = filterAuthUserIds(
+        selectedConfectioners.map(
+          (id) => confectioners.find((c) => c.id === id)?.userId
+        )
+      );
+      if (confectionerUserIds.length === 0) {
+        toast.error(
+          "Выбранные кондитеры недоступны для отправки — выберите аккаунты кондитеров"
+        );
+        return;
+      }
+
+      let inquiryResult: Awaited<ReturnType<typeof submitCakeBuilderInquiry>> | null = null;
       try {
-        await submitInquiry.mutateAsync({
-          snapshot: {
-            event_type: cakeBuilder.eventType || null,
-            base: cakeBuilder.base || null,
-            filling: cakeBuilder.filling || null,
-            coating: cakeBuilder.coating || null,
-            decorations: cakeBuilder.decorations || [],
-            dietary: cakeBuilder.dietary || [],
-            servings: cakeBuilder.servings || productTypeMeta?.defaultServings || 8,
-            city: cakeBuilder.city || "",
-            delivery_date: cakeBuilder.deliveryDate || null,
-            delivery_type: cakeBuilder.deliveryType || "delivery",
-            inscription: cakeBuilder.inscription || null,
-            comment: cakeBuilder.comment || null,
-          },
-          confectionerIds: selectedConfectioners,
-          estimatedPriceKopecks: Math.round((regionalPrice + deliveryCost) * 100),
+        inquiryResult = await submitCakeBuilderInquiry({
+          project: buildInquiryProjectPayload(cakeBuilder, {
+            defaultServings: productTypeMeta?.defaultServings,
+            defaultQuantity: productTypeMeta?.defaultQuantity,
+          }),
+          confectionerIds: confectionerUserIds,
+          estimatedPriceRubles: regionalPrice,
+          estimatedDeliveryCostRubles: deliveryCost,
+          requestDiscount,
+          discountPercent: requestDiscount ? discountPercent : 0,
+          discountComment: requestDiscount ? discountComment : "",
         });
+      } catch (err) {
+        // Валидационный отказ (400/422) — НЕ деградируем молча на legacy:
+        // молчаливый фолбэк маскировал сломанный контракт (суть CB-1).
+        if (err instanceof CakeBuilderValidationError) {
+          toast.error(err.message);
+          return;
+        }
+        // Сетевой сбой / 5xx — деградация на legacy /api/quotes (каскад §8.3)
+      }
+
+      if (inquiryResult) {
         setSubmitted(true);
         toast.success(
-          `Запрос отправлен ${selectedConfectioners.length} кондитер(ам)!`,
+          `Запрос отправлен ${confectionerUserIds.length} кондитер(ам)!`,
           {
             description:
               "Предложения появятся во вкладке «Предложения кондитеров» в личном кабинете.",
           }
         );
         return;
-      } catch {
-        // Фолбэк: legacy-контур quote_requests (ниже)
       }
 
       try {

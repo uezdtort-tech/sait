@@ -15,7 +15,6 @@ import { CartSyncHydrator } from "@/components/marketplace/cart-sync-hydrator";
 import { CartView } from "@/components/marketplace/cart-view";
 import { AuthView } from "@/components/layout/auth-view";
 import { ChatWidget } from "@/components/chat/chat-widget";
-import { CakeBuilderDialog } from "@/components/cake-builder/cake-builder-dialog";
 import dynamic from "next/dynamic";
 import { useSeoMetadata } from "@/lib/use-seo-metadata";
 
@@ -299,7 +298,6 @@ export default function Home() {
       <CartDrawer />
       <CartSyncHydrator />
       <ChatWidget />
-      <CakeBuilderDialog />
       <CommandPalette open={commandPalette.open} onOpenChange={commandPalette.setOpen} />
     </div>
   );

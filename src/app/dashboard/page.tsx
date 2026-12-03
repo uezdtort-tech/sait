@@ -27,18 +27,17 @@ import { PromoPopup } from "@/components/layout/promo-popup";
 import { CartDrawer } from "@/components/marketplace/cart-drawer";
 import { ChatWidget } from "@/components/chat/chat-widget";
 import { useChatOrderBridge } from "@/components/chat/chat-order-bridge";
-import { CakeBuilderDialog } from "@/components/cake-builder/cake-builder-dialog";
 import { useSeoMetadata } from "@/lib/use-seo-metadata";
 import dynamic from "next/dynamic";
 import type { user_role } from "@/lib/supabase/types";
 
 // Code-split дашборды — каждый грузится отдельным чанком
 const CustomerDashboard = dynamic(
-  () => import("@/components/dashboard/customer-dashboard").then((m) => m.CustomerDashboard),
+  () => import("@/components/dashboard/customer-dashboard-v2").then((m) => m.CustomerDashboardV2),
   { ssr: false, loading: () => <DashboardSkeleton /> }
 );
 const ConfectionerDashboard = dynamic(
-  () => import("@/components/dashboard/confectioner-dashboard").then((m) => m.ConfectionerDashboard),
+  () => import("@/components/dashboard/confectioner-dashboard-v2").then((m) => m.ConfectionerDashboardV2),
   { ssr: false, loading: () => <DashboardSkeleton /> }
 );
 const SupplierDashboard = dynamic(
@@ -209,7 +208,6 @@ export default function DashboardPage(): React.JSX.Element {
         <PromoPopup />
         <CartDrawer />
         <ChatWidget initialOrderId={chatOrderId ?? undefined} />
-        <CakeBuilderDialog />
       </div>
     );
   }
@@ -222,7 +220,6 @@ export default function DashboardPage(): React.JSX.Element {
       <PromoPopup />
       <CartDrawer />
       <ChatWidget initialOrderId={chatOrderId ?? undefined} />
-      <CakeBuilderDialog />
     </div>
   );
 }

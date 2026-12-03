@@ -10534,3 +10534,56 @@ N8N_BASIC_AUTH для UI. Prod-compose пинился на 1.95.0 (~18 мес), 
   local-deploy-baseline и snapshot/social-auth-baseline — в sait.git теперь полная история.
 - ПРАВИЛО: после завершения смысловой волн работ -> аннотированный тег + push тега;
   main остаётся движущейся рабочей веткой (см. решение 2026-12-02 выше).
+
+## 2026-12-03 — Волна «продакшен-гэпы»: CB-1+CB-6, A-9 сведение, CI-фиксы, ops-документы
+Запрос владельца «что не хватает для продакшена» → разрез по контракту релиза; порядок
+работ согласован; волна исполнена в этой сессии.
+
+### 1. CB-1+CB-6+CB-7 (фазы 0–2 плана консолидации, docs/domain/cake-builder.md §16)
+- Новый единый клиент отправки src/lib/cake-builder-submit.ts: buildInquiryProjectPayload
+  (тело из cake-builder-dialog.tsx:184-210), submitCakeBuilderInquiry (csrfFetch POST
+  /api/inquiries {project, confectionerIds(userId), estimatedPriceRubles, delivery,
+  discount}), CakeBuilderValidationError (400/422 zod → человекочитаемое поле).
+- Страница /cake-builder: мёртвый useSubmitInquiry (draftId+копейки → 400 → тихий
+  legacy /api/quotes) УДАЛЁН; резолв confectioners.id→userId теперь из данных магазина
+  (лишний GET /api/confectioners не нужен), демо-записи отсекаются UUID-фильтром
+  ДО отправки и ДО показа в списке шага 9 (выравнивание с диалогом §6.1).
+- Политика деградации: валидационный отказ НЕ уходит молча в legacy (суть CB-1);
+  только сеть/5xx → /api/quotes → store-каскад.
+- CB-6: canProceed(7) страницы = серверному правилу (адрес обязателен при delivery).
+- Удалены cake-builder-dialog.tsx (−1063) и use-inquiry-submit.ts; 4 монтирования
+  диалога убраны (app/page, dashboard/page, recipes-route, route-fallback), 2 CTA
+  главной → navigate("cake-builder") (состояние в store общее — продолжение с шага).
+- store: cakeBuilderOpen/setCakeBuilderOpen — @deprecated реликт (persist-совместимость).
+- Верифицировано браузером (agent-browser): оба пути рендера (SPA CTA и прямой
+  /cake-builder), полный проход мастера (выбор из БД-начинок), гейт CB-6 (без адреса
+  «Далее» заблокирован, с адресом — шаг 9), список шага 9 «Кондитеры в г. Москва (0)»
+  с честным empty-state; lint+tsc чисто; dev.log без ошибок.
+- Остаток фазы 3 (следующая сессия): CakeVisualPreview в правую колонку, deprecated-метка
+  /api/quotes, ручной e2e с реальными аккаунтами (в песочнице нет seed-кондитеров и
+  auth-стаба: POST /api/auth/register — empty reply).
+
+### 2. A-9: сведение двойного рендера кабинетов
+- Корень: app/page.tsx (SPA) → customer/confectioner-dashboard-**v2**; прямой URL
+  /dashboard → устаревшие **v1** (пользователи прямого входа не видели подписки,
+  карты и партии, рецепты к производству).
+- /dashboard переведён на v2 (те же чанки, что SPA); v1 удалены (−3425 строк).
+  Смоук /dashboard: gate входа для гостя, без ошибок в dev.log.
+- Полный v1↔v2 diff-аудит табов — при следующей ревизии кабинетов.
+
+### 3. CI-фактура sait.git (Task 3-a)
+- e2e.yml: 14/14 прогонов падали НА ВАЛИДАЦИИ файла (пустое `${{ }}` в комментарии
+  run-блока, строка ~243) — синтаксис исправлен, логика не тронута.
+- staging-deploy.yml: guard по repo variable ENABLE_STAGING_DEPLOY (по умолчанию job'ы
+  skipped вместо ложного FAILED; включается без правок файла).
+- ГЛАВНОЕ: CI на main КРАСНЫЙ по контенту (Security checks, Migrations on clean PG17,
+  deps-audit, Build Next.js) — до зелёного CI staging-триггер не сработает. Разбор
+  падений — следующая сессия (логи job'ов требуют auth).
+- deploy.yml намеренно самозаблокирован (exit 78, target-guard) — не тронут.
+
+### 4. Ops-документы (Task 3-b)
+- scripts/gen-prod-secrets.sh: генерация JWT/TFA/IP_HASH_SALT/CRON/BOT/webhook-ключей,
+  POSTGRES_PASSWORD, VAPID через openssl EC P-256; секреты не печатаются, файл 600,
+  повторный запуск — только с FORCE=1; .env.production.generated покрыт .gitignore.
+- docs/PROD_HOST_SETUP.md: чек-лист локальной прод-машины (DNS/порты/Caddy/автозапуск/
+  бэкапы вне диска/миграции по плану/релизы по тегам) + «опасные запреты» контракта.

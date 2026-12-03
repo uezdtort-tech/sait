@@ -26,6 +26,21 @@
 #   STAGING_HOST, STAGING_SSH_KEY, STAGING_APP_URL, STAGING_WEB_IMAGE_PREFIX
 #   (образы публикуются в ghcr.io/<repo> с тегом sha-<short> из deploy.yml build
 #   логики; если ghcr недоступен — сборка на месте).
+#
+# v2 (2026-12-03, task 3-a): выключатель репозитория — repo variable
+#   ENABLE_STAGING_DEPLOY.
+#   sait.git — новый репозиторий после смены remote: staging-хоста и секретов
+#   в нём ещё нет, а каждый прогон workflow_run после провального CI честно
+#   падал в job'е finalize (gate skip → finalize exit 1, 3 красных прогона).
+#   Пока переменная ENABLE_STAGING_DEPLOY != 'true', все job'ы workflow
+#   ПРОПУСКАЮТСЯ (run завершается skipped — серым, без ложного успеха и без
+#   ложного FAILED). После настройки секретов/environment владелец ставит
+#   variable — автоматическое поведение (workflow_run после успешного CI на
+#   main) возобновляется без правок файла.
+#   Владелец: Settings → Secrets and variables → Actions → Variables →
+#   New repository variable: ENABLE_STAGING_DEPLOY = true
+#   (+ секреты STAGING_* и environment "staging" — см. §7 и
+#   docs/operations/STAGING_DEPLOYMENT.md).
 # ============================================================================
 
 name: Staging Deployment
@@ -50,11 +65,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # ===== 1. Проверка допуска: CI успеха на SHA =====
+  # ===== 1. Проверка допуска: CI успеха на SHA + включён ли staging в репо =====
   gate:
     name: Gate — CI succeeded on SHA
     runs-on: ubuntu-latest
-    if: ${{ github.event.workflow_run.conclusion == 'success' || github.event_name == 'workflow_dispatch' }}
+    # v2 (task 3-a): гейт по repo variable — пока ENABLE_STAGING_DEPLOY != 'true'
+    # (переменная не задана), job пропускается и весь run уходит в skipped
+    # вместо честного, но шумного FAILED. Значение 'true' включает staging-деплой.
+    if: ${{ vars.ENABLE_STAGING_DEPLOY == 'true' && (github.event.workflow_run.conclusion == 'success' || github.event_name == 'workflow_dispatch') }}
     outputs:
       sha: ${{ steps.sha.outputs.sha }}
     steps:
@@ -180,7 +198,10 @@ jobs:
     name: Release status
     runs-on: ubuntu-latest
     needs: [gate, predeploy, deploy, postdeploy]
-    if: always()
+    # v2 (task 3-a): всегда() сохранено — при включённом staging честный FAILED
+    # работает как раньше; при выключенном (variable не задан) job тоже
+    # пропускается, иначе skipped-деплой помечался бы FAILED (3/3 красных прогона).
+    if: ${{ always() && vars.ENABLE_STAGING_DEPLOY == 'true' }}
     steps:
       - name: Summary
         run: |

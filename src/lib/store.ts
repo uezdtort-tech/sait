@@ -161,6 +161,8 @@ interface AppState {
 
   // Cake Builder
   cakeBuilder: CakeBuilderState;
+  /** @deprecated CB-1 фаза 2: диалог удалён, CTA ведут на страницу /cake-builder.
+   * Поле оставлено на один релиз для совместимости persisted-state; не читать. */
   cakeBuilderOpen: boolean;
   // История изменений конфигурации конструктора (undo/redo,
   // паттерн VisualConstructorV2 из qwentopt, адаптирован под Zustand-слайс).
@@ -312,6 +314,7 @@ interface AppState {
   sendMessage: (roomId: string, text: string) => void;
   sendQuickReply: (roomId: string, reply: QuickReply) => void;
 
+  /** @deprecated CB-1 фаза 2: no-op реликт диалога (см. cakeBuilderOpen). */
   setCakeBuilderOpen: (open: boolean) => void;
   updateCakeBuilder: (state: Partial<CakeBuilderState>) => void;
   undoCakeBuilder: () => boolean;

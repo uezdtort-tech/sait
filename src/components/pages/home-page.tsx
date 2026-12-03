@@ -98,7 +98,6 @@ function isOptimizableImage(src: string): boolean {
 
 export function HomePage() {
   const navigate = useAppStore((s) => s.navigate);
-  const setCakeBuilderOpen = useAppStore((s) => s.setCakeBuilderOpen);
   const storeProducts = useAppStore((s) => s.products);
   const confectioners = useAppStore((s) => s.confectioners);
 
@@ -287,7 +286,7 @@ export function HomePage() {
                 )}
                 <Button
                   size="lg"
-                  onClick={() => setCakeBuilderOpen(true)}
+                  onClick={() => navigate("cake-builder")}
                   className="btn-3d-light"
                 >
                   <Cake className="h-4 w-4 mr-2" />
@@ -757,7 +756,7 @@ export function HomePage() {
               </div>
               <Button
                 size="lg"
-                onClick={() => setCakeBuilderOpen(true)}
+                onClick={() => navigate("cake-builder")}
                 className="bg-accent text-accent-foreground hover:bg-accent/85 shadow-lg"
               >
                 <Cake className="h-4 w-4 mr-2" />

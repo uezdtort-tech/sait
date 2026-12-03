@@ -15,7 +15,6 @@ import { CartSyncHydrator } from '@/components/marketplace/cart-sync-hydrator';
 import { CartView } from '@/components/marketplace/cart-view';
 import { AuthView } from '@/components/layout/auth-view';
 import { ChatWidget } from '@/components/chat/chat-widget';
-import { CakeBuilderDialog } from '@/components/cake-builder/cake-builder-dialog';
 import type { Role } from '@/lib/types';
 import type { LegalPage as LegalPageName } from '@/components/pages/legal-page';
 
@@ -219,7 +218,6 @@ export function RouteFallback({ view, params }: { view: string; params?: Record<
       <PromoPopup />
       <CartDrawer />
       <ChatWidget />
-      <CakeBuilderDialog />
     </div>
   );
 }
