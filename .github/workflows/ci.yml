@@ -420,7 +420,7 @@ jobs:
     name: Evidence hygiene (secret scanner)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v4
         with:
@@ -466,7 +466,7 @@ jobs:
           --health-timeout 5s
           --health-retries 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: PG version gate — все пути запуска/проверки БД на PG17
         run: node scripts/verify/pg-version-gate.mjs
@@ -563,7 +563,7 @@ jobs:
     name: Dependency security audit (osv-scanner)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Download osv-scanner
         run: |

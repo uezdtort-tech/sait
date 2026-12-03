@@ -58,7 +58,7 @@ jobs:
     outputs:
       sha: ${{ steps.sha.outputs.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - id: sha
         run: |
@@ -81,7 +81,7 @@ jobs:
     needs: gate
     if: ${{ needs.gate.result == 'success' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Env compatibility check (scripts/env-check.sh)
         run: |
@@ -150,7 +150,7 @@ jobs:
     needs: [gate, deploy]
     if: ${{ always() && needs.deploy.result == 'success' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Smoke tests (critical scenarios)
         run: |
