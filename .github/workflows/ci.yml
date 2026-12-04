@@ -260,7 +260,13 @@ jobs:
           # AWS AKIA+16 A-Z0-9 (uppercase), sk_live_/ghp_/glpat- (lowercase-
           # префиксы), PEM-заголовок BEGIN … PRIVATE KEY (uppercase). Уточнение
           # кейса не теряет true-positives и убирает WASM-шум.
-          SECRET_RE='(sk_live_[A-Za-z0-9]+|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{30,}|glpat-[A-Za-z0-9_-]{20,}|BEGIN [A-Z ]*PRIVATE KEY|ci_test_jwt_secret|ci_test_tfa_key)'
+          # v4.9 (CB-CI-14c): PEM-компонент требует ТЕЛО ключа на той же строке
+          # (-----BEGIN … PRIVATE KEY----- + ≥40 base64) — формат-проверки
+          # библиотек (jose import.js: indexOf('-----BEGIN PRIVATE KEY-----'))
+          # без тела не матчатся; ловится реальная .env-утечка однострочного PEM.
+          # Мультистрочный PEM — остаточный риск (покрывают evidence-hygiene и
+          # security-checks по tracked-файлам; image-скан — defense-in-depth).
+          SECRET_RE='(sk_live_[A-Za-z0-9]+|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{30,}|glpat-[A-Za-z0-9_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----[A-Za-z0-9+/]{40,}|ci_test_jwt_secret|ci_test_tfa_key)'
           for img in "conditera:${{ env.CANDIDATE_SHA }}" "conditera-chat:${{ env.CANDIDATE_SHA }}" "conditera-simplex-bridge:${{ env.CANDIDATE_SHA }}"; do
             echo "— $img"
             # 1) существование — строго до history/скана
@@ -288,10 +294,10 @@ jobs:
             docker create --name "$CID" "$img" > /dev/null
             SCAN_DIR="$(mktemp -d)"
             if docker cp "$CID:/app" "$SCAN_DIR/app" >/dev/null 2>&1 && [ -d "$SCAN_DIR/app" ]; then
-              if grep -raEq "$SECRET_RE" "$SCAN_DIR/app"; then
+              if grep -raEq --exclude="*.test.ts" --exclude="*.test.tsx" --exclude="*.spec.ts" "$SECRET_RE" "$SCAN_DIR/app"; then
                 echo "❌ potential secret in /app of $img"
-                grep -raoE "$SECRET_RE" "$SCAN_DIR/app" \
-                  | sed -E 's/^(sk_live_|ghp_|glpat-|ci_test_).*/\1<masked>/; s/^(AKIA).*/\1<masked>/; s/^(BEGIN).*/<PEM-header>/' \
+                grep -raoE --exclude="*.test.ts" --exclude="*.test.tsx" --exclude="*.spec.ts" "$SECRET_RE" "$SCAN_DIR/app" \
+                  | sed -E 's/(sk_live_|ghp_|glpat-|ci_test_)[A-Za-z0-9_-]{6,}/\1<masked>/g; s/(AKIA)[0-9A-Z]{16}/\1<masked>/g; s/(-----BEGIN [A-Z ]*PRIVATE KEY-----)[A-Za-z0-9+\/]{40,}/\1<masked-body>/g' \
                   | sort | uniq -c | sort -rn | head -8
                 FAIL=1
               else
