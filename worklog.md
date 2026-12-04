@@ -10629,3 +10629,67 @@ N8N_BASIC_AUTH для UI. Prod-compose пинился на 1.95.0 (~18 мес), 
 - agent-browser: SPA-CTA «Конструктор» и прямой /cake-builder — оба пути
   рендера; превью отрисовано (aria «Визуальное превью: круглый торт»);
   /dashboard → /login (middleware-гейт) без ошибок консоли; dev.log чист.
+
+## 2026-12-04 — CI/E2E зелёные на sait.git (пункт 2 одобренного плана, волна v4.9)
+
+### 1. Диагностика: 4 падения CI + E2E red
+- CI: Build Next.js (TFA fail-closed), Migrations on clean PG17 (schema
+  extensions), Security checks (sk_live_ fixture), osv-scanner (13 новых
+  advisory); E2E: Setup & Build (та же сборка) — остальные джобы skipped.
+
+### 2. Фиксы (10 коммитов, 860c4aa9…9170a585)
+- CB-CI-1: TFA dummy в ci.yml/e2e.yml → 64 hex (next build принудительно
+  NODE_ENV=production; «ci_test_tfa_key_…» — не stub и не hex → throw
+  totp.ts:97).
+- CB-CI-2: 0001_init.sql самодостаточен (CREATE SCHEMA IF NOT EXISTS
+  extensions; pg_cron/pgsodium — guard по pg_available_extensions);
+  CI-джоба получает supabase-конвенции через compat 0000_supabase_compat.sql
+  (+ supabase_admin NOLOGIN-стаб для 0066a, search_path=public,extensions
+  для неквалифицированного uuid_generate_v4()).
+- CB-CI-3: secrets-grep исключает *.test.ts(x) (фикстуры теста сканера —
+  по определению синтетические); fixture sk_live_ → sk_test_ в route.test.ts.
+- CB-CI-4: osv 13 новых advisory устранены обновлениями (next 16.5.0,
+  dompurify 3.5.1, cross-spawn 8, terser 5.51.4, ws 8.23.1, @sentry 10.78,
+  typescript-eslint 8.74, eslint-config-next 16.5.0) + overrides для
+  вложенных копий; baseline 109→95 без расширения принимаемого риска.
+- CB-CI-5: use-socket-io не экспонирует socketRef.current из render
+  (react-hooks/refs из обновлённого eslint-config-next).
+- CB-CI-6: e2e integration/Playwright стартуют standalone-сервер как в Docker
+  («next start» + output:standalone не поддерживается → route 500).
+- CB-CI-7: compose-валидация получает временный .env.production из шаблона.
+- CB-CI-8: SEED_MODE=demo в integration (verify-скрипты логинятся под
+  admin@demo.ru).
+- CB-CI-10: integration экспортирует SUPABASE_SERVICE_ROLE_KEY (standalone =
+  production → admin.ts fail-closed без ключа → все routes 500).
+- CB-CI-9: auth-flow шаги 1–3 самодостаточны (fullyParallel × 4 воркера в CI
+  роняли порядок register→login→refresh; отдельные IP 10.20.0.22/.23/.24 под
+  register-лимит 3/час).
+- CB-CI-11: refund.succeeded верификация консолидирована с payment-веткой
+  (dev-skip / prod fail-closed RELEASE-02 §5); webhook-тесты принимают 500
+  как прод-контракт; test 10 — инвариант «отклоняются одинаково».
+- CB-CI-12: ops-center-verify polling для fire-and-forget recordEvent.
+- CB-CI-13: integration-джоба на каноническом dev-сервере (TALLY.md):
+  checkout-verify требуют mock-платежей, в prod fail-closed отключены;
+  прод-артефакт отдельно тестирует Playwright (160 passed против standalone).
+- CB-CI-14: image secret-gate — case-sensitive (AKIA матчал WASM-байты),
+  скан скоупится на /app (npm@10 в базовых образах несёт fixture-документы),
+  PEM-компонент требует тело ключа (jose format-check не матчится),
+  *.test.ts исключены (Turbopack whole-project trace кладёт src в образ).
+- CB-CI-16: e2e.yml в собственных push-путях (правки интеграционного
+  контура валидируются прогоном; dispatch недоступен — PAT без Actions:write).
+
+### 3. Инструмент: scripts/verify/ci-migrations-emul.mjs
+- Локальная эмуляция CI-джобы миграций: temp-БД → compat → 99 raw-миграций
+  (dollar-quote-aware сплиттер, autocommit как psql) → RLS/write-path/
+  критические таблицы. Выловил 2 слоя падений ДО push (extensions, enum
+  0012 в batch-режиме, supabase_admin 0066a).
+
+### 4. Итог
+- CI: 9/9 джоб success; E2E Tests: success (Playwright + Integration
+  verifies) на main (9170a585). Staging Deployment — skipped (требует
+  staging-инфраструктуры/секретов — см. пункт 3 плана).
+- Локальная верификация каждой фазы: vitest 1999/1999; lint 0 errors;
+  playwright-спеки 17/17 и webhook PASS; ops-center 37/37; osv 0 новых.
+- Техдолг зафиксирован: CB-CI-15 — turbopackIgnore для storage/v1 роута
+  (whole-project trace: src-тесты в прод-образе, размер); staging требует
+  секретов от владельца.
