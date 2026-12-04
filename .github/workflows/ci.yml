@@ -185,7 +185,11 @@ jobs:
         # v4.5 (P0-B): сборка образов НЕ заменяет валидацию конфигурации.
         # Обязательные переменные подставлены dummy-значениями — проверяется
         # структура/интерполяция compose-файла, не значения секретов.
+        # v4.9: docker-compose.yml объявляет env_file: .env.production
+        # (файл с секретами не коммитится по определению) — для валидации
+        # создаётся временный dummy из шаблона и удаляется после проверки.
         run: |
+          cp .env.production.example .env.production
           POSTGRES_PASSWORD=ci-dummy \
           MEILI_MASTER_KEY=ci-dummy \
           JWT_SECRET=ci-dummy-jwt-secret-32-chars-aaaaaaaa \
@@ -194,6 +198,7 @@ jobs:
           SIMPLEX_BRIDGE_API_KEY=ci-dummy \
           N8N_ADMIN_PASSWORD=ci-dummy \
           docker compose -f docker-compose.yml config -q
+          rm -f .env.production
           echo "✓ docker-compose.yml is valid"
 
       - name: Set up Docker Buildx
@@ -347,8 +352,14 @@ jobs:
       - name: Check for secrets in code
         run: |
           # Проверка на закоммиченные секреты
+          # v4.9: *.test.ts/x исключены — файлы-фикстуры тестов сканера
+          # (src/lib/regression/secrets-scan.test.ts) по определению содержат
+          # синтетические паттерны sk_live_/AKIA… (иначе сканер нечего
+          # детектировать). Осознанный поиск реальных секретов в evidence —
+          # отдельный гейт «Evidence hygiene» (scripts/scan-evidence.mjs).
           if grep -rEn "(sk_live_|pk_live_|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{30,}|glpat-)" \
             --include="*.ts" --include="*.tsx" --include="*.json" \
+            --exclude="*.test.ts" --exclude="*.test.tsx" \
             --exclude-dir=node_modules src/ scripts/ mini-services/ 2>/dev/null; then
             echo "❌ Found potential secrets in code"
             exit 1

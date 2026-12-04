@@ -216,8 +216,13 @@ jobs:
 
       - name: Start application
         run: |
+          # v4.9 (CB-CI-6): standalone-сервер вместо next start (см. integration).
           # Сохраняем stdout/stderr Next.js для диагностики серверных 500.
-          bun run start > /tmp/conditera-next.log 2>&1 &
+          mkdir -p .next/standalone/.next
+          cp -r .next/static .next/standalone/.next/static
+          mkdir -p .next/standalone/public
+          cp -r public/. .next/standalone/public/
+          PORT=3000 HOSTNAME=0.0.0.0 node .next/standalone/server.js > /tmp/conditera-next.log 2>&1 &
           echo $! > /tmp/conditera-next.pid
           READY=0
           for i in {1..30}; do
@@ -369,6 +374,11 @@ jobs:
         env:
           DATABASE_URL: postgresql://postgres@127.0.0.1:54329/conditera
           JWT_SECRET: e2e_test_jwt_secret_32_chars_min_aaaaaaaaaa
+          # v4.9: verify-скрипты логинятся под admin@demo.ru (PASSWORD=Demo123!) —
+          # без demo-сида login даёт 401/500 и integration-джоба падает на первом
+          # же скрипте (было: SEED_MODE по умолчанию none → "Demo credentials:
+          # not created").
+          SEED_MODE: demo
 
       - name: Restore build cache
         uses: actions/cache@v6
@@ -378,10 +388,18 @@ jobs:
 
       - name: Start application
         run: |
-          bun run start &
+          # v4.9 (CB-CI-6): output: standalone — «next start» официально не
+          # поддерживается (warning в логе), route-handlers дают 500 (login).
+          # Запускаем standalone-сервер как в Docker (см. Dockerfile §runner):
+          # статика и public не входят в standalone — копируем рядом.
+          mkdir -p .next/standalone/.next
+          cp -r .next/static .next/standalone/.next/static
+          mkdir -p .next/standalone/public
+          cp -r public/. .next/standalone/public/
+          PORT=3000 HOSTNAME=0.0.0.0 node .next/standalone/server.js &
           for i in {1..30}; do
             if curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:3000/api/health | grep -q "200"; then
-              echo "✓ Application is up"
+              echo "✓ Application is up (standalone)"
               break
             fi
             echo "  Waiting for app... ($i/30)"
