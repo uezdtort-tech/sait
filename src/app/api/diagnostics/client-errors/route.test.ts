@@ -213,7 +213,10 @@ describe("POST /api/diagnostics/client-errors — маскирование до 
 
   it("лишние поля payload (password/apiKey/authorization) отбрасываются allowlist'ом и не сохраняются", async () => {
     const passwordValue = "hunter2-super-password";
-    const apiKeyValue = "sk_live_51HxT9s2D3f4G5h6J7k8";
+    // v4.9: префикс sk_test_ — sk_live_* в тестовых фикстурах триггерит
+    // наивный сканер секретов в security-checks (CI); для allowlist-теста
+    // семантика значения не имеет, важен только факт отбрасывания.
+    const apiKeyValue = "sk_test_51HxT9s2D3f4G5h6J7k8";
     const authValue = "Bearer authorization-header-value-123";
     const res = await POST(
       makePost(

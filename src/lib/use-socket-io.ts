@@ -361,7 +361,9 @@ export function useSocketIO() {
   }, []);
 
   return {
-    socket: socketRef.current,
+    // v4.9: socketRef.current больше не экспонируется из render (правило
+    // react-hooks/refs: доступ к mutable ref во время рендера запрещён —
+    // consumers не читали это поле; для emit используйте методы хука).
     isConnected,
     isEnabled: IS_ENABLED,
     onlineUsers,

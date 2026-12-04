@@ -1,5 +1,5 @@
 {
-  "_comment": "DEPLOY-01 osv-scanner baseline (adoption 2026-11-10). Advisory IDs known at baseline creation. New advisories FAIL CI; baseline items are a remediation backlog tracked in docs/operations/OWNER_DECISIONS.md (D-8). Regenerate via: scripts/verify/osv-audit.mjs --update-baseline",
+  "_comment": "DEPLOY-01 osv-scanner baseline. New advisories FAIL CI; baseline items are a remediation backlog (OWNER_DECISIONS D-8). Regenerate: node scripts/verify/osv-audit.mjs --update-baseline",
   "advisories": [
     {
       "id": "GHSA-4x5r-pxfx-6jf8",
@@ -10,11 +10,6 @@
       "id": "GHSA-p498-v437-472g",
       "package": "@humanfs/node",
       "fixed": "0.16.8"
-    },
-    {
-      "id": "GHSA-mchm-gjx6-7h55",
-      "package": "@sentry/nextjs",
-      "fixed": "9.47.2"
     },
     {
       "id": "GHSA-82fw-gwwq-j7x9",
@@ -147,11 +142,6 @@
       "fixed": "3.4.2"
     },
     {
-      "id": "GHSA-3g3m-2fjr-6pw4",
-      "package": "glob",
-      "fixed": "14.0.2"
-    },
-    {
       "id": "GHSA-qjx8-664m-686j",
       "package": "js-cookie",
       "fixed": "3.0.7"
@@ -187,11 +177,6 @@
       "fixed": "4.17.23"
     },
     {
-      "id": "GHSA-g3hv-75wg-m249",
-      "package": "minimatch",
-      "fixed": "11.0.1"
-    },
-    {
       "id": "GHSA-23c5-xmqv-rm74",
       "package": "minimatch",
       "fixed": "10.2.3"
@@ -220,61 +205,6 @@
       "id": "GHSA-xwg4-73v4-xw9w",
       "package": "nanoid",
       "fixed": "3.3.12"
-    },
-    {
-      "id": "GHSA-2464-fhr4-w9xw",
-      "package": "next",
-      "fixed": "15.5.28"
-    },
-    {
-      "id": "GHSA-39w2-rjm5-chcv",
-      "package": "next",
-      "fixed": "16.3.8"
-    },
-    {
-      "id": "GHSA-3w37-wq28-93x7",
-      "package": "next",
-      "fixed": "16.3.8"
-    },
-    {
-      "id": "GHSA-4jqv-mc3x-m676",
-      "package": "next",
-      "fixed": "15.5.27"
-    },
-    {
-      "id": "GHSA-673q-mjm6-r5xr",
-      "package": "next",
-      "fixed": "16.4.1"
-    },
-    {
-      "id": "GHSA-cjq9-62q9-8jv4",
-      "package": "next",
-      "fixed": "16.3.8"
-    },
-    {
-      "id": "GHSA-f87g-xv8r-7p7x",
-      "package": "next",
-      "fixed": "16.3.8"
-    },
-    {
-      "id": "GHSA-h694-7cp9-m8p3",
-      "package": "next",
-      "fixed": "16.3.8"
-    },
-    {
-      "id": "GHSA-mcj8-r9mp-w47p",
-      "package": "next",
-      "fixed": "16.3.8"
-    },
-    {
-      "id": "GHSA-p3m5-59mp-jv5r",
-      "package": "next",
-      "fixed": "15.5.28"
-    },
-    {
-      "id": "GHSA-vcvr-r3jv-pc5j",
-      "package": "next",
-      "fixed": "16.3.6"
     },
     {
       "id": "GHSA-4c35-wcg5-mm9h",

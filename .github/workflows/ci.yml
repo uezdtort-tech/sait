@@ -85,14 +85,16 @@ jobs:
         run: bun run test
         env:
           JWT_SECRET: "ci_test_jwt_secret_32_chars_min_aaaaaaaaaaaaaa"
-          TFA_ENCRYPTION_KEY: "ci_test_tfa_key_64_hex_chars_aaaaaaaaaaaaaaaaaaaaaaaa"
+          # v4.9: 64 hex-символа (требование totp.ts к не-заглушке в production;
+          # next build принудительно ставит NODE_ENV=production).
+          TFA_ENCRYPTION_KEY: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
           # vitest.setup.ts сам выставляет NEXT_PUBLIC_SUPABASE_URL/ANON_KEY заглушки
 
       - name: Run tests with coverage
         run: bun run test:coverage
         env:
           JWT_SECRET: "ci_test_jwt_secret_32_chars_min_aaaaaaaaaaaaaa"
-          TFA_ENCRYPTION_KEY: "ci_test_tfa_key_64_hex_chars_aaaaaaaaaaaaaaaaaaaaaaaa"
+          TFA_ENCRYPTION_KEY: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         continue-on-error: true  # coverage не должен ломать CI, но отчёт нужен
 
       - name: Upload coverage artifact
@@ -122,7 +124,9 @@ jobs:
       - name: Build Next.js
         env:
           JWT_SECRET: "ci_test_jwt_secret_32_chars_min_aaaaaaaaaaaaaa"
-          TFA_ENCRYPTION_KEY: "ci_test_tfa_key_64_hex_chars_aaaaaaaaaaaaaaaaaaaaaaaa"
+          # v4.9: 64 hex — иначе fail-closed totp.ts роняет сборку (CB-CI-1:
+          # "ci_test_tfa_key_64_hex_chars_…" не stub-префикс и не hex → throw).
+          TFA_ENCRYPTION_KEY: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
           CRON_SECRET: "ci_test_cron_secret"
           NEXT_PUBLIC_APP_URL: "http://localhost:3000"
           NEXT_PUBLIC_APP_NAME: "Уездный кондитер"
@@ -478,6 +482,19 @@ jobs:
           docker exec "$SVC" mkdir -p /migrations /init-scripts
           docker cp supabase/migrations/. "$SVC":/migrations/
           docker cp supabase/init-scripts/01-apply-migrations.sh "$SVC":/init-scripts/
+
+      - name: Supabase-convention compat layer (auth/storage/roles) на чистой PG17
+        # v4.9 (CB-CI-2): миграции написаны под контракт Supabase Runtime
+        # (auth.users, auth.uid(), storage.buckets, роли anon/authenticated/
+        # service_role, схема extensions). На чистой vanilla PG17 контракт
+        # доставляет supabase/compat/0000_supabase_compat.sql — тот же слой,
+        # которым embedded db:setup переводит vanilla PG в Supabase-совместимый
+        # режим (scripts/db/setup.mjs). На Supabase слой не нужен — там всё
+        # предсоздано; здесь он идемпотентно разворачивает стабы.
+        run: |
+          SVC="${{ job.services.postgres.id }}"
+          docker exec -i "$SVC" psql -U postgres -d conditera -v ON_ERROR_STOP=1 \
+            < supabase/compat/0000_supabase_compat.sql
 
       - name: Apply all migrations (ledger, fail-fast)
         run: |

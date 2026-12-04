@@ -22,7 +22,7 @@ CREATE SCHEMA IF NOT EXISTS extensions;
 COMMENT ON SCHEMA auth IS 'Совместимость с Supabase GoTrue: стаб auth.users + JWT-функции (локальный рантайм)';
 COMMENT ON SCHEMA storage IS 'Совместимость с Supabase Storage: реестр бакетов/объектов (файлы лежат в upload/storage/)';
 
--- ===== 2. Роли (anon / authenticated / service_role) =====
+-- ===== 2. Роли (anon / authenticated / service_role / supabase_admin) =====
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
@@ -34,6 +34,13 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
     CREATE ROLE service_role NOLOGIN NOINHERIT BYPASSRLS;
   END IF;
+  -- v4.9: 0066a делает ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin
+  -- (на Supabase Runtime под этой ролью выполняются миграции). На vanilla PG
+  -- создаём NOLOGIN-стаб: default-privileges остаётся инертным (объекты под
+  -- этой ролью не создаются), но миграции проходят.
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'supabase_admin') THEN
+    CREATE ROLE supabase_admin NOLOGIN NOINHERIT;
+  END IF;
 END
 $$;
 
@@ -42,6 +49,14 @@ ALTER ROLE service_role BYPASSRLS;
 
 GRANT USAGE ON SCHEMA public, auth, storage, extensions TO anon, authenticated, service_role;
 GRANT ALL ON SCHEMA auth, storage TO service_role;
+
+-- ===== 2.1. Конвенция search_path (как на Supabase) =====
+-- На Supabase роль postgres имеет search_path = "$user", public, extensions:
+-- миграции проекта вызывают uuid_generate_v4() БЕЗ квалификации (расширение
+-- uuid-ossp устанавливается в схему extensions, см. 0001_init.sql). На vanilla
+-- PostgreSQL (CI postgres:17-alpine, embedded initdb) воспроизводим ту же
+-- конвенцию, иначе CREATE TABLE ... DEFAULT uuid_generate_v4() падает.
+ALTER ROLE postgres SET search_path TO "$user", public, extensions;
 
 -- ===== 3. Стаб auth.users =====
 -- Состав колонок = супerset того, что использует seed_vitrine.sql (INSERT INTO

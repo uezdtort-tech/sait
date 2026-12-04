@@ -88,7 +88,9 @@ env:
   DATABASE_URL: "postgresql://postgres@127.0.0.1:54329/conditera"
   JWT_SECRET: "e2e_test_jwt_secret_32_chars_min_aaaaaaaaaa"
   JWT_REFRESH_SECRET: "e2e_test_refresh_secret_32_chars_min_aaaaaaaaaa"
-  TFA_ENCRYPTION_KEY: "e2e_test_tfa_key_64_hex_chars_aaaaaaaaaaaaaaaaaaaaaaaa"
+  # v4.9: 64 hex-символа — next build принудительно ставит NODE_ENV=production,
+  # fail-closed totp.ts требует hex для не-заглушки (см. ci.yml v4.9).
+  TFA_ENCRYPTION_KEY: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   CRON_SECRET: "e2e_test_cron_secret"
   NEXT_PUBLIC_APP_URL: "http://localhost:3000"
   NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:3000"

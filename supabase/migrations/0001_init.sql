@@ -14,17 +14,40 @@
 -- ====================================================================
 
 -- ===== 1. Расширения =====
+-- v4.9 (CB-CI-2): контракт схемы extensions принадлежит Supabase Runtime —
+-- там она предсоздана; на vanilla PostgreSQL (CI postgres:17-alpine, embedded
+-- initdb) её создаёт compat-слой, но миграция обязана быть самодостаточной
+-- (идемпотентно на Supabase — IF NOT EXISTS).
+CREATE SCHEMA IF NOT EXISTS extensions;
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp" WITH SCHEMA extensions;
 CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
-CREATE EXTENSION IF NOT EXISTS pg_cron WITH SCHEMA extensions;
+-- pg_cron входит в Supabase Runtime, но отсутствует в vanilla PostgreSQL
+-- (contrib-образы его не поставляют). Планировщик не критичен для схемы:
+-- периодические задачи обслуживаются приложением (таблица scheduled_jobs),
+-- поэтому отсутствие расширения — NOTICE, а не отказ.
+DO $pgcron$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'pg_cron') THEN
+    EXECUTE 'CREATE EXTENSION IF NOT EXISTS pg_cron WITH SCHEMA extensions';
+  ELSE
+    RAISE NOTICE 'pg_cron недоступен в этом окружении — пропуск (планировщик: приложение/scheduled_jobs)';
+  END IF;
+END
+$pgcron$;
 CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA extensions;
 -- Supabase PG17 image preinstalls pgsodium in its required dedicated schema.
 -- Do not request a conflicting schema when the extension is already present.
+-- v4.9: guard расширен проверкой pg_available_extensions — на vanilla PG
+-- pgsodium не установлен, и CREATE EXTENSION в DO-блоке ронял миграцию.
 DO $pgsodium$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pgsodium') THEN
+  IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pgsodium') THEN
+    NULL; -- уже предустановлен (Supabase PG17)
+  ELSIF EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'pgsodium') THEN
     CREATE SCHEMA IF NOT EXISTS pgsodium;
     CREATE EXTENSION pgsodium WITH SCHEMA pgsodium;
+  ELSE
+    RAISE NOTICE 'pgsodium недоступен в этом окружении — пропуск';
   END IF;
 END
 $pgsodium$;
