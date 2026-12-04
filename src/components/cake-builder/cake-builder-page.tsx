@@ -141,6 +141,8 @@ export function CakeBuilderPage() {
   const isAuthenticated = useAppStore((s) => s.isAuthenticated);
   const setAuthModalOpen = useAppStore((s) => s.setAuthModalOpen);
   const confectioners = useAppStore((s) => s.confectioners);
+  // Город из шапки (userCity) — источник по умолчанию для шага «Доставка»
+  const userCity = useAppStore((s) => s.userCity);
   // Undo/redo: страница смонтирована — хоткеи активны
   const { canUndo, canRedo, undo, redo } = useCakeBuilderHistory(true);
 
@@ -211,6 +213,17 @@ export function CakeBuilderPage() {
   }, [fillings]);
 
   const step = cakeBuilder.step;
+
+  // Шаг «Доставка» (7): если город не выбран в мастере — наследуем город шапки.
+  // Ранее поле показывало placeholder, но store.city оставался пустым и «Далее»
+  // блокировалась, пока пользователь не введёт город вручную (CB-e2e находка).
+  useEffect(() => {
+    if (step === 7 && !cakeBuilder.city && userCity) {
+      updateCakeBuilder({ city: userCity });
+    }
+    // Разово на вход в шаг: зависимости — только текущий шаг и наличие города
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step]);
   const productTypeMeta = CAKE_BUILDER_OPTIONS.productTypes.find(
     (p) => p.id === cakeBuilder.productType
   );

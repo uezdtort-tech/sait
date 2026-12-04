@@ -256,7 +256,7 @@ pending_confectioner → quoted → accepted | declined | counter_offered | expi
 | CB-4 | P3 → ЗАКРЫТО (2026-12-04) | `CakeVisualPreview` смонтирован в правую колонку мастера («Ваш заказ»), мемоизированный конфиг из store; маппер без изменений. |
 | CB-5 | P3 | `builder_config` (админ-CRUD готов) не подключён как источник опций мастера — справочники захардкожены в mock. |
 | CB-6 | P4 → ЗАКРЫТО (2026-12-03) | canProceed(7) = серверному правилу (адрес при delivery), guard двойной отправки в едином клиенте. |
-| CB-7 | P4 | В `useSubmitInquiry` скидка не входит в snapshot (терялась бы даже при живом контракте); в legacy-quoteBody — передаётся. |
+| CB-7 | P4 → ЗАКРЫТО (2026-12-04, e2e) | Скидка входит в payload единого клиента (`discountPercent/discountComment`, submit.ts:137–138) и в negotiations (`discount_requested/percent/comment`, route.ts:245–252) — подтверждено чтением кода после CB-1. |
 
 ---
 
@@ -294,7 +294,7 @@ pending_confectioner → quoted → accepted | declined | counter_offered | expi
 
 ### Критерии приёмки
 - `grep setCakeBuilderOpen(true)` → 0 вхождений; `CakeBuilderDialog` отсутствует; файл диалога удалён.
-- Заявка со страницы фиксируется в `inquiries`/`negotiations` (не в `quote_requests`) — проверка в БД.
+- Заявка со страницы фиксируется в `inquiries`/`negotiations` (не в `quote_requests`) — **подтверждено e2e 2026-12-04** (см. §17 v1.2).
 - Одна реализация сабмита/валидации; тесты зелёные; ручной e2e-чеклист пройден в обоих путях рендера.
 
 **Оценка**: 5–8 часов суммарно; фаза 0 — самостоятельный hotfix (можно выкатить сразу).
@@ -303,5 +303,6 @@ pending_confectioner → quoted → accepted | declined | counter_offered | expi
 
 ## 17. История версий
 
+- **1.2 (2026-12-04)** — ручной e2e RFQ-пайплайна замкнут в обе стороны (покупатель → БД → кабинет кондитера); находка и фикс: seed_vitrine.sql без ролей CONFECTIONER (c1–c4 — fail-closed 422 при отправке; роли добавлены в seed, идемпотентно); находка и фикс: шаг 7 не наследовал город шапки (userCity → cakeBuilder.city в useEffect на входе в шаг; TDZ-регресс при переносе пойман и исправлен в той же сессии); CB-7 закрыт по факту кода. Демо-накопитель: локальный seed (SEED_MODE=demo + seed_vitrine) теперь позволяет полный e2e RFQ.
 - **1.1 (2026-12-04)** — фаза 3 завершена: CB-3 (сирота-хук удалена, −697 строк), CB-4 (превью подключено), /api/quotes помечен @deprecated; плюс чистка сирот v1-вкладок (ателье/уроки/НПД-налоги/каналы/extra-tabs ×2, −~3900 строк) в рамках A-9.
 - **1.0 (2026-12-02)** — первое полное описание по коду; находки CB-1…CB-7; план консолидации.

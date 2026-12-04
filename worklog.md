@@ -10693,3 +10693,58 @@ N8N_BASIC_AUTH для UI. Prod-compose пинился на 1.95.0 (~18 мес), 
 - Техдолг зафиксирован: CB-CI-15 — turbopackIgnore для storage/v1 роута
   (whole-project trace: src-тесты в прод-образе, размер); staging требует
   секретов от владельца.
+
+## 2026-12-04 — e2e RFQ-пайплайна замкнут; OI-fin бриф (запрос «продолжай»)
+
+### 0. Восстановление стенда после recycle
+- .pgdata стёрт → initdb + `bun run db:setup` (99 миграций), чистый рестарт
+  next dev (:3000) + chat (:3030, socket.io handshake ok). Health: app=ok,
+  database=ok. Journals (runtime/production-watch) пересозданы с backfill-строкой
+  2026-12-03T21:00Z (production-watch, WARN) — append-only формат сохранён.
+
+### 1. Статус пунктов одобренного плана (сверка по коду/worklog)
+- Пункт 1 (CB-1 + A-9): ЗАВЕРШЁН ранее — подтверждено по коду (cake-builder-submit.ts,
+  0×setCakeBuilderOpen(true), диалога нет, /dashboard=v2) и доках (cake-builder.md v1.1,
+  roles-cabinets v2.1).
+- Пункт 2 (CI/e2e): зелёный (9/9 + E2E) — волна v4.9; staging ждёт секретов (пункт 3).
+- Финальный CI-статус sait.git после a97d20ea — НЕ проверен: PAT недоступен в сессии
+  (анонимный API GitHub = rate-limit). Требуется GH_TOKEN от владельца.
+
+### 2. e2e RFQ: покупатель → БД → кабинет кондитера (хвост фазы 3 CB)
+- SEED_MODE=demo → 6 демо-аккаунтов (Demo123!); браузерный проход мастера
+  (agent-browser): Торт → День рождения → Красный бархат → Малиновый рай →
+  Крем-чиз → Москва/доставка/адрес → Кондитерская Купец → «Запрос отправлен 1!».
+- POST /api/inquiries → 201; БД: cake_builder_drafts(is_submitted=true),
+  inquiries(status=open, 3528 ₽, expires +48ч, project_spec.price.totalRubles),
+  negotiations(pending_confectioner), negotiation_messages (системное);
+  **quote_requests: 0** — legacy-контур не задействован (суть CB-1 подтверждена).
+- Обратная сторона: вторая RFQ (API-контракт, pickup/Волоколамск) к c0 →
+  GET /api/inquiries?filter=available под confectioner@demo.ru → 200, заявка видна;
+  кабинет → вкладка «Заявки из конструктора» → строка заявки рендерится.
+- CB-7 закрыт по факту кода (скидка в payload и в negotiations).
+
+### 3. Находки e2e и фиксы
+- **CB-E2E-1 (seed)**: seed_vitrine.sql создавал владельцев c1–c4 без активной роли
+  CONFECTIONER → шаг 9 показывал «доступных» кондитеров, сервер честно отвечал 422
+  (fail-closed JOIN user_roles). Фикс в источнике: идемпотентный INSERT user_roles
+  CONFECTIONER для c0–c4 (seed_vitrine.sql §2.5), применён локально.
+- **CB-E2E-2 (UX, шаг 7)**: поле города показывало placeholder «Москва», store.city
+  оставался пустым → «Далее» блокировалась до ручного ввода. Фикс: useEffect на входе
+  в шаг 7 наследует userCity шапки (cake-builder-page.tsx). Первый вариант правки —
+  TDZ-регресс (ReferenceError: step before initialization, deps-массив раньше const) —
+  пойман по error-boundary и dev.log, перенесён после `const step`. Ретест: input.value
+  = «Москва» без ручного ввода, полный проход и вторая 201-отправка.
+- Мелочь: адрес-поле появляется только после явного клика по опции «Доставка»
+  (первичный рендер шага без него) — наблюдение, не фиксируется как баг.
+
+### 4. OI-fin-1 / OI-fin-3 — decision brief (пункт 4 плана)
+- docs/decision-briefs/OI-FIN-1-FIN-3.md: фактура сверена с кодом
+  (finance.ts BASIC 12% vs confectioner-tariff.ts 15%, канон снапшот;
+  recipe_purchases 10% комиссия, royalty_rate дефолт 0.05, 85% не аллоцированы);
+  варианты A/B/C по каждому, рекомендации (BASIC→12%; роялти→90/10),
+  объём правок после решения (≤1 константа + payout-тесты). Ждёт решения владельца.
+
+### 5. Верификация
+- lint: 0 errors (13 старых warning); tsc --noEmit: чисто; dev.log: без новых ошибок.
+- Браузер: оба UI-подхода RFQ (SPA CTA + wizard) дают 201 и success-экран;
+  кабинет кондитера на /dashboard (v2) рендерится, вкладка заявок живая.

@@ -30,6 +30,19 @@ UPDATE public.confectioners SET "userId" = '11111111-1111-4111-8111-111111111103
 UPDATE public.confectioners SET "userId" = '11111111-1111-4111-8111-111111111111' WHERE id = 'c3' AND "userId" <> '11111111-1111-4111-8111-111111111111';
 UPDATE public.confectioners SET "userId" = '11111111-1111-4111-8111-111111111112' WHERE id = 'c4' AND "userId" <> '11111111-1111-4111-8111-111111111112';
 
+-- ===== 2.5. Роли CONFECTIONER для владельцев витрины =====
+-- Без активной роли CONFECTIONER сервер /api/inquiries честно отклоняет RFQ к
+-- этим кондитерам (fail-closed: user_roles JOIN confectioners, см. route.ts),
+-- а шаг 9 конструктора показывает их как доступных. Держим контракт данным.
+INSERT INTO public.user_roles (user_id, role, is_active)
+VALUES
+  ('11111111-1111-4111-8111-111111111101', 'CONFECTIONER'::user_role, true),
+  ('11111111-1111-4111-8111-111111111102', 'CONFECTIONER'::user_role, true),
+  ('11111111-1111-4111-8111-111111111103', 'CONFECTIONER'::user_role, true),
+  ('11111111-1111-4111-8111-111111111111', 'CONFECTIONER'::user_role, true),
+  ('11111111-1111-4111-8111-111111111112', 'CONFECTIONER'::user_role, true)
+ON CONFLICT (user_id, role) DO UPDATE SET is_active = true, deactivated_at = NULL;
+
 -- ===== 3. Товары (12 шт., витрина /catalog) =====
 INSERT INTO public.products (id, confectioner_id, category_id, slug, title, description, long_description, price, old_price, weight_grams, servings, tags, dietary_features, status, is_featured, views_count, sales_count, rating_average, reviews_count, published_at)
 VALUES
