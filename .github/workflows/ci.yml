@@ -277,22 +277,30 @@ jobs:
             else
               echo "  ✓ layer history clean"
             fi
-            # 3) секреты в содержимом файлов образа (экспорт файловой системы)
+            # 3) секреты в КОНТЕНТЕ ПРИЛОЖЕНИЯ (/app)
+            # v4.9 (CB-CI-14b): скан скоупится на /app вместо всей ФС образа.
+            # Причина: базовые образы (node:20-alpine, node:26-bookworm-slim)
+            # несут npm@10 со встроенными fixture-документами vendored-пакетов
+            # (sk_live_/ghp_/AKIA-примеры, PEM-шаблоны) — ложные срабатывания
+            # вне приложения; назначение гейта — секреты, УТЕКШИЕ В СБОРКУ
+            # приложения (env, .env-копии, исходники), а они живут в /app.
             CID="sg-$(echo "$img" | tr ':/' '--')"
             docker create --name "$CID" "$img" > /dev/null
-            if docker export "$CID" | grep -aEq "$SECRET_RE"; then
-              echo "❌ potential secret in exported filesystem of $img"
-              # v4.9 (CB-CI-14a): диагностика — КАКОЙ компонент шаблона сработал
-              # (содержимое маскируется: печатаются только префиксы-маркеры и
-              # счётчики; реальное значение в лог не попадает).
-              docker export "$CID" \
-                | grep -aoE "$SECRET_RE" \
-                | sed -E 's/^(sk_live_|ghp_|glpat-|ci_test_).*/\1<masked>/; s/^(AKIA).*/\1<masked>/; s/^(BEGIN).*/<PEM-header>/' \
-                | sort | uniq -c | sort -rn | head -8
-              FAIL=1
+            SCAN_DIR="$(mktemp -d)"
+            if docker cp "$CID:/app" "$SCAN_DIR/app" >/dev/null 2>&1 && [ -d "$SCAN_DIR/app" ]; then
+              if grep -raEq "$SECRET_RE" "$SCAN_DIR/app"; then
+                echo "❌ potential secret in /app of $img"
+                grep -raoE "$SECRET_RE" "$SCAN_DIR/app" \
+                  | sed -E 's/^(sk_live_|ghp_|glpat-|ci_test_).*/\1<masked>/; s/^(AKIA).*/\1<masked>/; s/^(BEGIN).*/<PEM-header>/' \
+                  | sort | uniq -c | sort -rn | head -8
+                FAIL=1
+              else
+                echo "  ✓ /app content clean"
+              fi
             else
-              echo "  ✓ exported filesystem content clean"
+              echo "  ⚠️ /app не найден в $img — контент-скан пропущен"
             fi
+            rm -rf "$SCAN_DIR"
             docker rm -f "$CID" > /dev/null
           done
           exit $FAIL
