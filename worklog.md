@@ -10587,3 +10587,45 @@ N8N_BASIC_AUTH для UI. Prod-compose пинился на 1.95.0 (~18 мес), 
   повторный запуск — только с FORCE=1; .env.production.generated покрыт .gitignore.
 - docs/PROD_HOST_SETUP.md: чек-лист локальной прод-машины (DNS/порты/Caddy/автозапуск/
   бэкапы вне диска/миграции по плану/релизы по тегам) + «опасные запреты» контракта.
+
+## 2026-12-04 — Хвост CB-фазы 3 + добивка A-9 (запрос «продолжай улучшать проект»)
+
+### 1. CB-3: сирота-хук use-cake-builder.ts удалена (−697 строк)
+- Прямые клиентские записи в draft/inquiry/negotiation противоречили принципу
+  «API вместо клиентских записей»; блок exports-теста вырезан из
+  supabase-hooks.test.ts (сами use-* хуки не тронуты).
+
+### 2. CB-4: CakeVisualPreview подключён
+- Правая колонка мастера («Ваш заказ»): SVG-превью изделия (форма/цвета
+  покрытия-начинки/ярусы/декор-глифы/надпись) из мемоизированного конфига
+  store; виден после выбора типа изделия; проверено браузером.
+
+### 3. /api/quotes → @deprecated
+- JSDoc-метка: рабочий путь — /api/inquiries; роут остаётся fallback-ом
+  деградации; вывод из эксплуатации после 2–4 недель наблюдения.
+
+### 4. A-9: устранён перемаунт кабинетов + паритет ролей в SPA
+- route-fallback.tsx: dynamic()-импорты дашбордов вынесены на уровень модуля —
+  раньше каждый рендер RouteFallback создавал новый тип компонента и React
+  полностью перемонтировал кабинет (скелет-мигание, потеря состояния вкладок).
+- Добавлены кейсы dashboard-recipe-developer / dashboard-loyalty-partner
+  (и venue-owner) в ОБА SPA-переключателя (app/page.tsx + route-fallback.tsx) —
+  v2.0-роли больше не падают в ExtraDashboards; канон — primary-role.
+- Мёртвый DashboardFallback (паттерн roles[0], D-01) + локальная roleMap
+  удалены; RouteFallback больше не требует() next/dynamic в рендере.
+
+### 5. Чистка сирот v1-вкладок (−~3900 строк, решение «не мигрируем»)
+- Удалены: confectioner-atelier-tab, confectioner-lessons-tab,
+  confectioner-payment-tax-tab, confectioner-channel-tab,
+  confectioner-extra-tabs (×1894), confectioner-extra-tabs-2.
+- Верификация перед удалением: 0 импортов файлов и всех экспортов
+  (symbol-level grep), 0 dynamic-импортов по шаблонам, 0 тестовых ссылок;
+  2FA/профиль уже в «Настройках» v2. Докстринги upload-role-guard/api/upload/
+  use-buyer-offers обновлены (без ссылок на удалённые файлы).
+
+### 6. Верификация
+- tsc --noEmit: чисто; eslint: 0 ошибок (2 старых warning в чужих файлах);
+  vitest: 1999/1999 (154 файла) зелёные.
+- agent-browser: SPA-CTA «Конструктор» и прямой /cake-builder — оба пути
+  рендера; превью отрисовано (aria «Визуальное превью: круглый торт»);
+  /dashboard → /login (middleware-гейт) без ошибок консоли; dev.log чист.

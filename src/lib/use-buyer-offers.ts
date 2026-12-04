@@ -2,8 +2,9 @@
  * use-buyer-offers.ts — ZV33-4 §B6–B10: реальные индивидуальные предложения
  * кондитеров для покупателя (вкладка «Предложения кондитеров» в кабинете).
  *
- * Только API (никаких прямых записей в Supabase — мёртвый путь
- * useAcceptNegotiation из use-cake-builder.ts заблокирован триггером 0085):
+ * Только API (никаких прямых записей в Supabase — прямые клиентские записи
+ * в negotiations заблокированы триггером 0085; сирота-хук use-cake-builder.ts
+ * удалена в ходе CB-3):
  *   • GET /api/inquiries (filter=own) — свои заявки + negotiations (включая
  *     quoted_price/valid_until/accepted_at/quoted_prep_time);
  *   • GET /api/confectioners — имена кондитеров (negotiations хранит только

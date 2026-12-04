@@ -15,7 +15,6 @@ import { CartSyncHydrator } from '@/components/marketplace/cart-sync-hydrator';
 import { CartView } from '@/components/marketplace/cart-view';
 import { AuthView } from '@/components/layout/auth-view';
 import { ChatWidget } from '@/components/chat/chat-widget';
-import type { Role } from '@/lib/types';
 import type { LegalPage as LegalPageName } from '@/components/pages/legal-page';
 
 // П.18: SPA-view через lazy-чанки (зеркально app/page.tsx).
@@ -63,35 +62,38 @@ const TelegramBotPage = dynamic(() => import('@/components/pages/extra-pages').t
 const ForConfectionersPage = dynamic(() => import('@/components/pages/extra-pages').then((m) => m.ForConfectionersPage), { loading: () => <PageSkeleton /> });
 const ForSuppliersPage = dynamic(() => import('@/components/pages/extra-pages').then((m) => m.ForSuppliersPage), { loading: () => <PageSkeleton /> });
 
-const dashboardByRole: Partial<Record<Role, string>> = {
-  GUEST: 'home',
-  CUSTOMER: 'dashboard-customer',
-  CONFECTIONER: 'dashboard-confectioner',
-  STUDIO: 'dashboard-confectioner',
-  SUPPLIER: 'dashboard-supplier',
-  COURIER: 'dashboard-courier',
-  ADMIN: 'dashboard-admin',
-  SUPER_ADMIN: 'dashboard-admin',
-  MODERATOR: 'dashboard-extra',
-  SUPPORT: 'dashboard-extra',
-  BLOGGER: 'dashboard-extra',
-  TASTER: 'dashboard-extra',
-  FRANCHISEE: 'dashboard-extra',
-  NUTRITIONIST: 'dashboard-extra',
-  CORPORATE_CLIENT: 'dashboard-extra',
-  COPYWRITER: 'dashboard-extra',
-  FOOD_SERVICE: 'dashboard-extra',
-  EVENT_ORGANIZER: 'dashboard-extra',
-  PICKUP_POINT: 'dashboard-extra',
-  WHOLESALER: 'dashboard-extra',
-  QUALITY_INSPECTOR: 'dashboard-extra',
-  CERTIFICATION_AGENT: 'dashboard-extra',
-  VENUE_OWNER: 'dashboard-extra',
-  ANIMATOR_AGENCY: 'dashboard-extra',
-  RECREATION_CENTER: 'dashboard-extra',
-  KIDS_CLUB: 'dashboard-extra',
-  INSPECTOR: 'dashboard-extra',
-};
+// A-9 (сведение двойного рендера кабинетов): дашборды вынесены на уровень
+// модуля. Раньше dynamic() вызывался ВНУТРИ тела RouteFallback — каждый
+// рендер создавал НОВЫЙ тип компонента, и React полностью
+// перемонтировал кабинет (скелет-мигание, потеря внутреннего состояния
+// вкладок, двойной рендер из факта A-9). Плюс добавлены v2.0-роли,
+// существовавшие только в /dashboard (page.tsx) — в SPA они падали в
+// ExtraDashboards. Канонический источник: primary-role.dashboardViewByRole.
+function DashboardSkeleton() {
+  return (
+    <div className="container mx-auto px-4 py-12">
+      <div className="animate-pulse space-y-4">
+        <div className="h-8 w-64 bg-muted rounded" />
+        <div className="h-4 w-96 bg-muted/70 rounded" />
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-8">
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="h-32 bg-muted/50 rounded-lg" />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const CustomerDashboard = dynamic(() => import('@/components/dashboard/customer-dashboard-v2').then((m: any) => m.CustomerDashboardV2), { ssr: false, loading: () => <DashboardSkeleton /> });
+const ConfectionerDashboard = dynamic(() => import('@/components/dashboard/confectioner-dashboard-v2').then((m: any) => m.ConfectionerDashboardV2), { ssr: false, loading: () => <DashboardSkeleton /> });
+const SupplierDashboard = dynamic(() => import('@/components/dashboard/other-dashboards').then((m: any) => m.SupplierDashboard), { ssr: false, loading: () => <DashboardSkeleton /> });
+const CourierDashboard = dynamic(() => import('@/components/dashboard/other-dashboards').then((m: any) => m.CourierDashboard), { ssr: false, loading: () => <DashboardSkeleton /> });
+const AdminDashboard = dynamic(() => import('@/components/dashboard/other-dashboards').then((m: any) => m.AdminDashboard), { ssr: false, loading: () => <DashboardSkeleton /> });
+const ExtraDashboards = dynamic(() => import('@/components/dashboard/extra-dashboards').then((m: any) => m.ExtraDashboards), { ssr: false, loading: () => <DashboardSkeleton /> });
+const VenueOwnerDashboard = dynamic(() => import('@/components/dashboard/venue-owner-dashboard').then((m: any) => m.VenueOwnerDashboard), { ssr: false, loading: () => <DashboardSkeleton /> });
+const RecipeDeveloperDashboard = dynamic(() => import('@/components/dashboard/recipe-developer-dashboard').then((m: any) => m.RecipeDeveloperDashboard), { ssr: false, loading: () => <DashboardSkeleton /> });
+const LoyaltyPartnerDashboard = dynamic(() => import('@/components/dashboard/loyalty-partner-dashboard').then((m: any) => m.LoyaltyPartnerDashboard), { ssr: false, loading: () => <DashboardSkeleton /> });
 
 /**
  * RouteFallback — рендерит полный app shell + устанавливает view в store.
@@ -138,24 +140,6 @@ export function RouteFallback({ view, params }: { view: string; params?: Record<
   const { useSeoMetadata } = require('@/lib/use-seo-metadata');
   useSeoMetadata(activeView as never);
 
-  // Lazy import дашбордов
-  const dynamic = require('next/dynamic').default;
-  const DashboardSkeleton = () => (
-    <div className="container mx-auto px-4 py-12">
-      <div className="animate-pulse space-y-4">
-        <div className="h-8 w-64 bg-muted rounded" />
-        <div className="h-4 w-96 bg-muted/70 rounded" />
-      </div>
-    </div>
-  );
-
-  const CustomerDashboard = dynamic(() => import('@/components/dashboard/customer-dashboard-v2').then((m: any) => m.CustomerDashboardV2), { ssr: false, loading: () => <DashboardSkeleton /> });
-  const ConfectionerDashboard = dynamic(() => import('@/components/dashboard/confectioner-dashboard-v2').then((m: any) => m.ConfectionerDashboardV2), { ssr: false, loading: () => <DashboardSkeleton /> });
-  const SupplierDashboard = dynamic(() => import('@/components/dashboard/other-dashboards').then((m: any) => m.SupplierDashboard), { ssr: false, loading: () => <DashboardSkeleton /> });
-  const CourierDashboard = dynamic(() => import('@/components/dashboard/other-dashboards').then((m: any) => m.CourierDashboard), { ssr: false, loading: () => <DashboardSkeleton /> });
-  const AdminDashboard = dynamic(() => import('@/components/dashboard/other-dashboards').then((m: any) => m.AdminDashboard), { ssr: false, loading: () => <DashboardSkeleton /> });
-  const ExtraDashboards = dynamic(() => import('@/components/dashboard/extra-dashboards').then((m: any) => m.ExtraDashboards), { ssr: false, loading: () => <DashboardSkeleton /> });
-
   const renderView = () => {
     switch (activeView) {
       case 'home': return <HomePage />;
@@ -195,6 +179,9 @@ export function RouteFallback({ view, params }: { view: string; params?: Record<
       case 'dashboard-courier': return <CourierDashboard />;
       case 'dashboard-admin': return <AdminDashboard />;
       case 'dashboard-extra': return <ExtraDashboards />;
+      case 'dashboard-venue-owner': return <VenueOwnerDashboard />;
+      case 'dashboard-recipe-developer': return <RecipeDeveloperDashboard />;
+      case 'dashboard-loyalty-partner': return <LoyaltyPartnerDashboard />;
       default:
         // Нераспознанные dashboard-view нишевых ролей → их дашборд (roleMap),
         // а не HomePage
@@ -218,25 +205,6 @@ export function RouteFallback({ view, params }: { view: string; params?: Record<
       <PromoPopup />
       <CartDrawer />
       <ChatWidget />
-    </div>
-  );
-}
-
-export function DashboardFallback() {
-  const navigate = useAppStore((s) => s.navigate);
-  const user = useAppStore((s) => s.user);
-  const activeRole = useAppStore((s) => s.activeRole);
-
-  useEffect(() => {
-    const role = activeRole || user?.roles?.[0];
-    const view = (role && dashboardByRole[role]) || 'dashboard-customer';
-    navigate(view as never);
-  }, [navigate, user, activeRole]);
-
-  return (
-    <div className="min-h-[60vh] flex flex-col items-center justify-center gap-4 p-8">
-      <div className="w-16 h-16 rounded-full border-4 border-primary/30 border-t-primary animate-spin" />
-      <p className="text-sm text-muted-foreground">Открываем личный кабинет…</p>
     </div>
   );
 }

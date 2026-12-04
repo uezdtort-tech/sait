@@ -102,6 +102,24 @@ const VenueOwnerDashboard = dynamic(
   () => import("@/components/dashboard/venue-owner-dashboard").then((m) => m.VenueOwnerDashboard),
   { ssr: false, loading: () => <DashboardSkeleton /> }
 );
+// A-9 (сведение двойного рендера кабинетов): v2.0-роли были доступны только
+// через прямой URL /dashboard (page.tsx), а в SPA-переключателе падали в
+// ExtraDashboards. Оба пути рендера обязаны знать одни и те же view —
+// канонический источник: primary-role.dashboardViewByRole.
+const RecipeDeveloperDashboard = dynamic(
+  () =>
+    import("@/components/dashboard/recipe-developer-dashboard").then(
+      (m) => m.RecipeDeveloperDashboard
+    ),
+  { ssr: false, loading: () => <DashboardSkeleton /> }
+);
+const LoyaltyPartnerDashboard = dynamic(
+  () =>
+    import("@/components/dashboard/loyalty-partner-dashboard").then(
+      (m) => m.LoyaltyPartnerDashboard
+    ),
+  { ssr: false, loading: () => <DashboardSkeleton /> }
+);
 
 /** Простой skeleton для дашбордов во время подгрузки чанка */
 function DashboardSkeleton() {
@@ -260,6 +278,10 @@ export default function Home() {
         return <ExtraDashboards />;
       case "dashboard-venue-owner":
         return <VenueOwnerDashboard />;
+      case "dashboard-recipe-developer":
+        return <RecipeDeveloperDashboard />;
+      case "dashboard-loyalty-partner":
+        return <LoyaltyPartnerDashboard />;
       default:
         // Нераспознанные dashboard-view нишевых ролей → их дашборд через roleMap,
         // а не HomePage (раньше падали на главную без объяснений)

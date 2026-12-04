@@ -2,8 +2,9 @@
  * POST /api/upload — универсальная загрузка одного файла (совместимость).
  *
  * ТЗ P0.5 §3: endpoint отсутствовал, но реально вызывался фронтендом
- * (confectioner-atelier-tab: category=portfolio, confectioner-lessons-tab:
- * category=recipe) — обеспечена совместимость, вызовы не мигрировали.
+ * (кондитерские вкладки ателье/уроков: category=portfolio / recipe;
+ * сами вкладки удалены как сироты v1 в ходе A-9/CB-консолидации, категории
+ * сохранены для совместимости API) — обеспечена совместимость вызовов.
  *
  * multipart/form-data: file (обяз.), ownerType?, category?
  * Ответ: { url }

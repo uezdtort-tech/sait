@@ -23,8 +23,8 @@
  *       ownerType="customer"; роут /api/reviews принимает ≤3 URL из /api/upload);
  *     • customer-dashboard.tsx — вложения к обращениям в поддержку
  *       (category="tickets");
- *     • confectioner-atelier-tab (category="portfolio"), confectioner-lessons-tab
- *       (category="recipe") — кондитерские.
+ *     • кондитерские сценарии ателье/уроков (category="portfolio" / "recipe";
+ *       вкладки v1 удалены как сироты в ходе A-9, категории сохранены).
  *   Покупателя НЕЛЬЗЯ отрезать целиком (сломаются отзывы и тикеты), а
  *   инспектировать multipart-category в middleware нельзя (Next.js middleware
  *   не имеет доступа к телу запроса) → allowed: CONFECTIONER / ADMIN /

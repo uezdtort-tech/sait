@@ -10,7 +10,6 @@ import { describe, it, expect } from "vitest";
 // Проверка что hooks экспортируются и являются функциями
 import * as useAuthModule from "@/lib/supabase/use-auth";
 import * as useMarketplaceModule from "@/lib/supabase/use-marketplace";
-import * as useCakeBuilderModule from "@/lib/supabase/use-cake-builder";
 import * as useChatModule from "@/lib/supabase/use-chat";
 import * as useDashboardsModule from "@/lib/supabase/use-dashboards";
 import * as useCrmModule from "@/lib/supabase/use-crm";
@@ -91,28 +90,6 @@ describe("Supabase Marketplace hooks exports", () => {
     expect(input.cartItems[0].product_id).toBe("prod-123");
     expect(input.cartItems[0].quantity).toBe(2);
     expect(input.deliveryType).toBe("delivery");
-  });
-});
-
-describe("Supabase Cake Builder hooks exports", () => {
-  it("use-cake-builder module exports all required hooks", () => {
-    // Query hooks
-    expect(typeof useCakeBuilderModule.useCakeBuilderOptions).toBe("function");
-    expect(typeof useCakeBuilderModule.useCakeBuilderDraft).toBe("function");
-    expect(typeof useCakeBuilderModule.useInquiries).toBe("function");
-    expect(typeof useCakeBuilderModule.useInquiry).toBe("function");
-    expect(typeof useCakeBuilderModule.useNegotiations).toBe("function");
-    expect(typeof useCakeBuilderModule.useNegotiation).toBe("function");
-    expect(typeof useCakeBuilderModule.useNegotiationMessages).toBe("function");
-    expect(typeof useCakeBuilderModule.useAvailableInquiries).toBe("function");
-
-    // Mutation hooks
-    expect(typeof useCakeBuilderModule.useSaveDraft).toBe("function");
-    expect(typeof useCakeBuilderModule.useSubmitInquiry).toBe("function");
-    expect(typeof useCakeBuilderModule.useQuoteNegotiation).toBe("function");
-    expect(typeof useCakeBuilderModule.useAcceptNegotiation).toBe("function");
-    expect(typeof useCakeBuilderModule.useDeclineNegotiation).toBe("function");
-    expect(typeof useCakeBuilderModule.useSendNegotiationMessage).toBe("function");
   });
 });
 

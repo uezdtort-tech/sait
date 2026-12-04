@@ -1,4 +1,16 @@
 /**
+ * @deprecated LEGACY RFQ-контур (CB-1, план консолидации §16 фаза 3).
+ *
+ * Рабочий путь RFQ — POST /api/inquiries (контракт {project,
+ * estimatedPriceRubles} → drafts + inquiries + negotiations): его использует
+ * единый клиент src/lib/cake-builder-submit.ts (страница конструктора
+ * /cake-builder). Этот роут остаётся только как fallback-деградация сабмита
+ * (useCakeBuilderSubmit → /api/quotes) и для исторических quote_requests.
+ * Записи из quote_requests НЕ видны во вкладке кондитера «Заявки из
+ * конструктора» (параллельный контур). Не расширять; задача на вывод из
+ * эксплуатации — после 2–4 недель наблюдения за /api/inquiries (см.
+ * docs/domain/cake-builder.md §8.3).
+ *
  * POST /api/quotes/create — покупатель отправляет запрос цен кондитерам
  * GET  /api/quotes/my — покупатель видит свои запросы
  * GET  /api/quotes/confectioner — кондитер видит запросы к нему

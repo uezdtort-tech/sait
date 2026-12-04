@@ -35,6 +35,10 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar as DatePickerCalendar } from "@/components/ui/calendar";
 import { FillingSlicePreview } from "@/components/cake-slice/cake-slice-visualizer";
+// CB-4 (план консолидации §16 фаза 3): живое SVG-превью изделия из конфига
+// (сирота-компонент подключён в правую колонку мастера).
+import { CakeVisualPreview } from "@/components/cake-builder/cake-visual-preview";
+import type { CakeBuilderConfig } from "@/lib/cake-builder-pricing";
 import {
   CAKE_BUILDER_OPTIONS,
   MOCK_CONFECTIONERS,
@@ -527,6 +531,23 @@ export function CakeBuilderPage() {
   };
 
   const estimatedPrice = calculatePrice();
+  // CB-4: снимок конфигурации для живого SVG-превью изделия. Мемоизация по
+  // cakeBuilder — маппер configToVisual вызывается только при реальном
+  // изменении состояния мастера.
+  const previewConfig = useMemo<CakeBuilderConfig>(
+    () => ({
+      productType: cakeBuilder.productType,
+      base: cakeBuilder.base,
+      tiers: cakeBuilder.tiers,
+      shape: cakeBuilder.shape,
+      filling: cakeBuilder.filling,
+      coating: cakeBuilder.coating,
+      decorations: cakeBuilder.decorations,
+      servings: cakeBuilder.servings,
+      inscription: cakeBuilder.inscription,
+    }),
+    [cakeBuilder]
+  );
   const regionalResult = calculateRegionalPriceSync(estimatedPrice, cakeBuilder.city || "");
   const regionalPrice = regionalResult.price;
   const deliveryCost = cakeBuilder.deliveryType === "delivery" ? calculateDelivery(regionalPrice).cost : 0;
@@ -1299,6 +1320,14 @@ export function CakeBuilderPage() {
                   <Sparkles className="h-5 w-5 text-primary" />
                   <h3 className="font-display font-bold">Ваш заказ</h3>
                 </div>
+
+                {/* CB-4: живое превью изделия (форма/цвета покрытия и начинки,
+                    ярусы, декор-глифы, надпись) — обновляется на каждом шаге */}
+                {productTypeMeta && (
+                  <div className="rounded-lg border border-border bg-[#faf6ee] p-3">
+                    <CakeVisualPreview config={previewConfig} className="w-full" />
+                  </div>
+                )}
 
                 {/* Filling preview */}
                 {cakeBuilder.filling && (
