@@ -401,23 +401,21 @@ jobs:
           echo "::add-mask::$KEY"
           echo "SUPABASE_SERVICE_ROLE_KEY=$KEY" >> "$GITHUB_ENV"
 
-      - name: Start application
+      - name: Start application (dev server)
         run: |
-          # v4.9 (CB-CI-6): output: standalone — «next start» официально не
-          # поддерживается (warning в логе), route-handlers дают 500 (login).
-          # Запускаем standalone-сервер как в Docker (см. Dockerfile §runner):
-          # статика и public не входят в standalone — копируем рядом.
-          mkdir -p .next/standalone/.next
-          cp -r .next/static .next/standalone/.next/static
-          mkdir -p .next/standalone/public
-          cp -r public/. .next/standalone/public/
-          PORT=3000 HOSTNAME=0.0.0.0 node .next/standalone/server.js &
-          for i in {1..30}; do
+          # v4.9 (CB-CI-13): verify-скрипты канонически исполняются против
+          # DEV-сервера (TALLY.md «Режимы», E2E_SERVER_MODE=dev):
+          # checkout-idempotency/order-lifecycle требуют mock-платежи YooKassa
+          # (test-креды), которые в production-режиме отключены fail-closed
+          # (RELEASE-02 §5: 503/500 при ненастроенном шлюзе). Прод-артефакт
+          # (standalone) отдельно тестирует Playwright-джоба.
+          nohup bun run dev > /tmp/conditera-dev.log 2>&1 &
+          for i in {1..45}; do
             if curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:3000/api/health | grep -q "200"; then
-              echo "✓ Application is up (standalone)"
+              echo "✓ Application is up (dev)"
               break
             fi
-            echo "  Waiting for app... ($i/30)"
+            echo "  Waiting for app... ($i/45)"
             sleep 2
           done
 
