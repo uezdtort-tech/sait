@@ -52,6 +52,11 @@ on:
       - main
       - develop
     paths:
+      # v4.9: правки самого e2e-workflow обязаны валидироваться прогоном
+      # (CB-CI-16: фикс интеграции v4.9.4 не получил E2E-ран — workflow-файл
+      # не был в путях; dispatched-запуск требует Actions:write, которого у
+      # deploy-PAT нет).
+      - ".github/workflows/e2e.yml"
       # Запускать только при изменениях в коде, который тестируется e2e
       - "src/app/api/**"
       - "src/components/**"
