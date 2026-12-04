@@ -100,6 +100,20 @@ async function verifyEventWithProvider(
   }
 
   if (event === "refund.succeeded") {
+    // v4.9 (CB-CI-11): консолидация «шлюз не настроен» — как в payment-ветке
+    // ниже (RELEASE-02 §5). Раньше refund-верификация шла в YooKassa API
+    // безусловно: при незаданных кредах getRefund падал (401/сеть) → 500 даже
+    // в dev, а prod-сцена «шлюз ещё не настроен» неотличима от подделки.
+    if (!isYookassaConfigured()) {
+      if (process.env.NODE_ENV === "production") {
+        console.error("[webhook] YooKassa not configured in production — fail-closed 500 (refund)");
+        return { ok: false };
+      }
+      console.warn(
+        `[webhook] YooKassa not configured — refund verification skipped (event=${event})`
+      );
+      return { ok: true, skip: "provider_not_configured" };
+    }
     const res = await getRefund(object.id);
     if (!res.success || !res.refund) return { ok: false };
     if (res.refund.status !== "succeeded") return { ok: true, skip: "provider_mismatch" };

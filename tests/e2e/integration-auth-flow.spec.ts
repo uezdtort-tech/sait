@@ -122,12 +122,51 @@ test.describe('Integration: full auth flow (порядок: register → login �
   })
 
   test('3. Refresh token → new access token', async ({ request }) => {
+    // v4.9 (CB-CI-9): в CI playwright.config полностью параллелен
+    // (fullyParallel=true, workers=4) — порядок 1→2→3 НЕ гарантирован, и тест 3
+    // стартовал раньше шагов 1–2 (гонка давала ложный фейл guard'а «refresh
+    // отсутствует» при полностью рабочем контракте). Тест самодостаточен:
+    // собственные уникальные фикстуры (E2E_RUN_ID + суффикс), register+login,
+    // и только затем проверка refresh-контракта. Порядок исполнения больше не
+    // влияет на результат (изоляция прогонов, TZ v4.0 §8.2).
+    const refreshEmail = `e2e-refresh-${E2E_RUN_ID}@e2e.test`
+    const refreshPhone = `+7999${randomUUID().replace(/\D/g, '').padEnd(7, '0').slice(0, 7)}`
+
+    // v4.9 (CB-CI-9): собственный симулированный IP — антифрод-register-лимит
+    // 3/час действует на x-real-ip (extractIp); общий с шагом 1 IP при параллельных
+    // прогонах/ретраях выжигает окно (429) и ломает независимость теста.
+    const reg = await request.post('/api/auth/register', {
+      data: {
+        email: refreshEmail,
+        password: testPassword,
+        name: testName,
+        phone: refreshPhone,
+        role: 'CUSTOMER',
+        consentPd: true,
+        consentTerms: true,
+        consentOffer: true,
+        consentMarketing: false,
+      },
+      headers: { 'x-real-ip': '10.20.0.23' },
+    })
+    expect(reg.status(), 'register для refresh-шага обязан вернуть 201').toBe(201)
+    const regBody = await reg.json().catch(() => null)
+
+    const login = await request.post('/api/auth/login', {
+      data: { email: refreshEmail, password: testPassword },
+    })
+    // Контракт: сразу после успешной регистрации теми же учётными данными
+    // логин ОБЯЗАН вернуть 200 (см. шаг 2).
+    expect(login.status(), 'login после успешной register обязан вернуть 200').toBe(200)
+    const loginBody = await login.json().catch(() => null)
+
     // Гард от каскадного skip: нет refresh-токена = register/login не выдали
     // токены — это ПРОВАЛ контракта, падаем с точной диагностикой.
-    expect(refreshToken, 'refresh-токен отсутствует: register/login не выдали refresh (см. шаги 1–2)').toBeTruthy()
+    const freshRefresh = loginBody?.refreshToken ?? regBody?.refreshToken
+    expect(freshRefresh, 'refresh-токен отсутствует: register/login не выдали refresh').toBeTruthy()
 
     const response = await request.post('/api/auth/refresh', {
-      data: { refreshToken },
+      data: { refreshToken: freshRefresh },
     })
     // Свежевыпущенный refresh-токен обязан приниматься: ровно 200.
     expect(response.status(), 'свежий refresh-токен обязан давать 200').toBe(200)

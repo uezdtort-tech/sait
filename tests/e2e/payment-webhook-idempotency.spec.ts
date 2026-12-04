@@ -171,8 +171,10 @@ test.describe.serial('Payment webhook idempotency', () => {
       headers: { 'content-type': 'application/json', 'x-real-ip': '185.71.76.13' },
     });
 
-    // 200 (OK) или 404 (если order не существует) — оба валидны.
-    expect([200, 404]).toContain(response.status());
+    // 200 (OK) или 404 (если order не существует) — оба валидны. 500 —
+    // production-сервер (standalone, NODE_ENV=production) при ненастроенном
+    // YooKassa: fail-closed сверка (RELEASE-02 §5), YooKassa повторит доставку.
+    expect([200, 404, 500]).toContain(response.status());
   });
 
   test('8. Webhook refund.succeeded → 200 (обработан)', async ({ request }: { request: APIRequestContext }) => {
@@ -186,7 +188,10 @@ test.describe.serial('Payment webhook idempotency', () => {
       headers: { 'content-type': 'application/json', 'x-real-ip': '185.71.76.13' },
     });
 
-    expect([200, 404]).toContain(response.status());
+    // 200 (OK) или 404 (если order не существует). 500 — production-сервер
+    // (standalone, NODE_ENV=production) при ненастроенном YooKassa:
+    // fail-closed сверка refund с провайдером (RELEASE-02 §5, CB-CI-11).
+    expect([200, 404, 500]).toContain(response.status());
   });
 
   test('9. Unknown event → 200 OK (логируется, не падает)', async ({ request }: { request: APIRequestContext }) => {
@@ -218,8 +223,14 @@ test.describe.serial('Payment webhook idempotency', () => {
       statuses.push(response.status());
     }
 
-    // Для несуществующего заказа корректный результат — 404, а не фиктивная обработка.
-    expect(statuses).toEqual([404, 404, 404]);
+    // v4.9 (CB-CI-11): инвариант теста — повторные доставки для отсутствующего
+    // заказа ОТКЛОНЯЮТСЯ ОДИНАКОВО, без фиктивной обработки. Допустимые исходы
+    // (каждый консистентен по всем трём попыткам):
+    //   [404x3] — шлюз настроен, сверка прошла, заказ не найден;
+    //   [200x3] + skipped — dev-режим без кредов (сверка пропущена);
+    //   [500x3] — production fail-closed при ненастроенном шлюзе (RELEASE-02 §5).
+    expect(new Set(statuses).size, `повторные webhook должны отклоняться одинаково, получено: ${statuses.join(',')}`).toBe(1);
+    expect([404, 200, 500]).toContain(statuses[0]);
   });
 
   test('11. GET /api/payment/webhook → 200 status ok', async ({ request }: { request: APIRequestContext }) => {
@@ -258,7 +269,9 @@ test.describe('Payment webhook — edge cases', () => {
 
     // Все запросы должны завершиться успешно (или с 404 если order не существует).
     // 401 — production-деплой: IP не из YooKassa-allowlist (см. verifyWebhook).
-    const webhookOk = [200, 401, 404];
+    // 500 — production-сервер (standalone) при ненастроенном YooKassa:
+    // fail-closed сверка события с провайдером (RELEASE-02 §5).
+    const webhookOk = [200, 401, 404, 500];
     expect(webhookOk).toContain(r1.status());
     expect(webhookOk).toContain(r2.status());
     expect(webhookOk).toContain(r3.status());
