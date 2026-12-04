@@ -253,6 +253,13 @@ jobs:
         #      те же паттерны, что и в history-скане.
         run: |
           FAIL=0
+          # v4.9 (CB-CI-14): скан case-SENSITIVE. Прежний grep -i матчал
+          # AKIA[0-9A-Z]{16} на base64/WASM-мусоре в бинарниках образов
+          # (llhttp-wasm, lightningcss, md4 — «AKiABQQFqIQF…») — ложные
+          # срабатывания на каждом образе. Реальные токены имеют строгий кейс:
+          # AWS AKIA+16 A-Z0-9 (uppercase), sk_live_/ghp_/glpat- (lowercase-
+          # префиксы), PEM-заголовок BEGIN … PRIVATE KEY (uppercase). Уточнение
+          # кейса не теряет true-positives и убирает WASM-шум.
           SECRET_RE='(sk_live_[A-Za-z0-9]+|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{30,}|glpat-[A-Za-z0-9_-]{20,}|BEGIN [A-Z ]*PRIVATE KEY|ci_test_jwt_secret|ci_test_tfa_key)'
           for img in "conditera:${{ env.CANDIDATE_SHA }}" "conditera-chat:${{ env.CANDIDATE_SHA }}" "conditera-simplex-bridge:${{ env.CANDIDATE_SHA }}"; do
             echo "— $img"
@@ -264,7 +271,7 @@ jobs:
             fi
             echo "  ✓ inspect ok (image exists)"
             # 2) секреты в командах сборки слоёв
-            if docker history --no-trunc "$img" 2>/dev/null | grep -Eiq "$SECRET_RE"; then
+            if docker history --no-trunc "$img" 2>/dev/null | grep -Eq "$SECRET_RE"; then
               echo "❌ potential secret in layer history of $img"
               FAIL=1
             else
@@ -273,7 +280,7 @@ jobs:
             # 3) секреты в содержимом файлов образа (экспорт файловой системы)
             CID="sg-$(echo "$img" | tr ':/' '--')"
             docker create --name "$CID" "$img" > /dev/null
-            if docker export "$CID" | grep -aEiq "$SECRET_RE"; then
+            if docker export "$CID" | grep -aEq "$SECRET_RE"; then
               echo "❌ potential secret in exported filesystem of $img"
               FAIL=1
             else
