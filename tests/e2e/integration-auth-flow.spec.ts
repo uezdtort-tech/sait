@@ -20,8 +20,12 @@
  *       разрешённый skip в e2e-сьюте — E2E_FULL_STACK (onboarding-flow.spec.ts).
  *   Поэтому здесь НЕТ test.describe.serial: серийный режим Playwright сам
  *   скипает последующие тесты после падения — тот же каскадный skip под
- *   другим именем. Порядок выполнения обеспечивается одним воркером
- *   (workers=1, fullyParallel=false локально; CI — chromium-only).
+ *   другим именем.
+ *   v4.9 (CB-CI-9): в CI config даёт fullyParallel=true × 4 воркера — порядок
+ *   выполнения НЕ гарантирован. Шаги 1–3 сделаны САМОДОСТАТОЧНЫМИ (собственные
+ *   уникальные фикстуры + отдельные симулированные IP 10.20.0.22/.23/.24 под
+ *   register-лимит 3/час): результат каждого теста не зависит от порядка
+ *   исполнения. Шаги 4–7 независимы по построению (см. их комментарии).
  *
  * Запуск (канонический режим — dev, см. docs/evidence/e2e-tally/TALLY.md):
  *   E2E_SERVER_MODE=dev bash scripts/e2e-one.sh integration-auth-flow
@@ -106,8 +110,36 @@ test.describe('Integration: full auth flow (порядок: register → login �
   })
 
   test('2. Login → returns tokens', async ({ request }) => {
+    // v4.9 (CB-CI-9): в CI fullyParallel=true × 4 воркера — порядок 1→2 не
+    // гарантирован: login мог дойти до сервера ДО коммита register шага 1
+    // (гонка давала 401 при рабочем контракте). Тест самодостаточен:
+    // регистрирует СВОЕГО пользователя (уникальные email/phone + собственный
+    // симулированный IP 10.20.0.24 — register-лимит 3/час на x-real-ip) и
+    // логинится им. Порядок исполнения больше не влияет на результат.
+    const loginEmail = `e2e-login-${E2E_RUN_ID}@e2e.test`
+    const loginPhone = `+7999${randomUUID().replace(/\D/g, '').padEnd(7, '0').slice(0, 7)}`
+
+    const reg = await request.post('/api/auth/register', {
+      data: {
+        email: loginEmail,
+        password: testPassword,
+        name: testName,
+        phone: loginPhone,
+        role: 'CUSTOMER',
+        consentPd: true,
+        consentTerms: true,
+        consentOffer: true,
+        consentMarketing: false,
+      },
+      headers: { 'x-real-ip': '10.20.0.24' },
+    })
+    expect(
+      reg.status(),
+      `register для login-шага обязан вернуть 201 (got ${reg.status()})`,
+    ).toBe(201)
+
     const response = await request.post('/api/auth/login', {
-      data: { email: uniqueEmail, password: testPassword },
+      data: { email: loginEmail, password: testPassword },
     })
     // Контракт: сразу после успешной регистрации теми же учётными данными
     // логин ОБЯЗАН вернуть 200. 401 здесь — провал регистрации (шаг 1) или

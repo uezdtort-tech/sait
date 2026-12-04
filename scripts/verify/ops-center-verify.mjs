@@ -240,8 +240,19 @@ async function main() {
     assert("purchase-draft → 201", draft.status === 201, `got ${draft.status} ${JSON.stringify(draft.json).slice(0, 120)}`);
     assert("items соответствуют дефициту", (draft.json?.items || []).length === bd.json.shortages.length, `${(draft.json?.items || []).length} vs ${bd.json.shortages.length}`);
     if (draft.json?.draft?.id) cleanupIds.drafts.push(draft.json.draft.id);
-    const evCheck = await client.query(`SELECT 1 FROM public.domain_events WHERE type='purchase.draft_created' ORDER BY occurred_at DESC LIMIT 1`);
-    assert("событие purchase.draft_created в domain_events", evCheck.rowCount > 0);
+    // recordEvent — fire-and-forget (purchase-draft/route.ts:172): событие
+    // пишется АСИНХРОННО после отправки ответа. На медленных runner'ах insert
+    // может не успеть к моменту первого запроса → гонка (36/37 PASS локально,
+    // FAIL в CI). Опрашиваем коротким окном вместо мгновенной проверки.
+    let evFound = 0;
+    for (let attempt = 0; attempt < 10 && evFound === 0; attempt++) {
+      await new Promise((r) => setTimeout(r, 300));
+      const evCheck = await client.query(
+        `SELECT 1 FROM public.domain_events WHERE type='purchase.draft_created' ORDER BY occurred_at DESC LIMIT 1`
+      );
+      evFound = evCheck.rowCount;
+    }
+    assert("событие purchase.draft_created в domain_events", evFound > 0);
   } else {
     const noShort = await api("POST", `/api/orders/${orderId}/purchase-draft`, { token: owner, body: {} });
     assert("нет дефицита → 422 NO_SHORTAGES", noShort.status === 422 && noShort.json?.error === "NO_SHORTAGES", `got ${noShort.status}`);
