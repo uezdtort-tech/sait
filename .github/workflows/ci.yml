@@ -282,6 +282,13 @@ jobs:
             docker create --name "$CID" "$img" > /dev/null
             if docker export "$CID" | grep -aEq "$SECRET_RE"; then
               echo "❌ potential secret in exported filesystem of $img"
+              # v4.9 (CB-CI-14a): диагностика — КАКОЙ компонент шаблона сработал
+              # (содержимое маскируется: печатаются только префиксы-маркеры и
+              # счётчики; реальное значение в лог не попадает).
+              docker export "$CID" \
+                | grep -aoE "$SECRET_RE" \
+                | sed -E 's/^(sk_live_|ghp_|glpat-|ci_test_).*/\1<masked>/; s/^(AKIA).*/\1<masked>/; s/^(BEGIN).*/<PEM-header>/' \
+                | sort | uniq -c | sort -rn | head -8
               FAIL=1
             else
               echo "  ✓ exported filesystem content clean"
