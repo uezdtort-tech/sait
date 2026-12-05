@@ -1,23 +1,15 @@
 /**
- * Регрессионные тесты POST /api/auth/register — единый fallback при недоступности GoTrue.
+ * Регрессионные тесты POST /api/auth/register — GoTrue confirmation gate.
  *
- * Контракт (после решения владельца: регистрация не должна падать после
- * развёртывания без реального Supabase — прежний fail-closed гейт
- * «Не удалось создать пользователя в Auth» снят):
- *   - NODE_ENV=production + ошибка GoTrue admin.createUser → fallback:
- *     auth.users стаб через pg-пул (FK profiles.id → auth.users.id)
- *     + profiles upsert + user_roles → 201 (пароль канонично хранит
- *     profiles.password_hash — логин от GoTrue не зависит);
- *   - NODE_ENV=development + ошибка GoTrue → тот же fallback → 201;
- *   - production + GoTrue здоров (createUser ok) → 201 штатно, pg-пул
- *     не используется: fallback ТОЛЬКО по факту authErr.
- *   - Fail-closed сохранён на уровне БД: сбой profiles/user_roles → 500
- *     с компенсацией (deleteUser / delete profile) — без частичного пользователя.
+ * Контракт:
+ *   - GoTrue недоступен → 503; прямые INSERT в auth.users и локальная сессия запрещены.
+ *   - GoTrue createUser успешен → создаются профиль/роль, отправляется signup confirmation.
+ *   - Успешная регистрация возвращает 202 confirmationRequired без access/refresh токенов.
+ *   - Ошибка доставки confirmation → компенсируются пользовательские записи, сессия не выдаётся.
+ *   - Дубликат email в GoTrue → 409.
  *
- * Моки: @/lib/anti-fraud, @/lib/supabase/admin, @/lib/auth, @/lib/postgrest/pool,
- * @/lib/yandex-metrika, @/lib/telegram-bot, @/lib/email — герметично, без сети/БД.
- * Конвенции — src/app/api/health/route.test.ts и src/app/api/upload/route.test.ts
- * (docblock-контекст, vi.mock, русские describe/it, без ослабления проверок).
+ * Моки изолируют GoTrue, БД, anti-fraud и необязательные уведомления; реальные
+ * браузерные/интеграционные сценарии проверяются отдельным CI workflow.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
