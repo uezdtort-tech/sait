@@ -8,7 +8,7 @@ mkdir -p "$OUT"
 
 declare -A IMAGES=(
   [postgres15]="supabase/postgres:15.6.1.141"
-  [postgres17]="supabase/postgres:17.12.0.001"
+  [postgres17]="supabase/postgres:17.12.0.006"
   [gotrue]="supabase/gotrue:v2.164.0"
   [postgrest]="postgrest/postgrest:v12.2.0"
   [realtime]="supabase/realtime:v2.34.21"
@@ -21,7 +21,7 @@ declare -A IMAGES=(
   [logflare]="supabase/logflare:1.4.0"
   [vector]="timberio/vector:0.28.1-debian"
   # Официальный self-hosted image set Supabase (versions.md, 2026-11-05).
-  [official_postgres17]="supabase/postgres:17.6.1.136"
+  [official_postgres17]="supabase/postgres:17.12.0.006"
   [official_gotrue]="supabase/gotrue:v2.197.0"
   [official_postgrest]="postgrest/postgrest:v14.18"
   [official_realtime]="supabase/realtime:v2.148.3"

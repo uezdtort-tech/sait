@@ -39,7 +39,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  NODE_VERSION: "20"
+  NODE_VERSION: "26"
 
 jobs:
   # ===== 1. Lint + Type-check =====
@@ -450,7 +450,7 @@ jobs:
           # Используем caddy image для валидации (public.ecr.aws — зеркало без
           # rate-limit 429 Docker Hub, см. v3 registry-hardening в Dockerfile)
           docker run --rm -v $(pwd)/Caddyfile:/etc/caddy/Caddyfile \
-            public.ecr.aws/docker/library/caddy:2.8-alpine \
+            public.ecr.aws/docker/library/caddy:2.11-alpine \
             caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 
   # ===== 7. Evidence hygiene (v4.5, P0-A) =====
@@ -467,7 +467,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 26
 
       - name: Scan tracked evidence for real secrets/PII
         run: node scripts/scan-evidence.mjs

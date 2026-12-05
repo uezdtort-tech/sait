@@ -11106,3 +11106,41 @@ Release:
 - Тег v2.0.0-alpha.6 (аннотированный, 503b73e9) запушен; GitHub Release
   prerelease id 470274344 создан.
 - Следующий релизный тег: v2.0.0-alpha.7.
+
+## 2026-12-05 | software-versions-audit | Актуализация ПО: Node 26.14.0 LTS, n8n 2.50.7, Supabase 2026-11-30, Ollama 0.40.21
+
+- **Аудит версий выполнен против живых реестров** (nodejs.org/dist, registry.npmjs.org, hub.docker.com, ghcr):
+  Node v26.14.0 = последний LTS "Lithium" (2026-11-30, npm 11.21.3); n8n 2.50.7 = последний стабильный 2.x;
+  supabase/postgres:17.12.0.006 = релиз Supabase от 2026-11-30; Ollama 0.40.21 (стабильный, 2026-12-04);
+  Meilisearch v1.59.0 (2026-11-30); Redis 8.8 (8-alpine); Caddy 2.11.9 (2.11-alpine); PgBouncer 1.25.2 (пин 1.25);
+  SimpleX smp-server v7.1.0; Mailpit v1.34.1; Supabase CLI 3.5.0.
+- **docker-compose.yml**: n8n 2.49.5->2.50.7; meilisearch v1.12->v1.59.0; redis:7-alpine->8-alpine;
+  caddy:2.8-alpine->2.11-alpine; pgbouncer:latest->1.25 (пин, был непиннут — находка docker-static-review);
+  smp-server v7.0.1->v7.1.0.
+- **docker-compose.dev.yml**: синхронный n8n-dev 2.50.7; redis 8-alpine; meili v1.59.0; mailpit:latest->v1.34.1;
+  заголовок комментария исправлен (был «PostgreSQL 18», образ 17).
+- **Supabase-образы -> 17.12.0.006 (2026-11-30)**: docker-compose.supabase.yml (+комментарий тега),
+  docker-compose.pg17-migration.yml, Dockerfile.supabase-runtime-poc, scripts/ops/inspect-supabase-images.sh,
+  scripts/generate-tz.js; синхронизированы asserts в postgres17-compose-validation.yml (там был
+  рассинхрон: assert 15.6.1.141 при образе 17.x — workflow веточно-скоупед, на main не выполнялся).
+- **Node 26**: package.json engines ">=20"->">=26"; ci.yml NODE_VERSION 20->26 + node-version 26;
+  e2e.yml NODE_VERSION 20->26; Dockerfile.chat node:20-alpine->node:26-alpine (ECR-зеркало сохранено);
+  validate-caddyfile и INCIDENT_RUNBOOK -> caddy:2.11-alpine.
+- **README.md полностью переписан**: описание проекта, матрица актуальных версий с командами проверки
+  (node -v -> v26.14.0, npm -v -> 11.21.3, n8n/supabase/ollama), пошаговое руководство по установке и
+  настройке (Windows/macOS/Linux), Ollama/n8n-интеграция, self-hosted Docker-топология с пинами,
+  команды, безопасность, тестирование, обновление через UPDATE.md.
+- **Совместимость с Node 26 проверена и починена**: vitest под Node 26.14.0 падал 59/1999
+  (5 файлов zustand-persist) — Node 26 объявляет нативный глобал `localStorage` (webstorage), который
+  без --localstorage-file возвращает undefined и затеняет хранилище jsdom. Фикс: webstorage-шим в
+  vitest.setup.ts (in-memory, активируется только если storage не работает; на Node 24 поведение без
+  изменений). Итог: vitest 1999/1999 под Node 26 И под Node 24.
+- **Runtime-проверка Node 26 в песочнице**: dev-сервер поднят бинарем v26.14.0 (/proc/pid/exe подтверждён);
+  /api/health ok (app/database/n8n); / и /catalog 200; главная отрисована в agent-browser без ошибок
+  консоли; переход в каталог и открытие карточки товара отработали (title «Карточка товара»).
+  Скриншот: logs/agent/shot-node26-home.png. lint под Node 26: 0 errors (13 pre-existing warnings).
+- **Гарды**: pg-version-gate.mjs OK (PG17 якоря), YAML всех compose-файлов OK, validate-n8n-workflows 28/28 OK.
+- notes: mailu 3.3 оставлен (ghcr-лимит не позволил верифицировать новее; профиль опциональный);
+  simplex-chat CLI моста 7.1.4 не изменялся (проверяется при сборке образа); Dockerfile (web) уже был
+  node:26-alpine (Dependabot #10/#11); major-обновление PostgreSQL (17->18) сознательно не проводилось —
+  политика pg_dump/pg_upgrade.

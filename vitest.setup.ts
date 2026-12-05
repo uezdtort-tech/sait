@@ -4,6 +4,45 @@ import { cleanup } from '@testing-library/react'
 
 // Установить development env для тестов (чтобы supabase browser не падал на production check)
 ;(process.env as Record<string, string>).NODE_ENV = 'development'
+
+// ── Webstorage shim (Node 26+) ──────────────────────────────────────────────
+// Node 26 объявляет нативный глобал `localStorage` (webstorage), но без
+// --localstorage-file он возвращает undefined и ЗАТЕНЯЕТ хранилище jsdom:
+// zustand-persist тесты падают ("Cannot read properties of undefined
+// (reading 'setItem')"). Устанавливаем in-memory полифилл, если хранилище
+// не работает. В браузере/jsdom с рабочим storage шим не активируется.
+function makeWebStorage(): Storage {
+  const store = new Map<string, string>()
+  return {
+    get length() {
+      return store.size
+    },
+    clear: () => store.clear(),
+    getItem: (k: string) => (store.has(k) ? (store.get(k) as string) : null),
+    key: (i: number) => Array.from(store.keys())[i] ?? null,
+    removeItem: (k: string) => void store.delete(k),
+    setItem: (k: string, v: string) => void store.set(String(k), String(v)),
+  } as Storage
+}
+function ensureWebStorage(name: 'localStorage' | 'sessionStorage') {
+  const s = (globalThis as Record<string, Storage | undefined>)[name]
+  if (s && typeof s.setItem === 'function') {
+    try {
+      s.setItem('__probe__', '1')
+      s.removeItem('__probe__')
+      return // хранилище работает (jsdom/браузер) — не трогаем
+    } catch {
+      /* fallthrough */
+    }
+  }
+  const impl = makeWebStorage()
+  Object.defineProperty(globalThis, name, { configurable: true, get: () => impl })
+  if (typeof window !== 'undefined') {
+    Object.defineProperty(window, name, { configurable: true, get: () => impl })
+  }
+}
+ensureWebStorage('localStorage')
+ensureWebStorage('sessionStorage')
 if (!process.env.NEXT_PUBLIC_SUPABASE_URL) {
   process.env.NEXT_PUBLIC_SUPABASE_URL = 'http://localhost:8000'
 }

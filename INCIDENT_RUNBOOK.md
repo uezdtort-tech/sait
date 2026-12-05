@@ -314,7 +314,7 @@
    ```bash
    # Заглушка на caddy:
    echo 'conditera.ru { respond 503 }' > /tmp/Caddyfile.maintenance
-   docker run --rm -v /tmp/Caddyfile.maintenance:/etc/caddy/Caddyfile caddy:2.8-alpine
+   docker run --rm -v /tmp/Caddyfile.maintenance:/etc/caddy/Caddyfile caddy:2.11-alpine
    ```
 
 ---

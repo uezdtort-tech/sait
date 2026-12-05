@@ -487,7 +487,7 @@ content.push(h3('4.1.1. Состав Docker-стека'));
 content.push(dataTable(
   ['Сервис', 'Образ', 'Порт', 'Назначение'],
   [
-    ['supabase-db', 'supabase/postgres:17.11.0.017', '5432 (внутр.)', 'PostgreSQL 17 — целевая конфигурация (единая с runtime и CI)'],
+    ['supabase-db', 'supabase/postgres:17.12.0.006', '5432 (внутр.)', 'PostgreSQL 17 — целевая конфигурация (единая с runtime и CI)'],
     ['supabase-analytics', 'supabase/logflare', '4000 (внутр.)', 'Логирование и аналитика событий'],
     ['supabase-auth', 'supabase/gotrue', '9999 (внутр.)', 'Auth сервис (email/pass, OAuth, Magic Link, 2FA)'],
     ['supabase-rest', 'supabase/postgrest', '3000 (внутр.)', 'Auto-generated REST API из схемы БД'],
@@ -498,7 +498,7 @@ content.push(dataTable(
     ['supabase-meta', 'supabase/postgres-meta', '8080 (внутр.)', 'Admin UI для управления БД (таблицы, RLS, функции)'],
     ['supabase-studio', 'supabase/studio', '3000 → 8000', 'Web UI для управления всем Supabase (БД, Auth, Storage, Functions)'],
     ['web', 'nextjs:16 (custom build)', '3000', 'Next.js приложение (SSR + API routes)'],
-    ['caddy', 'caddy:2.8-alpine', '80, 443', 'Reverse proxy с авто-HTTPS и health-check'],
+    ['caddy', 'caddy:2.11-alpine', '80, 443', 'Reverse proxy с авто-HTTPS и health-check'],
     ['telegram-bot', 'supabase/edge-runtime', '—', 'Edge Function: приём webhook от Telegram, отправка уведомлений'],
   ],
   [15, 20, 15, 50]
@@ -591,9 +591,9 @@ content.push(h2('5.2. Backend'));
 content.push(dataTable(
   ['Технология', 'Версия', 'Назначение'],
   [
-    ['Node.js', '20 LTS', 'Runtime для Next.js и Edge Functions'],
-    ['Supabase', 'latest self-hosted', 'Postgres + Auth + Realtime + Storage + Functions'],
-    ['PostgreSQL', '17.11', 'БД (через supabase/postgres:17.11.0.017 образ)'],
+    ['Node.js', '26 LTS', 'Runtime для Next.js и Edge Functions'],
+    ['Supabase', 'self-hosted 2026-11-30', 'Postgres + Auth + Realtime + Storage + Functions'],
+    ['PostgreSQL', '17.12', 'БД (через supabase/postgres:17.12.0.006 образ)'],
     ['PostgREST', '12.x', 'Auto-generated REST API из БД схемы'],
     ['GoTrue', '2.x', 'Auth сервис (JWT, OAuth, Magic Link, 2FA)'],
     ['Realtime', '2.x', 'WebSocket подписка на postgres_changes'],

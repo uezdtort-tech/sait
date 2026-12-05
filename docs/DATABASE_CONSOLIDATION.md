@@ -9,7 +9,7 @@
 В текущем репозитории описаны два независимых PostgreSQL:
 
 1. `conditera-db`: образ `postgres:18-alpine`, БД `conditera`, пользователь `conditera`, том `postgres_data_v18`. Основное приложение и migrator в `docker-compose.yml` подключены к этому серверу через PgBouncer/прямой URL.
-2. `conditera-supabase-db`: образ `supabase/postgres:15.6.1.141`, БД `supabase`, пользователь `supabase`, том `supabase_db_data`. GoTrue, PostgREST, Realtime, Storage и Studio из `docker-compose.supabase.yml` используют этот сервер.
+2. `conditera-supabase-db`: образ `supabase/postgres:17.12.0.006`, БД `supabase`, пользователь `supabase`, том `supabase_db_data`. GoTrue, PostgREST, Realtime, Storage и Studio из `docker-compose.supabase.yml` используют этот сервер.
 
 Это не два имени одной БД, а два отдельных PostgreSQL-кластера с разными форматами данных, ролями, расширениями и томами. Миграции приложения и Auth поэтому могут оказаться в разных местах.
 

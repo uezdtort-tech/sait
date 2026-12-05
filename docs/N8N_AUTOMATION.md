@@ -12,7 +12,7 @@
 
 | Компонент | Значение |
 |---|---|
-| Версия n8n (пин) | `n8nio/n8n:2.49.5` — `docker-compose.yml` (prod) и `docker-compose.dev.yml` (dev синхронизирован) |
+| Версия n8n (пин) | `n8nio/n8n:2.50.7` — `docker-compose.yml` (prod) и `docker-compose.dev.yml` (dev синхронизирован) |
 | Каноничная папка | `./n8n-workflows` → монтируется в контейнер как `/imports` |
 | Авто-импорт | `scripts/n8n-entrypoint.sh` (sha256-маркер: ре-импорт только при изменении файлов) |
 | Upgrade-чеклист | `docs/N8N_UPGRADE_CHECKLIST.md` (1.95.0 → 2.49.5, backup volume ДО первого старта 2.x — обратной миграции нет) |

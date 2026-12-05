@@ -123,7 +123,7 @@ Meilisearch — open-source поисковый движок с typo-tolerance, �
 
 ```yaml
 meilisearch:
-  image: getmeili/meilisearch:v1.12
+  image: getmeili/meilisearch:v1.59.0
   environment:
     MEILI_ENV: production
     MEILI_MASTER_KEY: ${MEILI_MASTER_KEY}   # openssl rand -hex 32

@@ -107,3 +107,28 @@ docker run --rm -v conditera_n8n_data:/data -v "$PWD":/backup alpine \
    `stable` на Docker Hub).
 3. Полное удаление `N8N_BASIC_AUTH_*` из compose/docs — после того как
    откат на 1.95.0 станет неактуальным (через 1–2 успешных релиза на 2.x).
+
+---
+
+# Обновление n8n: 2.49.5 → 2.50.7 (2026-12-05)
+
+Патч-обновление внутри линии 2.x: `registry.npmjs.org/n8n/latest` и тег
+`hub.docker.com/v2/repositories/n8nio/n8n/tags` на 2026-12-04 дают **2.50.7**.
+Миграции внутренней схемы не заявлены, breaking changes нет; линия 3.x по-прежнему
+сознательно не берётся (см. «Сопровождение» выше).
+
+## Что изменилось
+
+| Место | Было | Стало |
+|---|---|---|
+| `docker-compose.yml` (prod, сервис `n8n`) | `n8nio/n8n:2.49.5` | `n8nio/n8n:2.50.7` |
+| `docker-compose.dev.yml` (сервис `n8n-dev`) | `n8nio/n8n:2.49.5` | `n8nio/n8n:2.50.7` |
+
+## Шаги (сокращённые — патч-линия)
+
+1. Backup volume (тот же шаг 0 из основного чеклиста — привычка обязательная).
+2. `git pull && docker compose pull n8n && docker compose up -d n8n`.
+3. Смок-тесты 4a–4d основного чеклиста (webhook-ping, abandoned cart,
+   digest dry-run, expiring bonuses) + `/api/health` → `"n8n":"ok"`.
+4. Откат: `git revert <sha>` — возвращает тег 2.49.5 (объём 2.50.7 с
+   совместимой схемой 2.x, откат безопасен).

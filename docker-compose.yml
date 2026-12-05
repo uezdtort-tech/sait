@@ -188,7 +188,9 @@ services:
   # session-level features (temp tables, SET без транзакции, LISTEN/NOTIFY).
   # Для Prisma этого достаточно — все запросы в явных транзакциях.
   pgbouncer:
-    image: pgbouncer/pgbouncer:latest
+    # Пин 1.25 (последняя стабильная линия 1.25.x, 2026-09): `latest` запрещён —
+    # непиннутый тег = непредсказуемый деплой (см. docker-static-review).
+    image: pgbouncer/pgbouncer:1.25
     container_name: conditera-pgbouncer
     <<: *default-restart
     environment:
@@ -251,7 +253,8 @@ services:
   # Индексация через API endpoint /api/search/reindex.
   # Заменяет медленный ILIKE '%...%' в PostgreSQL.
   meilisearch:
-    image: getmeili/meilisearch:v1.12
+    # v1.59.0 — последний релиз линии v1 (2026-11-30).
+    image: getmeili/meilisearch:v1.59.0
     container_name: conditera-meilisearch
     <<: *default-restart
     environment:
@@ -294,7 +297,9 @@ services:
 
   # ===== Redis (кэш, сессии, Socket.IO adapter, rate-limiting) =====
   redis:
-    image: public.ecr.aws/docker/library/redis:7-alpine
+    # Redis 8 (8.8.x, 2026-12): совместим по API с 7 для наших сценариев
+    # (кэш/сессии/Socket.IO adapter/rate-limit). Зеркало ECR — против 429 Docker Hub.
+    image: public.ecr.aws/docker/library/redis:8-alpine
     container_name: conditera-redis
     <<: *default-restart
     command: redis-server --save 60 1 --loglevel warning --maxmemory 256mb --maxmemory-policy allkeys-lru
@@ -365,12 +370,13 @@ services:
       - conditera-net
 
   # ===== n8n (автоматизация: брошенная корзина, дайджест, сгорание бонусов) =====
-  # Пин = тот же релиз, что Docker Hub помечает `stable` (на 2026-11-24: 2.49.5).
+  # Пин = последний стабильный релиз 2.x линии (на 2026-12-05: 2.50.7,
+  # подтверждён на registry.npmjs.org/n8n/latest и тегом hub.docker.com).
   # N8N_BASIC_AUTH_* игнорируются n8n 2.x (deprecated): при первом запуске
   # настраивается owner-аккаунт через UI; переменные оставлены для отката
   # на 1.95.0 (git revert вернёт тег и env атомарно). См. docs/N8N_UPGRADE_CHECKLIST.md
   n8n:
-    image: n8nio/n8n:2.49.5
+    image: n8nio/n8n:2.50.7
     container_name: conditera-n8n
     <<: *default-restart
     environment:
@@ -410,7 +416,7 @@ services:
 
   # ===== Caddy (обратный прокси + HTTPS) =====
   caddy:
-    image: public.ecr.aws/docker/library/caddy:2.8-alpine
+    image: public.ecr.aws/docker/library/caddy:2.11-alpine
     container_name: conditera-caddy
     <<: *default-restart
     ports:
@@ -449,7 +455,7 @@ services:
   #   docker compose up -d web db redis chat-service n8n caddy
   # Или создать профиль: docker compose --profile simplex up -d
   smp-server:
-    image: simplexchat/smp-server:v7.0.1
+    image: simplexchat/smp-server:v7.1.0
     container_name: conditera-smp
     <<: *default-restart
     profiles: ["simplex", "full"]
