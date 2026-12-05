@@ -22,6 +22,7 @@ import {
 } from "@/lib/session-cookies";
 import { safeJsonBody } from "@/lib/http-helpers";
 import { enforceRateLimit, getClientIP } from "@/lib/rate-limit";
+import { isE2ETestAuthStubEnabled } from "@/lib/dev-auth";
 
 export const runtime = "nodejs";
 
@@ -77,7 +78,9 @@ export async function POST(request: NextRequest): Promise<Response> {
       );
     }
 
-    if (!isAdminConfigured()) {
+    if (isE2ETestAuthStubEnabled()) {
+      // E2E-only: refresh is limited to previously issued demo test tokens.
+    } else if (!isAdminConfigured()) {
       if (process.env.NODE_ENV === "production") {
         const response = NextResponse.json(
           { error: "Сервис авторизации временно недоступен." },
