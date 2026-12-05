@@ -19,7 +19,7 @@
  * Соответствует таблице: profiles (поиск по id + two_factor_secret + two_factor_backup_codes)
  */
 import { NextRequest, NextResponse } from "next/server";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { supabaseAdmin, isAdminConfigured } from "@/lib/supabase/admin";
 import {
   verifyTfaLoginToken,
   createAccessToken,
@@ -151,6 +151,17 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         { error: "Пользователь не найден" },
         { status: 404 }
       );
+    }
+
+    if (isAdminConfigured()) {
+      const { data: authRecord, error: authRecordError } =
+        await supabaseAdmin.auth.admin.getUserById(user.id);
+      if (authRecordError || !authRecord?.user?.email_confirmed_at) {
+        return NextResponse.json(
+          { error: "Подтвердите адрес электронной почты перед входом." },
+          { status: 403 }
+        );
+      }
     }
 
     if (!user.two_factor_enabled || !user.two_factor_secret) {
