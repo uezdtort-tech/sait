@@ -132,7 +132,7 @@ test.describe.serial('Payment webhook — production fail-closed guard', () => {
       headers: { 'content-type': 'application/json', 'x-real-ip': '185.71.76.13' },
     });
 
-    expect([400, 500]).toContain(response.status());
+    expect(response.status()).toBe(400);
   });
 
   test('7. Непроверенный payment.canceled без credentials → 500', async ({ request }: { request: APIRequestContext }) => {
@@ -160,10 +160,8 @@ test.describe.serial('Payment webhook — production fail-closed guard', () => {
       headers: { 'content-type': 'application/json', 'x-real-ip': '185.71.76.13' },
     });
 
-    // 200 (OK) или 404 (если order не существует). 500 — production-сервер
-    // (standalone, NODE_ENV=production) при ненастроенном YooKassa:
-    // fail-closed сверка refund с провайдером (RELEASE-02 §5, CB-CI-11).
-    expect([200, 404, 500]).toContain(response.status());
+    // Refund не подтверждён у провайдера — fail-closed.
+    expect(response.status()).toBe(500);
   });
 
   test('9. Неизвестное событие для отсутствующего заказа → 404', async ({ request }: { request: APIRequestContext }) => {
@@ -194,12 +192,7 @@ test.describe.serial('Payment webhook — production fail-closed guard', () => {
       statuses.push(response.status());
     }
 
-    // v4.9 (CB-CI-11): инвариант теста — повторные доставки для отсутствующего
-    // заказа ОТКЛОНЯЮТСЯ ОДИНАКОВО, без фиктивной обработки. Допустимые исходы
-    // (каждый консистентен по всем трём попыткам):
-    //   [404x3] — шлюз настроен, сверка прошла, заказ не найден;
-    //   [200x3] + skipped — dev-режим без кредов (сверка пропущена);
-    //   [500x3] — production fail-closed при ненастроенном шлюзе (RELEASE-02 §5).
+    // Production без подтверждения провайдера отклоняет все три доставки.
     expect(statuses).toEqual([500, 500, 500]);
   });
 
@@ -242,12 +235,6 @@ test.describe('Payment webhook — edge cases', () => {
     expect(r2.status()).toBe(500);
     expect(r3.status()).toBe(500);
 
-    // Если r2 вернул 200 и r3 тоже — r3 должен быть idempotent: true
-    if (r2.status() === 200 && r3.status() === 200) {
-      const j3 = await r3.json();
-      if (j3.idempotent !== undefined) {
-        expect(j3.idempotent).toBe(true);
-      }
-    }
+
   });
 });
