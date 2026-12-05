@@ -102,6 +102,31 @@ describe("getUserFromRequest — серверная проверка актуа�
     expect(mocked.from).toHaveBeenCalledTimes(1);
   });
 
+  it("отклоняет app-сессию в production, если GoTrue не сконфигурирован", async () => {
+    const env = process.env as { NODE_ENV?: string };
+    const previousNodeEnv = env.NODE_ENV;
+    env.NODE_ENV = "production";
+    mocked.adminConfigured = false;
+    mocked.results.push({
+      data: {
+        id: userId,
+        is_blocked: false,
+        deleted_at: null,
+        name: "Пользователь",
+        email: "user@example.test",
+        account_type: "individual",
+      },
+      error: null,
+    });
+
+    try {
+      await expect(auth.getUserFromRequest(await requestWithToken())).resolves.toBeNull();
+      expect(mocked.getUserById).not.toHaveBeenCalled();
+    } finally {
+      env.NODE_ENV = previousNodeEnv;
+    }
+  });
+
   it("отклоняет старую app-сессию, если GoTrue не подтвердил email", async () => {
     mocked.adminConfigured = true;
     mocked.results.push({
