@@ -11260,3 +11260,14 @@ SQL (dev-sandbox, git не затронут) — клиенты customer@demo.ru
 тост, href-ы) и ICS-фид curl'ом (CORRECT RFC-вывод, X-WR-CALNAME из
 businessName). Скриншот: logs/agent/shot-clients-tab.png (ignored).
 notes: следующий релизный тег по политике — v2.0.0-alpha.8 (после зелёных CI+E2E).
+
+## 2026-12-05 | analytics-and-clients | Релиз v2.0.0-alpha.8
+
+- Пуш волны: 4c90fb80..92a44c06; типовой фикс 388febbe (user_id в OrderRow
+  ICS-роута — локальный tsc OOM-ился (exit 134/137), арбитр CI, как в уроке
+  предыдущей волны) + docs/GAP-ANALYSIS-cakeledger.md.
+- CI **success 9/9** (run 47536904064), E2E **success** (run 47536904049).
+- Тег **v2.0.0-alpha.8** запушен; GitHub Release id 470444946 (prerelease):
+  https://github.com/uezdtort-tech/sait/releases/tag/v2.0.0-alpha.8
+- notes: первый релиз с внешней аналитикой в CSP (Метрика/GTM/VK); следующий
+  тег — v2.0.0-alpha.9 (кандидаты из gap-бэклога: депозиты, PDF-смета).
