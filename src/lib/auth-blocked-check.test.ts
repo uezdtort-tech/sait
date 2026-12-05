@@ -27,6 +27,7 @@ const profilesMaybeSingleMock = vi.fn();
 const userRolesSelectMock = vi.fn();
 
 vi.mock("@/lib/supabase/admin", () => ({
+  isAdminConfigured: () => false,
   supabaseAdmin: {
     from: (table: string) => {
       if (table === "profiles") {
