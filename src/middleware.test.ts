@@ -225,10 +225,10 @@ describe('CSRF middleware', () => {
       expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff')
     })
 
-    it('sets X-Frame-Options: SAMEORIGIN', async () => {
+    it('does NOT set legacy X-Frame-Options in dev (iframe preview fix)', async () => {
       const req = makeRequest({ method: 'GET', path: '/' })
       const res = await middleware(req)
-      expect(res.headers.get('X-Frame-Options')).toBe('SAMEORIGIN')
+      expect(res.headers.get('X-Frame-Options')).toBeNull()
     })
 
     it('sets Permissions-Policy with camera/microphone/geolocation disabled', async () => {
@@ -241,11 +241,11 @@ describe('CSRF middleware', () => {
       expect(pp).toContain('payment=()')
     })
 
-    it('sets CSP with frame-ancestors allowing space-z.ai', async () => {
+    it('sets CSP with permissive frame-ancestors in dev (preview iframe)', async () => {
       const req = makeRequest({ method: 'GET', path: '/' })
       const res = await middleware(req)
       const csp = res.headers.get('Content-Security-Policy') || ''
-      expect(csp).toContain("frame-ancestors 'self' https://*.space-z.ai")
+      expect(csp).toContain('frame-ancestors *')
     })
 
     it('sets Cache-Control: no-store for /api/auth/*', async () => {

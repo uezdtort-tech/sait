@@ -11011,3 +11011,40 @@ Release:
 - Тег v2.0.0-alpha.4 (аннотированный, b5bb90e6) запушен; GitHub Release
   prerelease id 470201552 создан.
 - Следующий релизный тег: v2.0.0-alpha.5.
+
+## 2026-12-05 | wave-preview-iframe-fix | ERR_BLOCKED_BY_RESPONSE устранён
+Context:
+- Владелец: «Сайт preview-chat-….space-z.ai заблокирован … ERR_BLOCKED_BY_RESPONSE —
+  сообщи причины и попробуй устранить своими силами».
+
+Root causes (найдено, всё подтверждено):
+1) Dev-рантайм деградировал между сессиями: embedded PG (port 54329) отсутствовал
+   (кластер .pgdata пересоздан с нуля) → /api/health 503, часть страниц деградирует.
+2) src/proxy.ts (middleware) + next.config.ts ставили на КАЖДЫЙ ответ
+   X-Frame-Options: SAMEORIGIN и CSP frame-ancestors whitelist
+   ('self' https://*.space-z.ai https://space-z.ai http://localhost:*).
+   Комментарий в коде («SAMEORIGIN разрешает встраивание для preview») был
+   ошибочен: XFO SAMEORIGIN запрещает iframe с любого чужого origin, а если
+   панель предпросмотра открыта на origin ВНЕ whitelist (например z.ai), блокирует
+   и CSP → Chrome: «сайт не позволяет установить соединение», ERR_BLOCKED_BY_RESPONSE.
+
+Fix (dev-only relaxation, production остаётся строгим):
+- src/proxy.ts: frame-ancestors '*' в dev / 'self' в prod; X-Frame-Options — ТОЛЬКО
+  в prod; CORP в dev 'cross-origin' / в prod 'same-origin'.
+- next.config.ts: те же политики синхронно (headers()); комментарии исправлены.
+- src/middleware.test.ts: ожидания обновлены (XFO null в dev, frame-ancestors *).
+- Инфраструктура: bun run db:start (initdb заново) → db:setup (99 миграций) →
+  db:seed (demo-аккаунты customer/confectioner/admin/support/decor/animator, Demo123!).
+  next-server :3000 пережил смену сессии и подхватил правки; чат :3030 жив.
+
+Verification:
+- Заголовки GET /: CSP frame-ancestors *, CORP cross-origin, XFO отсутствует; /api/health
+  {app ok, database ok, n8n ok, status ok}; / и /catalog → 200.
+- agent-browser: главная загружается, title OK, 0 ошибок страниц, 0 ошибок консоли.
+- РЕПРОДУКЦИЯ ПАНЕЛИ: стенд на localhost:3100 (чужой origin) встраивает сайт в
+  iframe → сайт РЕНДЕРИТСЯ внутри iframe (title/URL фрейма = сайт, скриншот
+  logs/agent/shot-iframe-preview-fix.png) — ERR_BLOCKED_BY_RESPONSE больше не возникает.
+- vitest middleware 32/32; lint 0 errors.
+
+Next:
+- Пуш волны (preview-фикс) → CI/E2E → тег v2.0.0-alpha.5 (релизная политика).

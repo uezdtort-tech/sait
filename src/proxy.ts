@@ -149,14 +149,16 @@ function timingSafeEqual(a: string, b: string): boolean {
   return result === 0;
 }
 
-// Аудит 2026-11-28 (#3): preview-платформа (space-z.ai) и localhost —
-// только в dev-сборке. Production не должен позволять встраивание в iframe
-// со сторонних хостов.
+// Аудит 2026-11-28 (#3): production не должен позволять встраивание в iframe
+// со сторонних хостов → frame-ancestors 'self'.
+// FIX ERR_BLOCKED_BY_RESPONSE: панель предпросмотра песочницы может быть
+// открыта на ЛЮБОМ origin (не только space-z.ai — например, z.ai). Прежний
+// whitelist ('self' + *.space-z.ai) блокировал iframe панели → Chrome показывал
+// «ERR_BLOCKED_BY_RESPONSE: сайт не позволяет установить соединение».
+// В dev-сборке разрешаем frame-ancestors * — страница встраивается в панель
+// с любого родительского origin. Production остаётся строгим ('self').
 const IS_DEV_RUNTIME = process.env.NODE_ENV !== "production";
-const DEV_FRAME_ANCESTORS = IS_DEV_RUNTIME
-  ? ["https://*.space-z.ai", "https://space-z.ai", "http://localhost:*"]
-  : [];
-const ALLOWED_FRAME_ANCESTORS = ["'self'", ...DEV_FRAME_ANCESTORS];
+const ALLOWED_FRAME_ANCESTORS = IS_DEV_RUNTIME ? ["*"] : ["'self'"];
 // localhost:8000 — self-hosted Supabase (GoTrue/Storage) для браузерных запросов;
 // 'unsafe-eval' — требуется Next dev (HMR/React refresh).
 const DEV_SUPABASE_HOSTS = IS_DEV_RUNTIME
@@ -260,8 +262,13 @@ export async function proxy(request: NextRequest) {
 
   // === Security headers ===
   response.headers.set("X-Content-Type-Options", "nosniff");
-  // SAMEORIGIN разрешает встраивание в iframe (нужно для preview-платформы)
-  response.headers.set("X-Frame-Options", "SAMEORIGIN");
+  // Legacy X-Frame-Options — ТОЛЬКО в production (согласован там с CSP
+  // frame-ancestors 'self'). В dev НЕ ставим: XFO не умеет whitelist родительских
+  // origin, SAMEORIGIN запрещал бы встраивание в iframe превью-панели, которое
+  // CSP frame-ancestors * разрешает (расхождение = ERR_BLOCKED_BY_RESPONSE).
+  if (!IS_DEV_RUNTIME) {
+    response.headers.set("X-Frame-Options", "SAMEORIGIN");
+  }
   // X-XSS-Protection устарел, но оставляем для старых браузеров
   response.headers.set("X-XSS-Protection", "1; mode=block");
   response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
@@ -280,9 +287,14 @@ export async function proxy(request: NextRequest) {
     );
   }
 
-  // Cross-Origin Policies — изолируем от других страниц
+  // Cross-Origin Policies — изолируем от других страниц.
+  // CORP в dev — cross-origin: строгость same-origin ломала кросс-origin-
+  // встраивание ресурсов панели предпросмотра. В production — strict.
   response.headers.set("Cross-Origin-Opener-Policy", "same-origin");
-  response.headers.set("Cross-Origin-Resource-Policy", "same-origin");
+  response.headers.set(
+    "Cross-Origin-Resource-Policy",
+    IS_DEV_RUNTIME ? "cross-origin" : "same-origin"
+  );
 
   // CSP — с разрешением iframe для preview-платформы (только dev)
   if (!pathname.startsWith("/api/")) {

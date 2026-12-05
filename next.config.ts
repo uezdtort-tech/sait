@@ -116,9 +116,10 @@ const nextConfig: NextConfig = {
     const DEV_SUPABASE_HOSTS = IS_PROD
       ? []
       : ["http://localhost:8000", "http://127.0.0.1:8000"];
-    const DEV_FRAME_ANCESTORS = IS_PROD
-      ? []
-      : ["https://*.space-z.ai", "https://space-z.ai", "http://localhost:*"];
+    // FIX ERR_BLOCKED_BY_RESPONSE: в dev разрешаем встраивание в iframe с
+    // ЛЮБОГО родительского origin (панель предпросмотра песочницы может быть
+    // открыта не только на space-z.ai). Production — строго 'self'.
+    const FRAME_ANCESTORS = IS_PROD ? ["'self'"] : ["*"];
     const SCRIPT_SOURCES = [
       "'self'",
       "'unsafe-inline'",
@@ -126,7 +127,6 @@ const nextConfig: NextConfig = {
       "https://yookassa.ru",
       "https://*.yoomoney.ru",
     ];
-    const FRAME_ANCESTORS = ["'self'", ...DEV_FRAME_ANCESTORS];
     const csp = [
       "default-src 'self'",
       // Next.js требует 'unsafe-inline' для стилей в dev; в prod — nonce-based (см. ниже)
@@ -163,8 +163,10 @@ const nextConfig: NextConfig = {
         headers: [
           ...previewNoIndexHeaders,
           { key: "X-Content-Type-Options", value: "nosniff" },
-          // SAMEORIGIN разрешает встраивание в iframe (нужно для preview-платформы)
-          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          // Legacy XFO — только в production: в dev он запрещал бы iframe
+          // превью-панели, которое CSP frame-ancestors * разрешает
+          // (ERR_BLOCKED_BY_RESPONSE в preview).
+          ...(IS_PROD ? [{ key: "X-Frame-Options", value: "SAMEORIGIN" }] : []),
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           // Permissions-Policy — отключаем всё лишнее
           {
@@ -181,9 +183,11 @@ const nextConfig: NextConfig = {
                 },
               ]
             : []),
-          // Cross-Origin политики — изолируем от других страниц
+          // Cross-Origin политики — изолируем от других страниц.
+          // CORP в dev — cross-origin (иначе ломается кросс-origin-встраивание
+          // ресурсов панели предпросмотра); в production — strict.
           { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
-          { key: "Cross-Origin-Resource-Policy", value: "same-origin" },
+          { key: "Cross-Origin-Resource-Policy", value: IS_PROD ? "same-origin" : "cross-origin" },
           // CSP
           { key: "Content-Security-Policy", value: csp },
         ],
