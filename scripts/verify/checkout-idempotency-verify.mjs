@@ -199,13 +199,14 @@ async function main() {
   assert("A2: payment.succeeded webhook → 200", webhook1.status === 200,
     `got ${webhook1.status} ${JSON.stringify(webhook1.json).slice(0, 180)}`);
   const paidState = await client.query(
-    `SELECT o.payment_status, p.status AS payment_status, count(p.id)::int AS payment_rows
+    `SELECT o.payment_status AS order_payment_status, p.status AS payment_row_status,
+            count(p.id)::int AS payment_rows
        FROM public.orders o LEFT JOIN public.payments p ON p.order_id = o.id
       WHERE o.id = $1::uuid GROUP BY o.payment_status, p.status`,
     [a1.json.orderId]
   );
-  assert("A2: webhook перевёл заказ в escrow", paidState.rows[0]?.payment_status === "escrow", paidState.rows[0]?.payment_status);
-  assert("A2: webhook перевёл payment в succeeded", paidState.rows[0]?.payment_status === "succeeded", paidState.rows[0]?.payment_status);
+  assert("A2: webhook перевёл заказ в escrow", paidState.rows[0]?.order_payment_status === "escrow", paidState.rows[0]?.order_payment_status);
+  assert("A2: webhook перевёл payment в succeeded", paidState.rows[0]?.payment_row_status === "succeeded", paidState.rows[0]?.payment_row_status);
   assert("A2: webhook не создал дубли payment rows", paidState.rows[0]?.payment_rows === 1, String(paidState.rows[0]?.payment_rows));
 
   const webhook2 = await api("POST", "/api/payment/webhook", { body: webhookBody });
