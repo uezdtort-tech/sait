@@ -189,51 +189,56 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       );
     }
 
-    // 5. verifyPassword (bcryptjs cost 10 — src/lib/auth.ts, см. R4).
-    // Переходный период (двойная auth-система): у пользователей, зарегистрированных
-    // через SupabaseAuthModal (GoTrue signInWithSignUp), password_hash в profiles нет —
-    // для них доверяем GoTrue signInWithPassword как источнику истины по паролю.
-    let isValid = false;
-    if (user.password_hash) {
-      isValid = await verifyPassword(password, user.password_hash);
-    } else {
-      try {
-        const precheck = await getSupabaseServer();
-        const { error: gtPreErr } = await precheck.auth.signInWithPassword({
-          email: emailLower,
-          password,
-        });
-        if (!gtPreErr) {
-          isValid = true;
-        }
-      } catch {
-        // GoTrue недоступен — считаем пароль неверным (как и раньше)
-      }
-    }
-    if (!isValid) {
+    // 5. Проверяем пароль непосредственно в GoTrue без сохранения сессии.
+    // Это не позволяет локальному profiles.password_hash обходить состояние
+    // email confirmation и не создаёт сессию до прохождения 2FA.
+    let authVerifier;
+    try {
+      const { createClient } = await import("@supabase/supabase-js");
+      const { resolveSupabaseServerUrl } = await import("@/lib/supabase/url");
+      const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+      if (!anonKey) throw new Error("Supabase anon key is not configured");
+      authVerifier = createClient(resolveSupabaseServerUrl(), anonKey, {
+        auth: {
+          autoRefreshToken: false,
+          persistSession: false,
+          detectSessionInUrl: false,
+        },
+      });
+    } catch (configError) {
+      console.error("[login] GoTrue verifier configuration failed:", configError);
       return NextResponse.json(
-        { error: "Неверный email или пароль" },
-        { status: 401 }
+        { error: "Сервис авторизации временно недоступен. Попробуйте позже." },
+        { status: 503 }
       );
     }
 
-    // A local password hash must never override GoTrue's email-verification state.
-    if (user.password_hash) {
-      const { data: authRecord, error: authRecordError } =
-        await supabaseAdmin.auth.admin.getUserById(user.id);
-      if (authRecordError || !authRecord?.user) {
-        console.error("[login] GoTrue user lookup failed:", authRecordError?.message);
+    const { error: credentialError } = await authVerifier.auth.signInWithPassword({
+      email: emailLower,
+      password,
+    });
+    if (credentialError) {
+      if (credentialError.message === "Email not confirmed") {
         return NextResponse.json(
-          { error: "Сервис авторизации временно недоступен. Попробуйте позже." },
-          { status: 503 }
-        );
-      }
-      if (!authRecord.user.email_confirmed_at) {
-        return NextResponse.json(
-          { error: "Подтвердите адрес электронной почты по ссылке из письма." },
+          {
+            code: "EMAIL_NOT_CONFIRMED",
+            error: "Подтвердите адрес электронной почты по ссылке из письма.",
+          },
           { status: 403 }
         );
       }
+      if (/invalid login credentials/i.test(credentialError.message) ||
+          /invalid credentials/i.test(credentialError.message)) {
+        return NextResponse.json(
+          { error: "Неверный email или пароль" },
+          { status: 401 }
+        );
+      }
+      console.error("[login] GoTrue credential verification failed:", credentialError.message);
+      return NextResponse.json(
+        { error: "Сервис авторизации временно недоступен. Попробуйте позже." },
+        { status: 503 }
+      );
     }
 
     // Получить роли пользователя
@@ -257,32 +262,23 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     // 7. Без 2FA — выдать токены
 
-    // GoTrue is the sole source of authentication. A valid local bcrypt
-    // hash is not sufficient to issue an application session.
+    // Password and email confirmation were checked by GoTrue above.
+    // Only now, after the 2FA gate, persist the Supabase SSR session cookies.
     try {
       const ssr = await getSupabaseServer();
-      const { error: gtErr } = await ssr.auth.signInWithPassword({
+      const { error: sessionError, data: sessionData } = await ssr.auth.signInWithPassword({
         email: emailLower,
         password,
       });
-      if (gtErr) {
-        if (gtErr.message === "Email not confirmed") {
-          return NextResponse.json(
-            { error: "Подтвердите адрес электронной почты по ссылке из письма." },
-            { status: 403 }
-          );
-        }
-        if (/invalid login credentials/i.test(gtErr.message) || /invalid credentials/i.test(gtErr.message)) {
-          return NextResponse.json({ error: "Неверный email или пароль" }, { status: 401 });
-        }
-        console.error("[login] GoTrue authentication failed:", gtErr.message);
+      if (sessionError || !sessionData.session) {
+        console.error("[login] GoTrue session creation failed:", sessionError?.message || "session missing");
         return NextResponse.json(
-          { error: "Сервис авторизации временно недоступен. Попробуйте позже." },
+          { error: "Не удалось создать сессию. Попробуйте войти ещё раз." },
           { status: 503 }
         );
       }
-    } catch (gtEx) {
-      console.error("[login] GoTrue unavailable; refusing local-only session:", gtEx);
+    } catch (sessionError) {
+      console.error("[login] GoTrue session creation failed:", sessionError);
       return NextResponse.json(
         { error: "Сервис авторизации временно недоступен. Попробуйте позже." },
         { status: 503 }
