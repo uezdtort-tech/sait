@@ -301,7 +301,7 @@ export async function getUserFromRequest(request: Request): Promise<Authenticate
     // Enforce email verification for every protected request, including
     // already-issued app JWTs. This prevents a legacy cookie from bypassing
     // the new registration/login confirmation gate.
-    if (isAdminConfigured()) {
+    if (typeof isAdminConfigured === "function" && isAdminConfigured()) {
       const { data: authRecord, error: authRecordError } =
         await supabaseAdmin.auth.admin.getUserById(userId);
       if (authRecordError || !authRecord?.user?.email_confirmed_at) {
