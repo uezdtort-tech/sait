@@ -58,7 +58,7 @@
       "id": "send-webhook",
       "name": "Отправить результат обработки",
       "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.1,
+      "typeVersion": 4.2,
       "position": [
         680,
         300
@@ -73,7 +73,7 @@
       "id": "respond",
       "name": "Ответить на webhook",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1,
+      "typeVersion": 1.4,
       "position": [
         900,
         300

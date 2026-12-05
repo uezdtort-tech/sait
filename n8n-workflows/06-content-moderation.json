@@ -91,7 +91,7 @@
       "id": "send-flagged",
       "name": "Отправить flagged",
       "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.1,
+      "typeVersion": 4.2,
       "position": [
         940,
         200
@@ -123,7 +123,7 @@
       "id": "send-approved",
       "name": "Отправить approved",
       "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.1,
+      "typeVersion": 4.2,
       "position": [
         940,
         400
@@ -138,7 +138,7 @@
       "id": "respond",
       "name": "Ответить на webhook",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1,
+      "typeVersion": 1.4,
       "position": [
         1180,
         300

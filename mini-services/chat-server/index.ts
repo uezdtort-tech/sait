@@ -35,6 +35,16 @@ const NEXT_API_BASE = process.env.NEXT_API_URL || "http://127.0.0.1:3000";
 // Если не задан — bot-сообщения работают как раньше (real-time only, без истории).
 const BOT_SECRET = process.env.BOT_SECRET || "";
 
+// ===== AI-fallback FAQ-бота (см. docs/AI_CHAT_ASSISTANT.md) =====
+// CHAT_AI_FALLBACK=1 → при промахе FAQ-матчера вопрос уходит в
+// POST /api/chat/ai-reply (Next backend, LLM через src/lib/llm.ts:
+// AI_PROVIDER_ORDER, default Ollama → z-ai-web-dev-sdk) с x-bot-secret.
+// Ответ приходит как обычное bot-сообщение (персистентность — общий путь).
+// Любой сбой (таймаут/не-200/пусто) → штатный fallback-ответ FAQ-бота.
+const CHAT_AI_FALLBACK = process.env.CHAT_AI_FALLBACK === "1";
+const AI_REPLY_TIMEOUT_MS = 20000;
+const BOT_NAME = "Уездный помощник";
+
 interface CsrfPair { token: string; cookie: string; ts: number }
 let csrfPair: CsrfPair | null = null;
 
@@ -454,6 +464,37 @@ const DEFAULT_QUICK_REPLIES: QuickReply[] = [
   { label: "Соединить с оператором", action: "human:operator" },
 ];
 
+/**
+ * AI-fallback: запрос LLM-ответа через Next backend (/api/chat/ai-reply).
+ * Гвард на той стороне — x-bot-secret (BOT_SECRET); без него возвращаем null
+ * сразу, не делая заведомо 401-запрос.
+ */
+async function requestAiReply(message: string, roomId: string): Promise<{ reply: string } | null> {
+  if (!BOT_SECRET) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AI_REPLY_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${NEXT_API_BASE}/api/chat/ai-reply`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-bot-secret": BOT_SECRET,
+      },
+      body: JSON.stringify({ message: message.slice(0, 1000), roomId }),
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { reply?: string | null };
+    const reply = (data.reply || "").trim();
+    return reply ? { reply } : null;
+  } catch {
+    // таймаут/сеть/парсинг — тихо падаем в штатный fallback
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function matchFaq(message: string): FaqTopic | null {
   const lower = message.toLowerCase();
   let best: FaqTopic | null = null;
@@ -477,7 +518,7 @@ function matchFaq(message: string): FaqTopic | null {
  * bot-message API (история переживает рестарт).
  */
 function handleAutoReply(roomId: string, userMessage: string, _userId: string, authToken?: string) {
-  setTimeout(() => {
+  setTimeout(async () => {
     let botText: string;
     let botKind: "faq" | "escalation" = "faq";
     let quickReplies: QuickReply[] | undefined;
@@ -491,6 +532,19 @@ function handleAutoReply(roomId: string, userMessage: string, _userId: string, a
       if (match) {
         botText = match.answer;
         quickReplies = match.quickReplies;
+      } else if (CHAT_AI_FALLBACK) {
+        // AI-fallback: показываем «печатает…» от бота, ждём LLM (до 20с).
+        // Сбой → штатный fallback-ответ (ниже), пользовательский путь не ломается.
+        io.to(roomId).emit("typing:start", { roomId, userId: "bot", name: BOT_NAME });
+        const ai = await requestAiReply(userMessage, roomId);
+        io.to(roomId).emit("typing:stop", { roomId, userId: "bot" });
+        if (ai?.reply) {
+          botText = ai.reply;
+          quickReplies = DEFAULT_QUICK_REPLIES;
+        } else {
+          botText = "🤔 Я не уверен, что правильно понял вопрос. Переформулируйте, пожалуйста, или выберите тему ниже:";
+          quickReplies = DEFAULT_QUICK_REPLIES;
+        }
       } else {
         botText = "🤔 Я не уверен, что правильно понял вопрос. Переформулируйте, пожалуйста, или выберите тему ниже:";
         quickReplies = DEFAULT_QUICK_REPLIES;
@@ -502,7 +556,7 @@ function handleAutoReply(roomId: string, userMessage: string, _userId: string, a
         id,
         text: botText,
         senderId,
-        senderName: "Уездный помощник",
+        senderName: BOT_NAME,
         senderAvatar: "/logo.png",
         timestamp,
         status: "sent" as const,

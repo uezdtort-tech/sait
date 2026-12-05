@@ -41,7 +41,7 @@
       "id": "fetch-expiring",
       "name": "Найти пользователей со сгорающими баллами",
       "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.1,
+      "typeVersion": 4.2,
       "position": [
         460,
         300
@@ -90,7 +90,7 @@
       "id": "send-reminder",
       "name": "Отправить напоминание",
       "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.1,
+      "typeVersion": 4.2,
       "position": [
         900,
         300
@@ -122,7 +122,7 @@
       "id": "log-status",
       "name": "Записать статус выполнения",
       "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.1,
+      "typeVersion": 4.2,
       "position": [
         1120,
         300

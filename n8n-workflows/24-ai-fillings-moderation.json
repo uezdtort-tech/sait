@@ -9,7 +9,7 @@
       },
       "name": "Webhook",
       "type": "n8n-nodes-base.webhook",
-      "typeVersion": 1,
+      "typeVersion": 2,
       "position": [
         240,
         300
@@ -18,23 +18,29 @@
     },
     {
       "parameters": {
-        "values": {
-          "string": [
+        "options": {},
+        "mode": "manual",
+        "duplicateItem": false,
+        "assignments": {
+          "assignments": [
             {
+              "id": "7299b15a-5c4b-4be6-ae93-1cd1c4d300c9",
               "name": "systemPrompt",
+              "type": "string",
               "value": "Ты — модератор кондитерской платформы «Уездный кондитер». Проверь название и описание начинки на: 1) Корректность (не дубликат) 2) Отсутствие спама/рекламы 3) Отсутствие оскорблений 4) Соответствие кондитерской тематике. Верни JSON: {\"approved\": true/false, \"reason\": \"причина отклонения или пусто\", \"suggestions\": \"улучшения если есть\"}"
             },
             {
+              "id": "28982933-5d47-4b64-9c92-ee7e68f11d65",
               "name": "userMessage",
+              "type": "string",
               "value": "Проверь начинку: {{$json.filling_name}} - {{$json.filling_description}}"
             }
           ]
-        },
-        "options": {}
+        }
       },
       "name": "Prepare Prompt",
       "type": "n8n-nodes-base.set",
-      "typeVersion": 1,
+      "typeVersion": 3.4,
       "position": [
         480,
         300
@@ -81,7 +87,7 @@
       },
       "name": "Ollama AI",
       "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4,
+      "typeVersion": 4.2,
       "position": [
         720,
         300
@@ -92,19 +98,23 @@
     },
     {
       "parameters": {
-        "values": {
-          "string": [
+        "options": {},
+        "mode": "manual",
+        "duplicateItem": false,
+        "assignments": {
+          "assignments": [
             {
+              "id": "7baf763f-75f8-48a3-8016-b9681b67d1c6",
               "name": "response",
+              "type": "string",
               "value": "={{$json.choices[0].message.content}}"
             }
           ]
-        },
-        "options": {}
+        }
       },
       "name": "Extract Response",
       "type": "n8n-nodes-base.set",
-      "typeVersion": 1,
+      "typeVersion": 3.4,
       "position": [
         960,
         300
@@ -118,7 +128,7 @@
       },
       "name": "Respond",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1,
+      "typeVersion": 1.4,
       "position": [
         1200,
         300

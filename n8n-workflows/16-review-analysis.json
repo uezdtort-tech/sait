@@ -41,7 +41,7 @@
       "id": "fetch-new-reviews",
       "name": "Получить новые отзывы",
       "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.1,
+      "typeVersion": 4.2,
       "position": [
         460,
         300
@@ -103,7 +103,7 @@
       "id": "send-analysis",
       "name": "Отправить результат анализа",
       "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.1,
+      "typeVersion": 4.2,
       "position": [
         1120,
         300
@@ -135,7 +135,7 @@
       "id": "log-status",
       "name": "Записать статус",
       "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.1,
+      "typeVersion": 4.2,
       "position": [
         1340,
         300

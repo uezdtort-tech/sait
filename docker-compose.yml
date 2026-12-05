@@ -334,6 +334,12 @@ services:
       - NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
       - NEXT_API_URL=${NEXT_API_URL:-http://web:3000}
       - JWT_SECRET=${JWT_SECRET:?JWT_SECRET required}
+      # Server-to-server секрет chat → web (bot-message персистенция + AI-fallback).
+      # Значение — из gen-prod-secrets.sh (должно совпадать с BOT_SECRET веб-контейнера).
+      - BOT_SECRET=${BOT_SECRET:-}
+      # AI-fallback FAQ-бота чата: 1 = при промахе FAQ вопрос уходит в LLM
+      # (/api/chat/ai-reply; провайдеры AI_PROVIDER_ORDER, см. docs/AI_CHAT_ASSISTANT.md)
+      - CHAT_AI_FALLBACK=${CHAT_AI_FALLBACK:-}
       - NEXT_API_URL=http://web:3000
     depends_on:
       redis:

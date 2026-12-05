@@ -11,6 +11,9 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
  * GET /api/auth/session — проверка текущей сессии (единый контракт).
  *
  * Источники (по порядку):
+ *   0. Authorization: Bearer <accessToken> — server-to-server проверка
+ *      (chat-server повторно валидирует JWT из socket.io handshake;
+ *     Cookies у межсервисного вызова отсутствуют, поэтому Bearer).
  *   1. App-сессия: cookie cd_session (выпускают /api/auth/login и
  *      /api/auth/2fa/login-verify). Возвращаем user + accessToken —
  *      accessToken нужен клиенту для socket.io handshake чата.
@@ -27,65 +30,91 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
  *   - 403 { error: "ACCOUNT_BLOCKED" } + cookie очищены, если заблокирован
  */
 
+/**
+ * Валидация app-JWT (cd_session cookie или Bearer) → NextResponse с user,
+ * либо null (токен невалиден/не app-JWT → вызывающий уходит в следующую ветку).
+ *
+ * Display-name + блокировка: профиль — источник истины (ZV33-8d FIX A).
+ * is_blocked нужен ДО выпуска/подтверждения сессии: заблокированный
+ * пользователь не должен получать 200 + accessToken.
+ */
+async function resolveAppTokenUser(token: string): Promise<NextResponse | null> {
+  const payload = (await verifyAccessToken(token)) as JwtPayload | null;
+  const userId = payload?.userId || (payload as { sub?: string } | null)?.sub;
+  if (!payload || !userId) return null;
+
+  let displayName =
+    (payload as { name?: string }).name ||
+    payload.email?.split("@")[0] ||
+    "Пользователь";
+  try {
+    const { data: profile } = await supabaseAdmin
+      .from("profiles")
+      .select("name, is_blocked")
+      .eq("id", userId)
+      .maybeSingle() as {
+        data: { name: string | null; is_blocked: boolean | null } | null;
+        error: unknown;
+      };
+    if (profile?.name) displayName = profile.name;
+    if (profile?.is_blocked) {
+      // D1: отказ + очистка сессионных cookie (cd_session/cd_refresh) —
+      // без выпуска/продления токенов. На Bearer-ветке cookie не прикрепляются
+      // к запросу — вызов безвреден.
+      const blockedResponse = NextResponse.json(
+        { error: "ACCOUNT_BLOCKED", message: "Аккаунт заблокирован" },
+        { status: 403 }
+      );
+      return clearSessionCookies(blockedResponse);
+    }
+  } catch (dbErr) {
+    // профиль недоступен — используем claim/префикс (fail-open на имя;
+    // блокировку при ошибке БД не проверяем — тот же fail-open, что в
+    // getUserFromRequest blocked-check для GET: маршрут — чтение (GET),
+    // R3 разрешает fail-open только для чтения; мутирующие запросы этого
+    // пользователя будут отклонены fail-closed проверкой в auth.ts).
+    console.warn(
+      "[auth/session] profile lookup failed (GET fail-open):",
+      dbErr instanceof Error ? dbErr.message : String(dbErr)
+    );
+  }
+  return NextResponse.json({
+    user: {
+      id: userId,
+      email: payload.email || "",
+      name: displayName,
+      roles: payload.roles || [],
+      accountType: payload.accountType || "",
+    },
+    accessToken: token,
+    sessionMode: "app",
+    expires: null,
+  });
+}
+
 export async function GET(request: NextRequest): Promise<NextResponse> {
+  // === 0. Bearer (server-to-server: chat-server повторная валидация) ===
+  // Регресс: route читал только cookie, а chat-server присылает Bearer —
+  // все socket-handshake отвергались «auth: unauthorized», чат падал в
+  // офлайн-режим. Логика идентична cookie-ветке (тот же verifyAccessToken +
+  // блокировка через profiles); clearSessionCookies на Bearer-ветке безвреден
+  // (cookie к межсервисному вызову не прикрепляются).
+  const authHeader = request.headers.get("authorization") || "";
+  if (authHeader.toLowerCase().startsWith("bearer ")) {
+    const bearerToken = authHeader.slice(7).trim();
+    const bearerResult = await resolveAppTokenUser(bearerToken);
+    if (bearerResult) return bearerResult;
+    // Бearer невалиден → дальше cookie-ветки не проверяем: вызов без cookie
+    // всё равно дошёл бы до GoTrue-ветки с { user: null }.
+    return NextResponse.json({ user: null }, { status: 200 });
+  }
+
   // === 1. App-сессия (cd_session) ===
   const appToken = request.cookies.get(SESSION_COOKIE)?.value;
   if (appToken) {
-    const payload = (await verifyAccessToken(appToken)) as JwtPayload | null;
-    const userId = payload?.userId || (payload as { sub?: string } | null)?.sub;
-    if (payload && userId) {
-      // display-name + блокировка: профиль — источник истины (ZV33-8d FIX A).
-      // is_blocked нужен ДО выпуска/подтверждения сессии: заблокированный
-      // пользователь не должен получать 200 + accessToken.
-      let displayName =
-        (payload as { name?: string }).name ||
-        payload.email?.split("@")[0] ||
-        "Пользователь";
-      try {
-        const { data: profile } = await supabaseAdmin
-          .from("profiles")
-          .select("name, is_blocked")
-          .eq("id", userId)
-          .maybeSingle() as {
-            data: { name: string | null; is_blocked: boolean | null } | null;
-            error: unknown;
-          };
-        if (profile?.name) displayName = profile.name;
-        if (profile?.is_blocked) {
-          // D1: отказ + очистка сессионных cookie (cd_session/cd_refresh) —
-          // без выпуска/продления токенов.
-          const blockedResponse = NextResponse.json(
-            { error: "ACCOUNT_BLOCKED", message: "Аккаунт заблокирован" },
-            { status: 403 }
-          );
-          return clearSessionCookies(blockedResponse);
-        }
-      } catch (dbErr) {
-        // профиль недоступен — используем claim/префикс (fail-open на имя;
-        // блокировку при ошибке БД не проверяем — тот же fail-open, что в
-        // getUserFromRequest blocked-check для GET: маршрут — чтение (GET),
-        // R3 разрешает fail-open только для чтения; мутирующие запросы этого
-        // пользователя будут отклонены fail-closed проверкой в auth.ts).
-        console.warn(
-          "[auth/session] profile lookup failed (GET fail-open):",
-          dbErr instanceof Error ? dbErr.message : String(dbErr)
-        );
-      }
-      return NextResponse.json({
-        user: {
-          id: userId,
-          email: payload.email || "",
-          name: displayName,
-          roles: payload.roles || [],
-          accountType: payload.accountType || "",
-        },
-        accessToken: appToken,
-        sessionMode: "app",
-        expires: null,
-      });
-    }
+    const cookieResult = await resolveAppTokenUser(appToken);
+    if (cookieResult) return cookieResult;
   }
-
   // === 2. Supabase GoTrue-сессия ===
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;

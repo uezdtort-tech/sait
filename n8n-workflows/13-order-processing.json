@@ -41,7 +41,7 @@
       "id": "fetch-pending",
       "name": "Найти PENDING-заказы",
       "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.1,
+      "typeVersion": 4.2,
       "position": [
         460,
         300
@@ -133,7 +133,7 @@
       "id": "auto-accept",
       "name": "Авто-подтвердить заказ",
       "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.1,
+      "typeVersion": 4.2,
       "position": [
         1120,
         200
@@ -176,7 +176,7 @@
       "id": "log-status",
       "name": "Записать статус",
       "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.1,
+      "typeVersion": 4.2,
       "position": [
         1340,
         300

@@ -41,7 +41,7 @@
       "id": "fetch-abandoned",
       "name": "Найти брошенные корзины",
       "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.1,
+      "typeVersion": 4.2,
       "position": [
         460,
         300
@@ -122,7 +122,7 @@
       "id": "send-notification",
       "name": "Отправить напоминание",
       "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.1,
+      "typeVersion": 4.2,
       "position": [
         1180,
         200
@@ -154,7 +154,7 @@
       "id": "mark-notified",
       "name": "Пометить как уведомлённый",
       "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.1,
+      "typeVersion": 4.2,
       "position": [
         1400,
         200

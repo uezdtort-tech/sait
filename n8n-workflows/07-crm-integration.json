@@ -61,7 +61,7 @@
       "id": "send-webhook",
       "name": "Отправить в CRM",
       "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.1,
+      "typeVersion": 4.2,
       "position": [
         680,
         300
@@ -93,7 +93,7 @@
       "id": "log-status",
       "name": "Записать статус",
       "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.1,
+      "typeVersion": 4.2,
       "position": [
         900,
         300

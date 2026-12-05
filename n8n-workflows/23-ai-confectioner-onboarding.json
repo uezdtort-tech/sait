@@ -9,7 +9,7 @@
       },
       "name": "Webhook",
       "type": "n8n-nodes-base.webhook",
-      "typeVersion": 1,
+      "typeVersion": 2,
       "position": [
         240,
         300
@@ -18,23 +18,29 @@
     },
     {
       "parameters": {
-        "values": {
-          "string": [
+        "options": {},
+        "mode": "manual",
+        "duplicateItem": false,
+        "assignments": {
+          "assignments": [
             {
+              "id": "83cb0fde-d90d-4697-9e00-a2392ed4393a",
               "name": "systemPrompt",
+              "type": "string",
               "value": "Ты — AI-ассистент платформы «Уездный кондитер». Помоги новому кондитеру заполнить профиль. Запроси: 1) Название бизнеса 2) Город 3) Специализация (торты, капкейки, макаронс) 4) Опыт работы 5) Тариф (Старт 15%, Профи 10%+990₽/мес, Премиум 5%+2990₽/мес). Отвечай кратко и по делу на русском."
             },
             {
+              "id": "f45101ae-9e55-488e-88b5-c3141b0ba9a6",
               "name": "userMessage",
+              "type": "string",
               "value": "={{$json.message || 'Помоги заполнить профиль кондитера'}}"
             }
           ]
-        },
-        "options": {}
+        }
       },
       "name": "Prepare Prompt",
       "type": "n8n-nodes-base.set",
-      "typeVersion": 1,
+      "typeVersion": 3.4,
       "position": [
         480,
         300
@@ -77,7 +83,7 @@
       },
       "name": "Ollama AI",
       "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4,
+      "typeVersion": 4.2,
       "position": [
         720,
         300
@@ -88,23 +94,29 @@
     },
     {
       "parameters": {
-        "values": {
-          "string": [
+        "options": {},
+        "mode": "manual",
+        "duplicateItem": false,
+        "assignments": {
+          "assignments": [
             {
+              "id": "beeb94d6-3578-45e2-aa1c-d9258b809334",
               "name": "response",
+              "type": "string",
               "value": "={{$json.choices[0].message.content}}"
             },
             {
+              "id": "94cba862-9df8-4f29-a15a-c2abdac29081",
               "name": "model",
+              "type": "string",
               "value": "={{$json.model}}"
             }
           ]
-        },
-        "options": {}
+        }
       },
       "name": "Extract AI Response",
       "type": "n8n-nodes-base.set",
-      "typeVersion": 1,
+      "typeVersion": 3.4,
       "position": [
         960,
         300
@@ -118,7 +130,7 @@
       },
       "name": "Respond",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1,
+      "typeVersion": 1.4,
       "position": [
         1200,
         300

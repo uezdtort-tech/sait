@@ -9,7 +9,7 @@
       },
       "name": "Webhook",
       "type": "n8n-nodes-base.webhook",
-      "typeVersion": 1,
+      "typeVersion": 2,
       "position": [
         240,
         300
@@ -18,23 +18,29 @@
     },
     {
       "parameters": {
-        "values": {
-          "string": [
+        "options": {},
+        "mode": "manual",
+        "duplicateItem": false,
+        "assignments": {
+          "assignments": [
             {
+              "id": "158d66fb-b3eb-4eda-b874-8b481d592080",
               "name": "systemPrompt",
+              "type": "string",
               "value": "Ты — AI-консультант кондитерской платформы «Уездный кондитер». По описанию пользователя подбери тип изделия, начинку, покрытие, форму и количество ярусов. Верни JSON: {\"productType\": \"cake|cupcakes|macarons|...\", \"filling\": \"название\", \"coating\": \"название\", \"shape\": \"round|square|heart|...\", \"tiers\": 1-4, \"budget\": \"оценка в рублях\", \"reasoning\": \"краткое объяснение выбора\"}"
             },
             {
+              "id": "f06aafe7-094e-4f7b-8c0b-0a6d8ae917f0",
               "name": "userQuery",
+              "type": "string",
               "value": "={{$json.query || 'торт на день рождения ребенка'}}"
             }
           ]
-        },
-        "options": {}
+        }
       },
       "name": "Prepare Prompt",
       "type": "n8n-nodes-base.set",
-      "typeVersion": 1,
+      "typeVersion": 3.4,
       "position": [
         480,
         300
@@ -81,7 +87,7 @@
       },
       "name": "Ollama AI",
       "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4,
+      "typeVersion": 4.2,
       "position": [
         720,
         300
@@ -92,19 +98,23 @@
     },
     {
       "parameters": {
-        "values": {
-          "string": [
+        "options": {},
+        "mode": "manual",
+        "duplicateItem": false,
+        "assignments": {
+          "assignments": [
             {
+              "id": "ff5774b2-ec35-4b77-b50e-f8b7bf68366b",
               "name": "response",
+              "type": "string",
               "value": "={{$json.choices[0].message.content}}"
             }
           ]
-        },
-        "options": {}
+        }
       },
       "name": "Extract Response",
       "type": "n8n-nodes-base.set",
-      "typeVersion": 1,
+      "typeVersion": 3.4,
       "position": [
         960,
         300
@@ -118,7 +128,7 @@
       },
       "name": "Respond",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1,
+      "typeVersion": 1.4,
       "position": [
         1200,
         300

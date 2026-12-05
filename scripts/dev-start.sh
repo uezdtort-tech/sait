@@ -102,6 +102,7 @@ start_chat_server() {
   log "Старт чат-сервера (mini-services/chat-server, :3030, bun --hot)…"
   ( cd "$PROJECT_DIR/mini-services/chat-server" \
       && [ -d node_modules ] || bun install --silent \
+      && set -a; . "$PROJECT_DIR/.env" 2>/dev/null; . "$PROJECT_DIR/.env.local" 2>/dev/null; set +a \
       && nohup bun --hot index.ts > "$PROJECT_DIR/.zscripts/chat-server.log" 2>&1 \
       & echo $! >> "$PIDS_FILE" )
   for i in $(seq 1 20); do

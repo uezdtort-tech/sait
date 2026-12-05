@@ -41,7 +41,7 @@
       "id": "fetch-low-stock",
       "name": "Найти позиции с низким остатком",
       "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.1,
+      "typeVersion": 4.2,
       "position": [
         460,
         300
@@ -122,7 +122,7 @@
       "id": "send-alert",
       "name": "Отправить алерт поставщику",
       "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.1,
+      "typeVersion": 4.2,
       "position": [
         1120,
         200
@@ -165,7 +165,7 @@
       "id": "log-status",
       "name": "Записать статус",
       "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.1,
+      "typeVersion": 4.2,
       "position": [
         1340,
         300

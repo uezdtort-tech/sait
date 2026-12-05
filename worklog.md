@@ -10835,3 +10835,54 @@ Next:
 - Владелец: секреты GitHub (staging/production environments), DNS по DNS_SETUP.md,
   хост по PROD_HOST_SETUP.md → деплой через deploy.yml
 - Мониторинг прода: повторный production-watch при восстановлении каналов
+
+---
+Task ID: ai-chat-n8n-consolidation
+Date: 2026-12-05
+Agent: main (Z.ai Code)
+Task: Инструкция AI-помощника чата + консолидация/актуализация n8n (запрос владельца)
+
+Work Log:
+- Разведка: AI-стек уже был (/api/ai-assistant/chat, llm.ts Ollama→zai,
+  ai-config env), но сокет-чат его не использовал — FAQ-бот статический;
+  n8n-воркфлоу в 2 папках (automation/ не монтировалась — мёртвые), ноды
+  устаревших версий (scheduleTrigger@1, set@1, webhook@1, httpRequest@4/4.1).
+- Субагент AI-N8N-1: automation/ → n8n-workflows/ (22-daily-digest,
+  27-auto-approve, 28-order-telegram), папка automation/ удалена; миграция
+  8 целевых файлов (17-21: scheduleTrigger 1→1.2 c исправлением реального
+  дефекта — интервал лежал вне parameters, n8n молча игнорировал; 23-25:
+  webhook 1→2, set 1→3.4 c переносом схемы в assignments, httpRequest 4→4.2,
+  respondToWebhook 1→1.4) + попутный бамп 01-16 (httpRequest 4.1→4.2,
+  respondToWebhook 1→1.4). Валидатор scripts/validate-n8n-workflows.mjs:
+  28/28 OK, негативный self-test 5/5.
+- AI в чате (реальная проводка): новый серверный роут
+  /api/chat/ai-reply (гвард x-bot-secret constant-time, rate-limit 10/мин/
+  комната + 60/мин глобально, системный промпт с фактами платформы,
+  chatComplete Ollama→zai); chat-server: CHAT_AI_FALLBACK=1 → при промахе
+  FAQ emit typing + вызов AI (таймаут 20с) → bot-сообщение c персистенцией;
+  сбой → штатный fallback. docker-compose chat-service: BOT_SECRET/
+  CHAT_AI_FALLBACK env-проброс.
+- НАЙДЕН И ИСПРАВЛЕН РЕГРЕСС auth: /api/auth/session не поддерживал Bearer,
+  а chat-server валидирует handshake повторно через Bearer → ВСЕ socket-
+  handshake отвергались «auth: unauthorized», чат уходил в офлайн-режим
+  («офлайн — сообщения локальные»). Добавлена ветка 0 (Bearer, тот же
+  verifyAccessToken + blocked-check через resolveAppTokenUser).
+- dev-start.sh: start_chat_server теперь source .env + .env.local
+  (приоритет .env.local) — ранее в песочнице chat стартовал без BOT_SECRET.
+- Документация: docs/AI_CHAT_ASSISTANT.md (архитектура, env, включение,
+  тесты, безопасность, troubleshooting) + docs/N8N_AUTOMATION.md
+  (каноничная папка, инвентарь 28, миграция нод, импорт, событийный
+  контракт, env, ротация пароля n8n из старого README).
+- Браузерная верификация: логин demo → чат «● онлайн (real-time)»;
+  FAQ-попадание мгновенно; FAQ-промах → AI-ответ «Уездного помощника»
+  (provider=zai) c quick-replies; эскалация «оператор» — без LLM.
+  curl-тесты /api/chat/ai-reply: 200 c reply, 401 без секрета.
+
+Verification:
+- validate-n8n-workflows: 28/28 OK; lint: см. ниже; dev.log без новых ошибок
+- Socket handshake: session Bearer 200 → «✅ Демо Покупатель подключился»
+- chat-server.log: без ошибок; health 3030 ok
+
+Next:
+- CI/E2E на push; опционально вписать validate-n8n-workflows в CI
+- OI-fin-1/fin-3 ждёт решения владельца; прод-секреты/DNS — чек-лист владельца
