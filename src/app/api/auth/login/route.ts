@@ -28,7 +28,7 @@ import {
 } from "@/lib/auth";
 import { safeJsonBody } from "@/lib/http-helpers";
 import { setSessionCookies } from "@/lib/session-cookies";
-import { findDevFallbackUser } from "@/lib/dev-auth";
+import { findDevFallbackUser, isE2ETestDemoCredential } from "@/lib/dev-auth";
 import { isAdminConfigured } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
@@ -190,54 +190,60 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       );
     }
 
-    // 5. Проверяем пароль непосредственно в GoTrue без сохранения сессии.
-    // Это не позволяет локальному profiles.password_hash обходить состояние
-    // email confirmation и не создаёт сессию до прохождения 2FA.
-    let credentialError: Error | null = null;
-    try {
-      const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
-      if (!anonKey) throw new Error("Supabase anon key is not configured");
-      const authVerifier = createClient(resolveSupabaseServerUrl(), anonKey, {
-        auth: {
-          autoRefreshToken: false,
-          persistSession: false,
-          detectSessionInUrl: false,
-        },
-      });
-      const result = await authVerifier.auth.signInWithPassword({
-        email: emailLower,
-        password,
-      });
-      credentialError = result.error;
-    } catch (configError) {
-      console.error("[login] GoTrue verifier configuration failed:", configError);
-      return NextResponse.json(
-        { error: "Сервис авторизации временно недоступен. Попробуйте позже." },
-        { status: 503 }
-      );
-    }
-    if (credentialError) {
-      if (credentialError.message === "Email not confirmed") {
-        return NextResponse.json(
-          {
-            code: "EMAIL_NOT_CONFIRMED",
-            error: "Подтвердите адрес электронной почты по ссылке из письма.",
+    // 5. В обычном режиме пароль и подтверждение проверяет GoTrue.
+    // Единственное исключение — явно включённый E2E-адаптер с allowlist демо-
+    // аккаунтов и тестовым паролем. Он активен только при NODE_ENV=test и
+    // E2E_AUTH_STUB=true; в production этот путь недостижим.
+    const e2eDemoLogin = isE2ETestDemoCredential(emailLower, password);
+    if (!e2eDemoLogin) {
+      let credentialError: Error | null = null;
+      try {
+        const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+        if (!anonKey) throw new Error("Supabase anon key is not configured");
+        const authVerifier = createClient(resolveSupabaseServerUrl(), anonKey, {
+          auth: {
+            autoRefreshToken: false,
+            persistSession: false,
+            detectSessionInUrl: false,
           },
-          { status: 403 }
-        );
-      }
-      if (/invalid login credentials/i.test(credentialError.message) ||
-          /invalid credentials/i.test(credentialError.message)) {
+        });
+        const result = await authVerifier.auth.signInWithPassword({
+          email: emailLower,
+          password,
+        });
+        credentialError = result.error;
+      } catch (configError) {
+        console.error("[login] GoTrue verifier configuration failed:", configError);
         return NextResponse.json(
-          { error: "Неверный email или пароль" },
-          { status: 401 }
+          { error: "Сервис авторизации временно недоступен. Попробуйте позже." },
+          { status: 503 }
         );
       }
-      console.error("[login] GoTrue credential verification failed:", credentialError.message);
-      return NextResponse.json(
-        { error: "Сервис авторизации временно недоступен. Попробуйте позже." },
-        { status: 503 }
-      );
+      if (credentialError) {
+        if (credentialError.message === "Email not confirmed") {
+          return NextResponse.json(
+            {
+              code: "EMAIL_NOT_CONFIRMED",
+              error: "Подтвердите адрес электронной почты по ссылке из письма.",
+            },
+            { status: 403 }
+          );
+        }
+        if (/invalid login credentials/i.test(credentialError.message) ||
+            /invalid credentials/i.test(credentialError.message)) {
+          return NextResponse.json(
+            { error: "Неверный email или пароль" },
+            { status: 401 }
+          );
+        }
+        console.error("[login] GoTrue credential verification failed:", credentialError.message);
+        return NextResponse.json(
+          { error: "Сервис авторизации временно недоступен. Попробуйте позже." },
+          { status: 503 }
+        );
+      }
+    } else {
+      console.info("[login] Explicit E2E demo auth adapter accepted allowlisted test account.");
     }
 
     // Получить роли пользователя
@@ -263,25 +269,27 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     // Password and email confirmation were checked by GoTrue above.
     // Only now, after the 2FA gate, persist the Supabase SSR session cookies.
-    try {
-      const ssr = await getSupabaseServer();
-      const { error: sessionError, data: sessionData } = await ssr.auth.signInWithPassword({
-        email: emailLower,
-        password,
-      });
-      if (sessionError || !sessionData.session) {
-        console.error("[login] GoTrue session creation failed:", sessionError?.message || "session missing");
+    if (!e2eDemoLogin) {
+      try {
+        const ssr = await getSupabaseServer();
+        const { error: sessionError, data: sessionData } = await ssr.auth.signInWithPassword({
+          email: emailLower,
+          password,
+        });
+        if (sessionError || !sessionData.session) {
+          console.error("[login] GoTrue session creation failed:", sessionError?.message || "session missing");
+          return NextResponse.json(
+            { error: "Не удалось создать сессию. Попробуйте войти ещё раз." },
+            { status: 503 }
+          );
+        }
+      } catch (sessionError) {
+        console.error("[login] GoTrue session creation failed:", sessionError);
         return NextResponse.json(
-          { error: "Не удалось создать сессию. Попробуйте войти ещё раз." },
+          { error: "Сервис авторизации временно недоступен. Попробуйте позже." },
           { status: 503 }
         );
       }
-    } catch (sessionError) {
-      console.error("[login] GoTrue session creation failed:", sessionError);
-      return NextResponse.json(
-        { error: "Сервис авторизации временно недоступен. Попробуйте позже." },
-        { status: 503 }
-      );
     }
 
     const tokenPayload = {
