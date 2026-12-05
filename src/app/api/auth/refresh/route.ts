@@ -14,7 +14,7 @@
  * Соответствует таблицам: profiles, user_roles
  */
 import { NextRequest, NextResponse } from "next/server";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { supabaseAdmin, isAdminConfigured } from "@/lib/supabase/admin";
 import { verifyRefreshToken, createAccessToken } from "@/lib/auth";
 import {
   REFRESH_COOKIE,
@@ -75,6 +75,18 @@ export async function POST(request: NextRequest): Promise<Response> {
         { error: "Пользователь не найден" },
         { status: 403 }
       );
+    }
+
+    if (isAdminConfigured()) {
+      const { data: authRecord, error: authRecordError } =
+        await supabaseAdmin.auth.admin.getUserById(user.id);
+      if (authRecordError || !authRecord?.user?.email_confirmed_at) {
+        const response = NextResponse.json(
+          { error: "Подтвердите адрес электронной почты перед продолжением." },
+          { status: 403 }
+        );
+        return clearSessionCookies(response);
+      }
     }
 
     if (user.deleted_at) {
