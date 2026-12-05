@@ -194,7 +194,7 @@ services:
       GOTRUE_MAILER_AUTOCONFIRM: "false"  # production: пользователь подтверждает адрес до входа
       GOTRUE_ENABLE_SMS_SIGNUP: "false"
       GOTRUE_ENABLE_SMS_AUTOCONFIRM: "false"
-      GOTRUE_MAILER_URLPATHS_CONFIRMATION: "/auth/confirmation"
+      GOTRUE_MAILER_URLPATHS_CONFIRMATION: "/auth/v1/verify"
       GOTRUE_MAILER_URLPATHS_INVITE: "/auth/v1/invite"
       GOTRUE_MAILER_URLPATHS_RECOVERY: "/auth/recovery"
       GOTRUE_MAILER_URLPATHS_EMAIL_CHANGE: "/auth/email-change-confirmation"
