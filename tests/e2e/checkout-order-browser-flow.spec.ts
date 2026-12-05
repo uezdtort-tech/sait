@@ -1,8 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
+import { Client } from "pg";
 
 const BASE_URL = process.env.E2E_BASE_URL || "http://127.0.0.1:3000";
 const DEMO_PASSWORD = process.env.E2E_AUTH_PASSWORD || "Demo123!";
 const CONFECTIONER_ID = "11111111-1111-4111-8111-111111111101";
+const PRODUCT_ID = "aaaaaaaa-0000-4000-8000-000000000001";
+const BERRIES_ITEM_ID = "aaaaaaaa-0000-4000-8000-0000000009f1";
 
 async function signIn(page: Page, email: string): Promise<void> {
   await page.goto(`${BASE_URL}/login`);
@@ -21,6 +24,45 @@ async function signIn(page: Page, email: string): Promise<void> {
 
 test.describe("Сквозной заказ: покупатель → кабинет кондитера", () => {
   test("покупатель оформляет заказ через интерфейс, кондитер подтверждает его в своём кабинете", async ({ browser }) => {
+    // Повторяем только безопасные E2E-fixtures order-lifecycle-verify:
+    // временно задаём срок производства и запас ингредиента для seed-торта.
+    // Сохраняем исходные значения и обязательно восстанавливаем их в finally.
+    const db = new Client({ connectionString: process.env.DATABASE_URL });
+    await db.connect();
+    const productBefore = await db.query(
+      "SELECT production_time_hours FROM public.products WHERE id = $1::uuid",
+      [PRODUCT_ID]
+    );
+    expect(productBefore.rowCount).toBe(1);
+    const originalProductionHours = productBefore.rows[0].production_time_hours;
+    const berriesBefore = await db.query(
+      "SELECT quantity FROM public.inventory_items WHERE id = $1::uuid",
+      [BERRIES_ITEM_ID]
+    );
+    const berriesExisted = berriesBefore.rowCount > 0;
+    const originalBerries = berriesExisted ? berriesBefore.rows[0].quantity : null;
+
+    try {
+      if (originalProductionHours == null) {
+        await db.query(
+          "UPDATE public.products SET production_time_hours = 6 WHERE id = $1::uuid",
+          [PRODUCT_ID]
+        );
+      }
+      if (berriesExisted) {
+        await db.query(
+          "UPDATE public.inventory_items SET quantity = 5, is_active = true WHERE id = $1::uuid",
+          [BERRIES_ITEM_ID]
+        );
+      } else {
+        await db.query(
+          `INSERT INTO public.inventory_items
+             (id, owner_id, name, category, quantity, unit, min_quantity, cost_per_unit, supplier, is_active)
+           VALUES ($1::uuid, $2::uuid, 'Ягоды', 'ingredient', 5, 'кг', 1, 900, 'e2e-fixture', true)`,
+          [BERRIES_ITEM_ID, CONFECTIONER_ID]
+        );
+      }
+
     const context = await browser.newContext();
     const buyerPage = await context.newPage();
 
@@ -157,5 +199,25 @@ test.describe("Сквозной заказ: покупатель → кабин�
 
     await sellerContext.close();
     await context.close();
+    } finally {
+      if (originalProductionHours == null) {
+        await db.query(
+          "UPDATE public.products SET production_time_hours = NULL WHERE id = $1::uuid",
+          [PRODUCT_ID]
+        ).catch(() => {});
+      }
+      if (berriesExisted) {
+        await db.query(
+          "UPDATE public.inventory_items SET quantity = $2 WHERE id = $1::uuid",
+          [BERRIES_ITEM_ID, originalBerries]
+        ).catch(() => {});
+      } else {
+        await db.query(
+          "DELETE FROM public.inventory_items WHERE id = $1::uuid",
+          [BERRIES_ITEM_ID]
+        ).catch(() => {});
+      }
+      await db.end();
+    }
   });
 });
