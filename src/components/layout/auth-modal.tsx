@@ -443,20 +443,8 @@ export function AuthModal() {
         return;
       }
 
-      setRegisterError("Регистрация завершилась без подтверждения почты. Повторите отправку письма или обратитесь в поддержку.");
+      setRegisterError("Сервер не подтвердил отправку письма. Обратитесь в поддержку.");
       return;
-
-      // Сброс формы
-      setRegisterName("");
-      setRegisterEmail("");
-      setRegisterPhone("");
-      setRegisterPassword("");
-      setCompanyName("");
-      setInn("");
-      setKpp("");
-      setOgrn("");
-      setLegalAddress("");
-      setCeoName("");
     } catch {
       setRegisterError("Сервер недоступен. Попробуйте ещё раз.");
     } finally {
