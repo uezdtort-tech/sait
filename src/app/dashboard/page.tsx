@@ -28,66 +28,14 @@ import { CartDrawer } from "@/components/marketplace/cart-drawer";
 import { ChatWidget } from "@/components/chat/chat-widget";
 import { useChatOrderBridge } from "@/components/chat/chat-order-bridge";
 import { useSeoMetadata } from "@/lib/use-seo-metadata";
-import dynamic from "next/dynamic";
+// A-9 (сведение двойного рендера кабинетов): диспетчеризация и чанки
+// дашбордов едины с SPA (app/page.tsx, route-fallback.tsx) через
+// DashboardRenderer. Раньше здесь была собственная копия БЕЗ кейса
+// dashboard-venue-owner — нишевая роль на прямом URL получала вечный skeleton.
+import { DashboardRenderer, DashboardSkeleton } from "@/components/dashboard/dashboard-renderer";
 import type { user_role } from "@/lib/supabase/types";
 
-// Code-split дашборды — каждый грузится отдельным чанком
-const CustomerDashboard = dynamic(
-  () => import("@/components/dashboard/customer-dashboard-v2").then((m) => m.CustomerDashboardV2),
-  { ssr: false, loading: () => <DashboardSkeleton /> }
-);
-const ConfectionerDashboard = dynamic(
-  () => import("@/components/dashboard/confectioner-dashboard-v2").then((m) => m.ConfectionerDashboardV2),
-  { ssr: false, loading: () => <DashboardSkeleton /> }
-);
-const SupplierDashboard = dynamic(
-  () => import("@/components/dashboard/other-dashboards").then((m) => m.SupplierDashboard),
-  { ssr: false, loading: () => <DashboardSkeleton /> }
-);
-const CourierDashboard = dynamic(
-  () => import("@/components/dashboard/other-dashboards").then((m) => m.CourierDashboard),
-  { ssr: false, loading: () => <DashboardSkeleton /> }
-);
-const AdminDashboard = dynamic(
-  () => import("@/components/dashboard/other-dashboards").then((m) => m.AdminDashboard),
-  { ssr: false, loading: () => <DashboardSkeleton /> }
-);
-const ExtraDashboards = dynamic(
-  () => import("@/components/dashboard/extra-dashboards").then((m) => m.ExtraDashboards),
-  { ssr: false, loading: () => <DashboardSkeleton /> }
-);
-
-// NEW v2.0 — дашборды для новых ролей из PDF-спецификации «Архитектура ролевой экосистемы»
-const RecipeDeveloperDashboard = dynamic(
-  () =>
-    import("@/components/dashboard/recipe-developer-dashboard").then(
-      (m) => m.RecipeDeveloperDashboard
-    ),
-  { ssr: false, loading: () => <DashboardSkeleton /> }
-);
-const LoyaltyPartnerDashboard = dynamic(
-  () =>
-    import("@/components/dashboard/loyalty-partner-dashboard").then(
-      (m) => m.LoyaltyPartnerDashboard
-    ),
-  { ssr: false, loading: () => <DashboardSkeleton /> }
-);
-
-function DashboardSkeleton(): React.JSX.Element {
-  return (
-    <div className="container mx-auto px-4 py-12">
-      <div className="animate-pulse space-y-4">
-        <div className="h-8 w-64 bg-muted rounded" />
-        <div className="h-4 w-96 bg-muted/70 rounded" />
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-8">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="h-32 bg-muted/50 rounded-lg" />
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
+// Code-split дашбордов и skeleton — общий модуль DashboardRenderer (A-9).
 
 /**
  * Главная роль пользователя → view id (используется в store.navigate).
@@ -139,27 +87,14 @@ export default function DashboardPage(): React.JSX.Element {
   }, [user, activeRole, view, navigate, setAuthModalOpen]);
 
   const renderDashboard = (): React.JSX.Element => {
-    switch (view) {
-      case "dashboard-customer":
-        return <CustomerDashboard />;
-      case "dashboard-confectioner":
-        return <ConfectionerDashboard />;
-      case "dashboard-supplier":
-        return <SupplierDashboard />;
-      case "dashboard-courier":
-        return <CourierDashboard />;
-      case "dashboard-admin":
-        return <AdminDashboard />;
-      case "dashboard-recipe-developer":
-        return <RecipeDeveloperDashboard />;
-      case "dashboard-loyalty-partner":
-        return <LoyaltyPartnerDashboard />;
-      case "dashboard-extra":
-        return <ExtraDashboards />;
-      default:
-        // Если пользователь авторизован, но view ещё не установлен — показываем skeleton
-        return <DashboardSkeleton />;
+    // A-9: единая диспетчеризация с SPA — все dashboard-* view, включая
+    // dashboard-venue-owner и нишевые (ExtraDashboards в default).
+    if (view && view.startsWith("dashboard-")) {
+      return <DashboardRenderer view={view} />;
     }
+    // Если пользователь авторизован, но view ещё не установлен (effect
+    // выставит по роли) — skeleton до подстановки
+    return <DashboardSkeleton />;
   };
 
   // Если не залогинен — показываем приглашение войти

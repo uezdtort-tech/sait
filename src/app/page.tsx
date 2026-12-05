@@ -16,6 +16,10 @@ import { CartView } from "@/components/marketplace/cart-view";
 import { AuthView } from "@/components/layout/auth-view";
 import { ChatWidget } from "@/components/chat/chat-widget";
 import dynamic from "next/dynamic";
+// A-9 (сведение двойного рендера кабинетов): дашборды рендерятся единым
+// DashboardRenderer — один набор dynamic-чанков и одна диспетчеризация
+// view→компонент для всех трёх точек входа (SPA /, stub-маршруты, /dashboard).
+import { DashboardRenderer } from "@/components/dashboard/dashboard-renderer";
 import { useSeoMetadata } from "@/lib/use-seo-metadata";
 
 // П.18: Code-splitting SPA-view (продолжение П.17 для дашбордов).
@@ -54,75 +58,6 @@ const LegalPage = dynamic(() => import("@/components/pages/legal-page").then((m)
 
 /** Skeleton для SPA-view на время подгрузки чанка (аналог DashboardSkeleton) */
 function PageSkeleton() {
-  return (
-    <div className="container mx-auto px-4 py-12">
-      <div className="animate-pulse space-y-4">
-        <div className="h-8 w-64 bg-muted rounded" />
-        <div className="h-4 w-96 bg-muted/70 rounded" />
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-8">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="h-32 bg-muted/50 rounded-lg" />
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// П.17: Code-splitting дашбордов.
-// Каждый дашборд — это отдельный чанк, который подгружается только когда
-// пользователь открывает соответствующий раздел. Это уменьшает initial
-// bundle публичных страниц (home/catalog/product) на ~150-200 KB JS.
-// ssr: false — дашборды под защитой auth, нет смысла их рендерить на сервере.
-const CustomerDashboard = dynamic(
-  () => import("@/components/dashboard/customer-dashboard-v2").then((m) => m.CustomerDashboardV2),
-  { ssr: false, loading: () => <DashboardSkeleton /> }
-);
-const ConfectionerDashboard = dynamic(
-  () => import("@/components/dashboard/confectioner-dashboard-v2").then((m) => m.ConfectionerDashboardV2),
-  { ssr: false, loading: () => <DashboardSkeleton /> }
-);
-const SupplierDashboard = dynamic(
-  () => import("@/components/dashboard/other-dashboards").then((m) => m.SupplierDashboard),
-  { ssr: false, loading: () => <DashboardSkeleton /> }
-);
-const CourierDashboard = dynamic(
-  () => import("@/components/dashboard/other-dashboards").then((m) => m.CourierDashboard),
-  { ssr: false, loading: () => <DashboardSkeleton /> }
-);
-const AdminDashboard = dynamic(
-  () => import("@/components/dashboard/other-dashboards").then((m) => m.AdminDashboard),
-  { ssr: false, loading: () => <DashboardSkeleton /> }
-);
-const ExtraDashboards = dynamic(
-  () => import("@/components/dashboard/extra-dashboards").then((m) => m.ExtraDashboards),
-  { ssr: false, loading: () => <DashboardSkeleton /> }
-);
-const VenueOwnerDashboard = dynamic(
-  () => import("@/components/dashboard/venue-owner-dashboard").then((m) => m.VenueOwnerDashboard),
-  { ssr: false, loading: () => <DashboardSkeleton /> }
-);
-// A-9 (сведение двойного рендера кабинетов): v2.0-роли были доступны только
-// через прямой URL /dashboard (page.tsx), а в SPA-переключателе падали в
-// ExtraDashboards. Оба пути рендера обязаны знать одни и те же view —
-// канонический источник: primary-role.dashboardViewByRole.
-const RecipeDeveloperDashboard = dynamic(
-  () =>
-    import("@/components/dashboard/recipe-developer-dashboard").then(
-      (m) => m.RecipeDeveloperDashboard
-    ),
-  { ssr: false, loading: () => <DashboardSkeleton /> }
-);
-const LoyaltyPartnerDashboard = dynamic(
-  () =>
-    import("@/components/dashboard/loyalty-partner-dashboard").then(
-      (m) => m.LoyaltyPartnerDashboard
-    ),
-  { ssr: false, loading: () => <DashboardSkeleton /> }
-);
-
-/** Простой skeleton для дашбордов во время подгрузки чанка */
-function DashboardSkeleton() {
   return (
     <div className="container mx-auto px-4 py-12">
       <div className="animate-pulse space-y-4">
@@ -264,28 +199,10 @@ export default function Home() {
         return <CartView />;
       case "auth":
         return <AuthView />;
-      case "dashboard-customer":
-        return <CustomerDashboard />;
-      case "dashboard-confectioner":
-        return <ConfectionerDashboard />;
-      case "dashboard-supplier":
-        return <SupplierDashboard />;
-      case "dashboard-courier":
-        return <CourierDashboard />;
-      case "dashboard-admin":
-        return <AdminDashboard />;
-      case "dashboard-extra":
-        return <ExtraDashboards />;
-      case "dashboard-venue-owner":
-        return <VenueOwnerDashboard />;
-      case "dashboard-recipe-developer":
-        return <RecipeDeveloperDashboard />;
-      case "dashboard-loyalty-partner":
-        return <LoyaltyPartnerDashboard />;
       default:
-        // Нераспознанные dashboard-view нишевых ролей → их дашборд через roleMap,
-        // а не HomePage (раньше падали на главную без объяснений)
-        if (view.startsWith("dashboard-")) return <ExtraDashboards />;
+        // A-9: все dashboard-* view (включая нишевые) рендерит единый
+        // DashboardRenderer — не HomePage и не локальный skeleton.
+        if (view.startsWith("dashboard-")) return <DashboardRenderer view={view} />;
         return <HomePage />;
     }
   };
