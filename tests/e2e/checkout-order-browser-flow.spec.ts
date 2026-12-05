@@ -79,11 +79,12 @@ test.describe("Сквозной заказ: покупатель → кабин�
       products?: Array<Record<string, unknown>>;
     };
     const source = productsBody.products?.find((item) =>
+      item.id === PRODUCT_ID &&
       item.status === "published" &&
       (item.confectioner_id === CONFECTIONER_ID ||
         (item.confectioner as { id?: string } | null)?.id === CONFECTIONER_ID)
     );
-    expect(source, "В seed должен быть опубликованный товар тестового кондитера").toBeTruthy();
+    expect(source, "В seed должен быть опубликован товар «Ягодный бархат» с production-рецептом").toBeTruthy();
 
     const product = {
       id: String(source!.id),
