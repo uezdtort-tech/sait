@@ -372,24 +372,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       );
     }
 
-    // Send the real GoTrue signup confirmation through its configured SMTP.
-    // No application session is issued until the user follows this link.
-    const { error: confirmationError } = await supabaseAdmin.auth.resend({
-      type: "signup",
-      email: emailLower,
-      options: { emailRedirectTo: new URL("/login?confirmed=1", APP_URL).toString() },
-    });
-    if (confirmationError) {
-      console.error("[register] signup confirmation email failed:", confirmationError.message);
-      await supabaseAdmin.from("user_roles").delete().eq("user_id", userId);
-      await supabaseAdmin.from("profiles").delete().eq("id", userId);
-      await supabaseAdmin.auth.admin.deleteUser(userId);
-      return NextResponse.json(
-        { error: "Не удалось отправить письмо подтверждения. Попробуйте позже." },
-        { status: 503 }
-      );
-    }
-
     // 9.5. Фиксация отдельных согласий (152-ФЗ): ПД и условия обязательны,
     // рекламные сообщения — только при отдельном добровольном opt-in.
     const forwardedFor = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
@@ -446,6 +428,24 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       return NextResponse.json(
         { error: "Не удалось зафиксировать согласия. Регистрация не завершена." },
         { status: 500 }
+      );
+    }
+
+    // Письмо отправляем только после фиксации обязательных согласий.
+    // Если SMTP недоступен, откатываем профиль/роль/GoTrue-пользователя.
+    const { error: confirmationError } = await supabaseAdmin.auth.resend({
+      type: "signup",
+      email: emailLower,
+      options: { emailRedirectTo: new URL("/login?confirmed=1", APP_URL).toString() },
+    });
+    if (confirmationError) {
+      console.error("[register] signup confirmation email failed:", confirmationError.message);
+      await supabaseAdmin.from("user_roles").delete().eq("user_id", userId);
+      await supabaseAdmin.from("profiles").delete().eq("id", userId);
+      await supabaseAdmin.auth.admin.deleteUser(userId);
+      return NextResponse.json(
+        { error: "Не удалось отправить письмо подтверждения. Попробуйте позже." },
+        { status: 503 }
       );
     }
 
