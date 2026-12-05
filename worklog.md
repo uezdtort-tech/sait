@@ -10798,3 +10798,40 @@ Next:
 - Push волны при первом GH_TOKEN (push-sait.sh main)
 - Проверить CI на sait.git после push
 - OI-fin-3: ставка 12 vs 15 — решение владельца (бриф готов в 93177c7a)
+
+---
+Task ID: wave-release-a3
+Date: 2026-12-05
+Agent: main (Z.ai Code)
+Task: Финализация прод-трека — push волны, CI/E2E green, релиз v2.0.0-alpha.3
+
+Work Log:
+- Push: новый GH_TOKEN от владельца; 4 коммита волны отправлены на sait.git
+  (a97d20ea..4c33a308: ec8e7a79, 93177c7a CB-1 e2e, c8cb53b6 A-9 close, 4c33a308 docs).
+- CI на 4c33a308: 9/9 джоб success (lint+tsc, security, миграции на чистой PG17,
+  osv-scanner, Caddyfile, evidence-hygiene, vitest, build next, docker images).
+- E2E на 4c33a308: completed / success (паритет с локальным прогоном 178/0/1 skip).
+- Релиз v2.0.0-alpha.3 по политике: аннотированный тег на 4c33a308, push тега,
+  GitHub Release (prerelease, id 469902485) — «A-9 close и прод-подготовка».
+- Браузерная верификация пост-пуш: главная рендерится (шапка, поиск, кондитеры),
+  CTA «Собрать торт в конструкторе» открывает рабочий wizard «Шаг 1 / 9» со всеми
+  типами изделий (CB-1 золотой путь); анонимный /dashboard → /login (гвард A-9);
+  ошибок консоли нет.
+- Локальный health: status=ok, db=ok, home 200; PG RUNNING; chat 3030 ok.
+- CI/CD-гейты для владельца уточнены: staging-deploy.yml гейтится на
+  vars.ENABLE_STAGING_DEPLOY + секреты STAGING_HOST/STAGING_SSH_KEY (environment
+  staging); deploy.yml (прод) — на секреты SSH_HOST/SSH_USER/SSH_PRIVATE_KEY/
+  REGISTRY_TOKEN/POSTGRES_PASSWORD (environment production). Оба задокументированы
+  в docs/GITHUB_SECRETS.md; значения генерирует scripts/gen-prod-secrets.sh.
+
+Verification:
+- CI run 47456543196: completed / success; E2E run: completed / success
+- agent-browser: главная 200, wizard живой, /dashboard гвард работает, 0 ошибок консоли
+- Release v2.0.0-alpha.3 создан и публичен (prerelease)
+
+Next:
+- OI-fin-1/fin-3: решение владельца (бриф docs/decision-briefs/OI-FIN-1-FIN-3.md;
+  рекомендация: BASIC→12% одной константой)
+- Владелец: секреты GitHub (staging/production environments), DNS по DNS_SETUP.md,
+  хост по PROD_HOST_SETUP.md → деплой через deploy.yml
+- Мониторинг прода: повторный production-watch при восстановлении каналов
