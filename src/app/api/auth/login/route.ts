@@ -192,8 +192,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     // 5. В обычном режиме пароль и подтверждение проверяет GoTrue.
     // Единственное исключение — явно включённый E2E-адаптер с allowlist демо-
-    // аккаунтов и тестовым паролем. Он активен только при NODE_ENV=test и
-    // E2E_AUTH_STUB=true; в production этот путь недостижим.
+    // аккаунтов и тестовым паролем. Он активен только при явном E2E_AUTH_STUB
+    // внутри GitHub Actions CI; в production-развёртывании этот путь недостижим.
     const e2eDemoLogin = isE2ETestDemoCredential(emailLower, password);
     if (!e2eDemoLogin) {
       let credentialError: Error | null = null;
