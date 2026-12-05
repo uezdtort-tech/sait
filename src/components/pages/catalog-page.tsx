@@ -18,6 +18,10 @@ import { AiCompareDialog } from "@/components/ai/ai-compare-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { AiSearchFilters } from "@/lib/ai-search-types";
 import { CATEGORIES } from "@/lib/mock-data";
+import {
+  useCatalogCategories,
+  visibleConfectioneryCategories,
+} from "@/hooks/use-catalog-categories";
 import { confectionerServesCity } from "@/lib/finance";
 import { useLiveProducts } from "@/lib/supabase/use-marketplace";
 import { isDemoVitrineMode, selectVitrineProducts } from "@/lib/vitrine-products";
@@ -304,17 +308,30 @@ export function CatalogPage() {
     return counts;
   }, [products]);
 
-  // D-BADGE: счётчики категорий — по ТЕМ ЖЕ данным и тому же предикату, что
-  // использует фильтр ниже (result.filter((p) => p.category === activeCategory),
-  // т.е. PRIMARY-категория товара), а не по статическим mock-значениям
-  // CATEGORIES[].count — они расходились с реальной выдачей фильтра.
+  // D-BADGE + 2026-12-05 (указание владельца): список и счётчики категорий —
+  // по ТЕМ ЖЕ данным, что и витрина: список из product_categories (БД),
+  // счётчики — published-товары (в fallback — тот же предикат, что у фильтра
+  // ниже, по гидратированному стору). Ранее фильтр не знал категории БД
+  // (пастила, пряники, леденцы…), а мега-меню шапки показывало mock-числа.
+  const { categories: catalogCats, isReal: catsReal } = useCatalogCategories();
+  const sidebarCategories = useMemo(
+    () =>
+      catsReal
+        ? visibleConfectioneryCategories(catalogCats)
+        : catalogCats.filter((c) => c.group === "Кондитерские изделия"),
+    [catsReal, catalogCats]
+  );
   const categoryCounts = useMemo(() => {
     const counts = {} as Record<string, number>;
-    for (const cat of CATEGORIES) {
-      counts[cat.slug] = products.filter((p) => p.category === cat.slug).length;
+    if (catsReal) {
+      for (const cat of catalogCats) counts[cat.slug] = Math.max(cat.count, 0);
+    } else {
+      for (const cat of CATEGORIES) {
+        counts[cat.slug] = products.filter((p) => p.category === cat.slug).length;
+      }
     }
     return counts;
-  }, [products]);
+  }, [catsReal, catalogCats, products]);
 
   const toggleRestriction = (key: AllergenKey) => {
     setRestrictions((prev) =>
@@ -370,7 +387,7 @@ export function CatalogPage() {
             <Filter className="h-3.5 w-3.5" />
             Все категории
           </button>
-          {CATEGORIES.map((cat) => (
+          {sidebarCategories.map((cat) => (
             <button
               key={cat.slug}
               onClick={() => setActiveCategory(cat.slug)}

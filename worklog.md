@@ -11144,3 +11144,43 @@ Release:
   simplex-chat CLI моста 7.1.4 не изменялся (проверяется при сборке образа); Dockerfile (web) уже был
   node:26-alpine (Dependabot #10/#11); major-обновление PostgreSQL (17->18) сознательно не проводилось —
   политика pg_dump/pg_upgrade.
+
+## 2026-12-05 | fonts-catalog-parity | Шрифты заголовков (Brokgauz Regular) + связь меню каталога с фактическими данными
+
+- **Шрифты (указание владельца: «можно будет изменить ряд шрифтов в заголовках»)**:
+  - Загружен upload/Brokgauz_amp_Efron-Regular.ttf → src/app/fonts/ (прямая антиква; Italic была
+    единственной гарнитурой заголовков до этого).
+  - layout.tsx: семейство --font-display зарегистрировано с ОБОИМИ начертаниями (next/font/local,
+    src-массив: normal=Regular, italic=Italic).
+  - globals.css: ЕДИНАЯ ТОЧКА переключения стиля заголовков всего сайта — `:root { --heading-style: normal; }`
+    (normal = прямая антиква, italic = курсив, как раньше). .font-display и h1,h2 теперь
+    `font-style: var(--heading-style, normal)`.
+  - Проверено браузерно: document.fonts → brokgauz/normal/loaded + brokgauz/italic/loaded;
+    computed style заголовков h2 → fontStyle: normal, family brokgauz.
+  - TriodPostnaja (upload/ofont.ru_TriodPostnaja.ttf) — байт-идентичен уже существующему
+    TriodPostnaja-Medium.ttf (md5 93f0635f149557dd6dafa0a9d8aacd9f) — дубль, изменений не требует.
+- **Каталог ↔ выпадающее меню (указание владельца: «в меню 8 тортов, в каталоге 2»)**:
+  - Корень: шапка/мега-меню и мобильное меню строились из статического мока CATEGORIES[].count
+    (cakes: 8 и др.), а категории из БД (пастила, пряники, леденцы, реалистичные пирожные…) в меню
+    отсутствовали вовсе.
+  - Новый API GET /api/catalog/categories: активные product_categories (28) + реальные счётчики
+    published-товаров по category_id; группа/link/sort_order из БД; in-memory кэш 60с + дедуп
+    in-flight; при ошибке БД → 503 с пустым списком (клиент уходит в fallback).
+  - Новый хук src/hooks/use-catalog-categories.ts (зеркало use-published-nav-menu: never throw,
+    60с кэш, in-flight dedup; fallback = статический список с count:-1 «неизвестно»);
+    visibleConfectioneryCategories() скрывает пустые категории — пункты в пустой каталог были
+    мёртвыми ссылками.
+  - Подключено: header.tsx (мега-меню + мобильное: список+счётчики из БД, бейджи только count>0),
+    home-page.tsx (первый ряд 8 категорий + выпадающий блок: список из БД, счётчики БД, пустые
+    скрыты), catalog-page.tsx (сайдбар фильтров: список из БД + реальные счётчики).
+  - Верифицировано браузерно: мега-меню «Торты 2» (= факт каталога; было 8), секция главной
+    «Торты 2 товаров», первый ряд = 8 категорий с товарами (торты…пастила), «Ещё 11 категорий»
+    (леденцы/пряники/реалистичные + 8 сопутствующих с link из БД); клик «Торты» → каталог ровно
+    с 2 тортами («Наполеон», «Ягодный бархат»), сайдбар «Торты 2»; клик «Декор для тортов» →
+    decor-shop (link из БД работает). Скриншот: logs/agent/shot-catalog-menu-parity.png.
+- **Гидрационный фикс попутно**: панель CTA «Стать кондитером» (3 метрики) не была гейтнута за
+  statsMounted — zustand-persist отдаёт products из localStorage СИНХРОННО при первом рендере
+  («12» на клиенте vs «—» на SSR → Hydration failed). Гейт за statsMounted по домовому паттерну
+  страницы. Проверено: 0 ошибок после перезагрузки.
+- **Гарды**: lint 0 errors (13 pre-existing warnings), vitest 1999/1999, /api/health ok.
+- notes: API-роут добавлен в публичную зону (GET, без auth; только чтение категорий и счётчиков).

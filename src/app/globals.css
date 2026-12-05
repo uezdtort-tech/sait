@@ -462,20 +462,30 @@
   animation: float 6s ease-in-out infinite;
 }
 
-/* Шрифт для заголовков — Brokgauz & Efron Italic (русская энциклопедическая
+/* Шрифт для заголовков — Brokgauz & Efron (русская энциклопедическая
    антиква начала XX в., задаёт аутентичный «уездный» колорит проекта).
-   Курсивная антиква требует чуть большего интерлиньяжа и воздухa между буквами.
+   2026-12-05 (указание владельца): ЕДИНАЯ ТОЧКА ИЗМЕНЕНИЯ ШРИФТОВ ЗАГОЛОВКОВ.
+   В layout.tsx семейство --font-display зарегистрировано с ДВУМЯ начертаниями:
+     normal → Brokgauz_amp_Efron-Regular.ttf (прямая антиква, по умолчанию)
+     italic → Brokgauz_amp_Efron-Italic.ttf  (курсивный вариант)
+   Переключение стиля заголовков всего сайта — одной строкой ниже:
+     --heading-style: normal;  → прямые заголовки (текущее значение)
+     --heading-style: italic;  → курсивные заголовки (как было до 2026-12-05)
    Fallback — Georgia с теми же метриками (см. @font-face выше) — без CLS. */
+:root {
+  --heading-style: normal;
+}
+
 .font-display {
   font-family: var(--font-display), "Brokgauz_fallback", Georgia, "Times New Roman", serif;
-  font-style: italic;
+  font-style: var(--heading-style, normal);
   font-weight: 400;
   letter-spacing: 0.005em;
   line-height: 1.25;
 }
 
-/* Brokgauz — italic-only шрифт с единственным весом 400.
-   Tailwind's `font-bold` (font-weight: 700) заставляет браузер делать
+/* Brokgauz — антиква с единственным весом 400 (обе гарнитуры: Regular и
+   Italic). Tailwind's `font-bold` (font-weight: 700) заставляет браузер делать
    синтетический bold (faux bold), который выглядит грубо и «замыленно».
    Сбрасываем вес к 400, сохраняя визуальную иерархию через size + color.
    Specificity: 2 класса > 1 класс Tailwind, поэтому побеждаем. */
@@ -501,7 +511,7 @@ h1.font-semibold, h2.font-semibold, h3.font-semibold, h4.font-semibold {
    дашборды) — современный читаемый sans: Design Revamp V1. */
 h1, h2 {
   font-family: var(--font-display), "Brokgauz_fallback", Georgia, "Times New Roman", serif;
-  font-style: italic;
+  font-style: var(--heading-style, normal);
   font-weight: 400;
   letter-spacing: 0.005em;
   line-height: 1.25;

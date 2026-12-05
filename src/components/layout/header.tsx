@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { useAppStore } from "@/lib/store";
 import { serverLogout } from "@/lib/api-client";
@@ -33,7 +33,7 @@ import {
   Shield, FileText, Cookie, ShoppingBag, Contact, Briefcase,
   ChefHat, Wrench, ChevronLeft, Home as HomeIcon, MapPin,
 } from "lucide-react";
-import { CATEGORIES, CATEGORY_GROUPS } from "@/lib/mock-data";
+import { CATEGORY_GROUPS } from "@/lib/mock-data";
 import { CitySelector } from "@/components/layout/city-selector";
 import { CityConfirmBanner } from "@/components/layout/city-confirm-banner";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
@@ -41,6 +41,10 @@ import { NotificationsBell } from "@/components/layout/notifications-bell";
 import { GlobalSearch } from "@/components/ui/enhanced-components";
 import { VisualSearchButton } from "@/components/visual-search/visual-search-button";
 import { usePublishedNavMenu } from "@/hooks/use-published-nav-menu";
+import {
+  useCatalogCategories,
+  visibleConfectioneryCategories,
+} from "@/hooks/use-catalog-categories";
 import {
   usePublishedBrand,
   isExternalCmsHref,
@@ -251,8 +255,17 @@ export function Header() {
     }
   };
 
-  const confectioneryCats = CATEGORIES.filter((c) => c.group === "Кондитерские изделия");
-  const supplyCats = CATEGORIES.filter((c) => c.group === "Сопутствующие товары");
+  // 2026-12-05 (указание владельца): категории и счётчики мега-меню «Каталог»
+  // — из БД (product_categories + published-товары), а не из статического
+  // мока CATEGORIES[].count: раньше меню показывало «8 тортов» при 2
+  // фактических в каталоге. Пустые категории скрываются (мёртвые ссылки);
+  // до загрузки/при недоступности API — статический fallback без бейджей.
+  const { categories: catalogCats } = useCatalogCategories();
+  const confectioneryCats = useMemo(() => visibleConfectioneryCategories(catalogCats), [catalogCats]);
+  const supplyCats = useMemo(
+    () => catalogCats.filter((c) => c.group === "Сопутствующие товары"),
+    [catalogCats]
+  );
 
   // Проверка активной группы
   const isB2BActive = NAV_B2B.some((l) => l.view === currentView);

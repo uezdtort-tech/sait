@@ -18,15 +18,34 @@ import { siteConfig } from "@/lib/site-config";
 import { JsonLd, organizationJsonLd, websiteJsonLd } from "@/lib/schema-org";
 import { APP_URL } from "@/lib/app-url";
 
-// Brokgauz & Efron Italic — фирменный шрифт заголовков «Уездного кондитера»
+// Brokgauz & Efron — фирменный шрифт заголовков «Уездного кондитера»
 // (классическая русская энциклопедическая антиква, дарит аутентичный
 // дореволюционный кондитерский колорит).
+//
+// 2026-12-05 (указание владельца): в проект загружена и ПРЯМАЯ гарнитура
+// Regular (upload/Brokgauz_amp_Efron-Regular.ttf → src/app/fonts/) — теперь
+// семейство содержит оба начертания:
+//   - normal → Brokgauz_amp_Efron-Regular.ttf (базовый стиль заголовков)
+//   - italic → Brokgauz_amp_Efron-Italic.ttf  (курсивный вариант)
+// Как изменить шрифты заголовков (ЕДИНАЯ ТОЧКА — globals.css):
+//   :root { --heading-style: normal; }  → прямая антиква (по умолчанию)
+//   :root { --heading-style: italic; }  → курсивная антиква (как раньше)
+// Замена самой гарнитуры: подменить файл(ы) в src/app/fonts/ и src-пути ниже.
 const brokgauz = localFont({
-  src: "./fonts/Brokgauz_amp_Efron-Italic.ttf",
+  src: [
+    {
+      path: "./fonts/Brokgauz_amp_Efron-Regular.ttf",
+      weight: "400",
+      style: "normal",
+    },
+    {
+      path: "./fonts/Brokgauz_amp_Efron-Italic.ttf",
+      weight: "400",
+      style: "italic",
+    },
+  ],
   variable: "--font-display",
   display: "swap",
-  weight: "400",
-  style: "italic",
 });
 
 // TriodPostnaja Medium — фирменный шрифт названия бренда «Уездный кондитер».

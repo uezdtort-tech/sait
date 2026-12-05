@@ -21,6 +21,10 @@ import { AnimatedCounter, GlassCard, FloatWrapper, GradientBorderCard } from "@/
 import { Skeleton } from "@/components/ui/skeleton";
 import { Reveal } from "@/components/ui/reveal";
 import { CATEGORIES } from "@/lib/mock-data";
+import {
+  useCatalogCategories,
+  visibleConfectioneryCategories,
+} from "@/hooks/use-catalog-categories";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useLiveProducts } from "@/lib/supabase/use-marketplace";
 import { isDemoVitrineMode, selectVitrineProducts } from "@/lib/vitrine-products";
@@ -176,31 +180,51 @@ export function HomePage() {
     ? new Set((liveConfectioners || []).map((c) => c.city).filter(Boolean)).size
     : 0;
 
-  // Z-v20 (UX D4): счётчики категорий — из реального hydrated-стора,
-  // а не из статического mock-значения CATEGORIES[].count
+  // Z-v20 (UX D4) + 2026-12-05 (указание владельца): список категорий — из БД
+  // (product_categories), счётчики — реальные (БД-счётчик published-товаров;
+  // в fallback — по гидратированному стору). Ранее меню показывало mock-числа
+  // («8 тортов» при 2 фактических), а категории из БД (пастила, пряники,
+  // леденцы…) вообще отсутствовали в меню.
+  const { categories: catalogCats, isReal: catsReal } = useCatalogCategories();
   const categoryCounts = useMemo(() => {
     const counts = {} as Record<string, number>;
-    for (const cat of CATEGORIES) {
-      counts[cat.slug] = products.filter((p) => p.category === cat.slug).length;
+    if (catsReal) {
+      for (const cat of catalogCats) counts[cat.slug] = Math.max(cat.count, 0);
+    } else {
+      for (const cat of CATEGORIES) {
+        counts[cat.slug] = products.filter((p) => p.category === cat.slug).length;
+      }
     }
     return counts;
-  }, [products]);
+  }, [catsReal, catalogCats, products]);
 
   // UX 2026-12-05 (указание владельца): первый ряд категорий — основной,
-  // остальные — выпадающие. На десктопе сетка lg:grid-cols-8 → первый ряд
-  // это первые 8 категорий (главные «Кондитерские изделия» с товарами:
-  // торты, капкейки, пирожные, печенье, шоколад, макаронс, бенто, десерты).
-  // Остальные (новые кондитерские + сопутствующие) уходят в Collapsible
-  // под основным рядом. forceMount: ссылки всех категорий остаются в
-  // SSR-HTML (SEO), в закрытом состоянии блок скрыт data-[state=closed]:hidden.
+  // остальные — выпадающие. На десктопе сетка lg:grid-cols-8 → первый ряд —
+  // первые 8 видимых категорий (с фактическими товарами, по sort_order БД:
+  // торты, капкейки, шоколад, макаронс, бенто, десерты…). Пустые категории
+  // скрываются (мёртвые ссылки); сопутствующие (навигационные, с link)
+  // всегда уходят в выпадающий блок. forceMount: ссылки всех категорий
+  // остаются в SSR-HTML (SEO), в закрытом состоянии блок скрыт
+  // data-[state=closed]:hidden.
   const PRIMARY_CATEGORY_COUNT = 8;
+  const visibleCats = useMemo(
+    () =>
+      catsReal
+        ? visibleConfectioneryCategories(catalogCats)
+        : catalogCats.filter((c) => c.group === "Кондитерские изделия"),
+    [catsReal, catalogCats]
+  );
+  const supplyCatsHome = useMemo(
+    () => catalogCats.filter((c) => c.group === "Сопутствующие товары"),
+    [catalogCats]
+  );
   const primaryCategories = useMemo(
-    () => CATEGORIES.slice(0, PRIMARY_CATEGORY_COUNT),
-    []
+    () => visibleCats.slice(0, PRIMARY_CATEGORY_COUNT),
+    [visibleCats]
   );
   const restCategories = useMemo(
-    () => CATEGORIES.slice(PRIMARY_CATEGORY_COUNT),
-    []
+    () => [...visibleCats.slice(PRIMARY_CATEGORY_COUNT), ...supplyCatsHome],
+    [visibleCats, supplyCatsHome]
   );
   const [restCategoriesOpen, setRestCategoriesOpen] = useState(false);
 
@@ -1365,9 +1389,14 @@ export function HomePage() {
                 { val: "5%", label: "Старт комиссии" },
                 { val: "24ч", label: "Эскроу-холд" },
                 { val: "4%", label: "НПД с физлиц" },
-                { val: verifiedCount > 0 ? String(verifiedCount) : "—", label: "Проверенных кондитеров" },
-                { val: productCount > 0 ? String(productCount) : "—", label: "Товаров в каталоге" },
-                { val: cityCount > 0 ? String(cityCount) : "—", label: "Городов с кондитерами" },
+                // Гидрация (ревизия 2026-12-05): store-числа (products из
+                // zustand-persist в localStorage) доступны клиенту СИНХРОННО
+                // при первом рендере, а на SSR — нет: «12» vs «—» ломали
+                // гидрацию. Гейт за statsMounted — как у остальных метрик
+                // страницы (строки выше): SSR и первый рендер — «—».
+                { val: statsMounted && verifiedCount > 0 ? String(verifiedCount) : "—", label: "Проверенных кондитеров" },
+                { val: statsMounted && productCount > 0 ? String(productCount) : "—", label: "Товаров в каталоге" },
+                { val: statsMounted && cityCount > 0 ? String(cityCount) : "—", label: "Городов с кондитерами" },
               ].map((s, i) => (
                 <div
                   key={i}
