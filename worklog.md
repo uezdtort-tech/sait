@@ -11099,3 +11099,10 @@ Verification (после фиксов, кликами):
 
 Next:
 - Пуш → CI/E2E → тег v2.0.0-alpha.6 (релизная политика).
+
+Release:
+- Волна 503b73e9 (wave-links-audit): CI success (run 47514909389) + E2E success
+  (run 47514909417).
+- Тег v2.0.0-alpha.6 (аннотированный, 503b73e9) запушен; GitHub Release
+  prerelease id 470274344 создан.
+- Следующий релизный тег: v2.0.0-alpha.7.
