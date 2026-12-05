@@ -12,7 +12,8 @@ async function signInThroughBrowser(
 
   await page.locator("#login-email").fill(email);
   await page.locator("#login-password").fill(E2E_PASSWORD);
-  await page.getByRole("button", { name: "Войти", exact: true }).click();
+  const loginForm = page.locator("form").filter({ has: page.locator("#login-email") });
+  await loginForm.getByRole("button", { name: "Войти", exact: true }).click();
 
   await expect(page).toHaveURL(/\/dashboard(?:[/?#]|$)/, { timeout: 20_000 });
 
