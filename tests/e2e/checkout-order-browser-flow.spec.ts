@@ -150,6 +150,7 @@ test.describe("Сквозной заказ: покупатель → кабин�
     expect(checkout.orderNumber).toMatch(/^UK-/);
     expect(checkout.total).toBeGreaterThan(0);
     expect(checkout.isStub).toBe(true);
+    expect(checkout.paymentUrl).toContain(`/checkout/success?orderId=${checkout.orderId}`);
     await expect(buyerPage.getByRole("heading", { name: "Заказ оформлен!" })).toBeVisible();
     await expect(buyerPage.getByText(checkout.orderNumber)).toBeVisible();
 
