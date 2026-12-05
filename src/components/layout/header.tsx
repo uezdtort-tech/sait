@@ -44,7 +44,7 @@ import { usePublishedNavMenu } from "@/hooks/use-published-nav-menu";
 import {
   usePublishedBrand,
   isExternalCmsHref,
-  cmsInternalView,
+  cmsInternalNav,
 } from "@/hooks/use-published-cms";
 import type { ViewKey, Role } from "@/lib/types";
 import { dashboardViewForRole } from "@/lib/primary-role";
@@ -204,7 +204,10 @@ export function Header() {
       window.open(url, "_blank", "noopener,noreferrer");
       return;
     }
-    navigate(cmsInternalView(url) as never);
+    // FIX: query-параметры CMS-ссылок разбираются в (view, params) —
+    // раньше "about?legal=terms" уходило в navigate как невалидный viewKey.
+    const { view, params } = cmsInternalNav(url);
+    navigate(view as never, params);
   };
 
   const [searchQuery, setSearchQuery] = useState("");

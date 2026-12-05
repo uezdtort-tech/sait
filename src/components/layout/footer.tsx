@@ -4,7 +4,7 @@ import { useAppStore } from "@/lib/store";
 import { siteConfig, getCopyrightYears } from "@/lib/site-config";
 import { usePublishedNavMenu } from "@/hooks/use-published-nav-menu";
 import { usePublishedBrand } from "@/hooks/use-published-cms";
-import { isExternalCmsHref, cmsInternalView } from "@/hooks/use-published-cms";
+import { isExternalCmsHref, cmsInternalNav } from "@/hooks/use-published-cms";
 import { Cake, Mail, Phone, MapPin, Sparkles, Send } from "lucide-react";
 import type { ViewKey } from "@/lib/types";
 
@@ -39,9 +39,12 @@ const FOOTER_COLUMNS: {
     links: [
       { label: "Стать кондитером", view: "for-confectioners" },
       { label: "Кабинет кондитера", view: "dashboard-confectioner" },
-      { label: "Тарифы", view: "about" },
+      // FIX «не заверенные ссылки»: Тарифы ведут на страницу «Кондитерам»
+      // (там карточки тарифов BASIC/STANDARD/PREMIUM), а не на about;
+      // Курьерам — на кабинет курьера (гвард роли отработает), а не на auth.
+      { label: "Тарифы", view: "for-confectioners" },
       { label: "Поставщикам", view: "for-suppliers" },
-      { label: "Курьерам", view: "auth" },
+      { label: "Курьерам", view: "dashboard-courier" },
     ],
   },
   {
@@ -72,7 +75,11 @@ export function Footer() {
       window.open(url, "_blank", "noopener,noreferrer");
       return;
     }
-    navigate(cmsInternalView(url) as never);
+    // FIX: query-параметры CMS-ссылок ("/about?legal=terms") разбираются в
+    // (view, params) — раньше "about?legal=terms" уходило в navigate как
+    // невалидный viewKey и рендерилась HomePage (битый переход).
+    const { view, params } = cmsInternalNav(url);
+    navigate(view as never, params);
   };
 
   return (

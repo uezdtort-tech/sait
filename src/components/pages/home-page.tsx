@@ -54,7 +54,7 @@ import { useConfectioners } from "@/lib/supabase/use-marketplace";
 import {
   usePublishedHomeCms,
   isExternalCmsHref,
-  cmsInternalView,
+  cmsInternalNav,
 } from "@/hooks/use-published-cms";
 import { usePublishedHomeBlocks } from "@/hooks/use-published-home-blocks";
 import type { PublishedHomeBlock } from "@/hooks/use-published-home-blocks";
@@ -150,7 +150,9 @@ export function HomePage() {
       window.open(href, "_blank", "noopener,noreferrer");
       return;
     }
-    navigate(cmsInternalView(href) as ViewKey);
+    // FIX: query-параметры CMS-ссылок разбираются в (view, params).
+    const { view, params } = cmsInternalNav(href);
+    navigate(view as never, params);
   };
 
   // Реальные данные платформы для честных счётчиков (не выдуманные цифры):

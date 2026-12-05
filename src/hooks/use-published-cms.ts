@@ -369,3 +369,21 @@ export function isExternalCmsHref(href: string): boolean {
 export function cmsInternalView(href: string): string {
   return href.replace(/^\/+/, "");
 }
+
+/**
+ * FIX «не заверенные ссылки» (2026-12-05): CMS-ссылки могут нести query-параметры
+ * (например "/about?legal=terms" в футер-меню). cmsInternalView оставлял
+ * "about?legal=terms" целиком → navigate() с невалидным viewKey → рендерился
+ * HomePage (молчаливый битый переход). cmsInternalNav разбирает URL:
+ * pathname → view, query → params (navigate(view, params)).
+ */
+export function cmsInternalNav(href: string): { view: string; params?: Record<string, string> } {
+  const [path, query] = href.split("?");
+  const view = cmsInternalView(path);
+  if (!query) return { view };
+  const params: Record<string, string> = {};
+  new URLSearchParams(query).forEach((value, key) => {
+    params[key] = value;
+  });
+  return { view, params: Object.keys(params).length > 0 ? params : undefined };
+}

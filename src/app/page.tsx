@@ -49,6 +49,7 @@ const ReadyMadePage = dynamic(() => import("@/components/pages/extra-pages").the
 const TendersPage = dynamic(() => import("@/components/pages/extra-pages").then((m) => m.TendersPage), { loading: () => <PageSkeleton /> });
 const BlogPage = dynamic(() => import("@/components/pages/extra-pages").then((m) => m.BlogPage), { loading: () => <PageSkeleton /> });
 const AboutPage = dynamic(() => import("@/components/pages/extra-pages").then((m) => m.AboutPage), { loading: () => <PageSkeleton /> });
+const ContactsPage = dynamic(() => import("@/components/pages/extra-pages").then((m) => m.ContactsPage), { loading: () => <PageSkeleton /> });
 const FaqPage = dynamic(() => import("@/components/pages/extra-pages").then((m) => m.FaqPage), { loading: () => <PageSkeleton /> });
 const CheckoutPage = dynamic(() => import("@/components/pages/extra-pages").then((m) => m.CheckoutPage), { loading: () => <PageSkeleton /> });
 const ReviewsPage = dynamic(() => import("@/components/pages/extra-pages").then((m) => m.ReviewsPage), { loading: () => <PageSkeleton /> });
@@ -182,7 +183,10 @@ export default function Home() {
       case "legal":
         return <LegalPage page={(navParams?.legal as any) || "consent"} />;
       case "contacts":
-        return <AboutPage />;
+        // FIX «не заверенные ссылки»: раньше здесь рендерился AboutPage —
+        // клик по «Контакты» в футере показывал страницу «О компании».
+        // Паритет с route-fallback (view="contacts" → ContactsPage).
+        return <ContactsPage />;
       case "help":
         return <FaqPage />;
       case "reviews":
