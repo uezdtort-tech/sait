@@ -25,7 +25,7 @@ function makeWebStorage(): Storage {
   } as Storage
 }
 function ensureWebStorage(name: 'localStorage' | 'sessionStorage') {
-  const s = (globalThis as Record<string, Storage | undefined>)[name]
+  const s = (globalThis as unknown as Record<string, Storage | undefined>)[name]
   if (s && typeof s.setItem === 'function') {
     try {
       s.setItem('__probe__', '1')
