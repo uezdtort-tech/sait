@@ -6,7 +6,7 @@
  *   2. Валидация: email и password обязательны
  *   3. Найти пользователя в profiles по email (lowercase)
  *   4. Проверка is_blocked — вернуть причину блокировки
- *   5. verifyPassword (bcrypt) — проверить пароль
+ *   5. GoTrue signInWithPassword — проверить пароль и подтверждение email
  *   6. 2FA GATE: если tfa_enabled и tfa_secret — НЕ выдаём access/refresh токены,
  *      возвращаем tfaRequired: true + tfaTempToken для второго шага (POST /api/auth/2fa/login-verify)
  *   7. Без 2FA — выдать access + refresh JWT токены
@@ -20,7 +20,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { getSupabaseServer } from "@/lib/supabase/server";
 import {
-  verifyPassword,
   createAccessToken,
   createRefreshToken,
   createTfaLoginToken,
@@ -131,7 +130,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // Аутентифицируем по demo-списку и выпускаем НАСТОЯЩИЙ JWT (тот же
     // механизм, тот же секрет, те же роли). В production с настроенным
     // Supabase эта ветка недостижима (см. src/lib/dev-auth.ts).
-    if ((error || !user) && !isAdminConfigured()) {
+    if ((error || !user) && process.env.NODE_ENV !== "production" && !isAdminConfigured()) {
       const devUser = findDevFallbackUser(emailLower, password);
       if (devUser) {
         console.warn(
