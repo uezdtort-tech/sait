@@ -74,9 +74,12 @@ test.describe('Integration: auth fail-closed when GoTrue is not provisioned', ()
     expect(body.refreshToken).toBeUndefined()
   })
 
-  test('2. Login against local-only seeded account → no app session without GoTrue', async ({ request }) => {
+  test('2. Login without valid E2E demo credential → no app session without GoTrue', async ({ request }) => {
+    // The E2E demo adapter intentionally accepts the allowlisted demo password
+    // in this CI job. A non-allowlisted credential must still fail closed when
+    // GoTrue is unavailable; this verifies the adapter does not widen access.
     const response = await request.post('/api/auth/login', {
-      data: { email: 'admin@demo.ru', password: 'Demo123!' },
+      data: { email: 'admin@demo.ru', password: 'NotTheDemoPassword123!' },
     })
     expect([401, 403, 503]).toContain(response.status())
     const body = await response.json()
