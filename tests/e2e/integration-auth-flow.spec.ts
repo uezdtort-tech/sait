@@ -91,6 +91,7 @@ test.describe('Integration: auth fail-closed when GoTrue is not provisioned', ()
     const body = await response.json()
     expect(body.accessToken).toBeUndefined()
   })
+})
 
   test('4. 2FA setup → returns QR code', async ({ request }) => {
     // Этот шаг — негативный CSRF-тест: он НЕ зависит от успеха регистрации
