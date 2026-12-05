@@ -77,7 +77,7 @@ export async function POST(request: NextRequest): Promise<Response> {
       );
     }
 
-    if (isAdminConfigured()) {
+    if (typeof isAdminConfigured === "function" && isAdminConfigured()) {
       const { data: authRecord, error: authRecordError } =
         await supabaseAdmin.auth.admin.getUserById(user.id);
       if (authRecordError || !authRecord?.user?.email_confirmed_at) {
