@@ -191,7 +191,7 @@ services:
       GOTRUE_ENABLE_ANONYMOUS_SIGNUPS: "false"
       GOTRUE_ENABLE_SIGNUP: "true"
       GOTRUE_ENABLE_EMAIL_SIGNUP: "true"
-      GOTRUE_ENABLE_EMAIL_AUTOCONFIRM: "false"  # production: пользователь подтверждает адрес до входа
+      GOTRUE_MAILER_AUTOCONFIRM: "false"  # production: пользователь подтверждает адрес до входа
       GOTRUE_ENABLE_SMS_SIGNUP: "false"
       GOTRUE_ENABLE_SMS_AUTOCONFIRM: "false"
       GOTRUE_MAILER_URLPATHS_CONFIRMATION: "/auth/confirmation"
