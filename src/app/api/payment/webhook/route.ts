@@ -320,10 +320,21 @@ export async function POST(request: NextRequest) {
 
         // Статус платежа — только после проверки суммы
         if (payment && payment.status !== dbStatus) {
-          await supabaseAdmin
+          const { error: paymentStatusUpdateError } = await supabaseAdmin
             .from("payments")
             .update({ status: dbStatus, updated_at: new Date().toISOString() })
             .eq("id", payment.id);
+
+          // Не переводим заказ в escrow, если финансовая запись не обновилась.
+          // YooKassa повторит webhook после 500; повторная обработка безопасна
+          // благодаря provider-id matching и CAS переходу заказа.
+          if (paymentStatusUpdateError) {
+            console.error(
+              "[webhook] payment status update failed:",
+              paymentStatusUpdateError.message
+            );
+            return NextResponse.json({ error: "Payment persistence failed" }, { status: 500 });
+          }
         }
 
         // PAY-1 CAS: атомарный переход заказа в escrow. Два одинаковых
