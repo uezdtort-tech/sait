@@ -37,11 +37,12 @@ test.describe("Сквозной заказ: покупатель → кабин�
     expect(productBefore.rowCount).toBe(1);
     const originalProductionHours = productBefore.rows[0].production_time_hours;
     const berriesBefore = await db.query(
-      "SELECT quantity FROM public.inventory_items WHERE id = $1::uuid",
+      "SELECT quantity, is_active FROM public.inventory_items WHERE id = $1::uuid",
       [BERRIES_ITEM_ID]
     );
     const berriesExisted = berriesBefore.rowCount > 0;
     const originalBerries = berriesExisted ? berriesBefore.rows[0].quantity : null;
+    const originalBerriesActive = berriesExisted ? berriesBefore.rows[0].is_active : null;
 
     try {
       if (originalProductionHours == null) {
@@ -210,8 +211,8 @@ test.describe("Сквозной заказ: покупатель → кабин�
       }
       if (berriesExisted) {
         await db.query(
-          "UPDATE public.inventory_items SET quantity = $2 WHERE id = $1::uuid",
-          [BERRIES_ITEM_ID, originalBerries]
+          "UPDATE public.inventory_items SET quantity = $2, is_active = $3 WHERE id = $1::uuid",
+          [BERRIES_ITEM_ID, originalBerries, originalBerriesActive]
         ).catch(() => {});
       } else {
         await db.query(
