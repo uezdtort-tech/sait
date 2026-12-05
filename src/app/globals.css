@@ -1080,6 +1080,17 @@ h3, h4 {
 @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
 
+/* Radix Collapsible: раскрытие выпадающего блока категорий на главной
+   (закрытие — мгновенное: при closed блок скрывается data-[state=closed]:hidden) */
+@keyframes collapsible-down {
+  from { height: 0; opacity: 0; }
+  to { height: var(--radix-collapsible-content-height); opacity: 1; }
+}
+.collapsible-reveal { overflow: hidden; }
+.collapsible-reveal[data-state="open"] {
+  animation: collapsible-down 220ms ease-out;
+}
+
 .animate-in { animation-duration: 200ms; animation-fill-mode: both; }
 .animate-out { animation-duration: 150ms; animation-fill-mode: both; }
 .fade-in-0 { animation-name: fade-in; }

@@ -21,6 +21,7 @@ import { AnimatedCounter, GlassCard, FloatWrapper, GradientBorderCard } from "@/
 import { Skeleton } from "@/components/ui/skeleton";
 import { Reveal } from "@/components/ui/reveal";
 import { CATEGORIES } from "@/lib/mock-data";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useLiveProducts } from "@/lib/supabase/use-marketplace";
 import { isDemoVitrineMode, selectVitrineProducts } from "@/lib/vitrine-products";
 import { formatCurrency } from "@/lib/finance";
@@ -45,6 +46,7 @@ import {
   Check,
   AlertTriangle,
   RefreshCw,
+  ChevronDown,
 } from "lucide-react";
 import { motion } from "framer-motion";
 import { useState, useEffect, useMemo } from "react";
@@ -184,6 +186,24 @@ export function HomePage() {
     }
     return counts;
   }, [products]);
+
+  // UX 2026-12-05 (указание владельца): первый ряд категорий — основной,
+  // остальные — выпадающие. На десктопе сетка lg:grid-cols-8 → первый ряд
+  // это первые 8 категорий (главные «Кондитерские изделия» с товарами:
+  // торты, капкейки, пирожные, печенье, шоколад, макаронс, бенто, десерты).
+  // Остальные (новые кондитерские + сопутствующие) уходят в Collapsible
+  // под основным рядом. forceMount: ссылки всех категорий остаются в
+  // SSR-HTML (SEO), в закрытом состоянии блок скрыт data-[state=closed]:hidden.
+  const PRIMARY_CATEGORY_COUNT = 8;
+  const primaryCategories = useMemo(
+    () => CATEGORIES.slice(0, PRIMARY_CATEGORY_COUNT),
+    []
+  );
+  const restCategories = useMemo(
+    () => CATEGORIES.slice(PRIMARY_CATEGORY_COUNT),
+    []
+  );
+  const [restCategoriesOpen, setRestCategoriesOpen] = useState(false);
 
   // P2.2: анкета «Помочь выбрать» на главной (ТЗ §5) — результат можно
   // перенести в каталог («Показать в каталоге»)
@@ -601,8 +621,9 @@ export function HomePage() {
           </button>
         </div>
 
+        {/* Основной ряд: 8 главных категорий — всегда видимы */}
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-8 gap-3 sm:gap-4">
-          {CATEGORIES.map((cat, i) => (
+          {primaryCategories.map((cat, i) => (
             <motion.div
               key={cat.slug}
               initial={{ opacity: 0, y: 12 }}
@@ -632,6 +653,75 @@ export function HomePage() {
             </motion.div>
           ))}
         </div>
+
+        {/* Остальные категории — выпадающий блок (первый ряд остаётся основным) */}
+        <Collapsible
+          open={restCategoriesOpen}
+          onOpenChange={setRestCategoriesOpen}
+          className="mt-5"
+        >
+          <div className="flex justify-center">
+            <CollapsibleTrigger asChild>
+              <button
+                type="button"
+                aria-expanded={restCategoriesOpen}
+                aria-controls="home-rest-categories"
+                className="group inline-flex items-center gap-2 rounded-full border border-border/60 bg-background/60 px-5 py-2.5 text-sm font-semibold text-foreground hover:border-primary/40 hover:bg-primary/5 transition-colors"
+              >
+                {restCategoriesOpen
+                  ? "Свернуть"
+                  : `Ещё ${restCategories.length} категорий`}
+                <ChevronDown
+                  className={`h-4 w-4 text-muted-foreground transition-transform duration-200 group-hover:text-primary ${restCategoriesOpen ? "rotate-180" : ""}`}
+                  aria-hidden="true"
+                />
+              </button>
+            </CollapsibleTrigger>
+          </div>
+          {/* forceMount: плитки всегда в DOM/SSR-HTML (SEO — все ссылки
+              категорий доступны роботу), в closed скрыты display:none;
+              при открытии — анимация collapsible-down */}
+          <CollapsibleContent
+            forceMount
+            id="home-rest-categories"
+            className="collapsible-reveal data-[state=closed]:hidden"
+          >
+            <div className="pt-5">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-8 gap-3 sm:gap-4">
+                {restCategories.map((cat, i) => (
+                  <motion.div
+                    key={cat.slug}
+                    initial={{ opacity: 0, y: 12 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true }}
+                    transition={{ delay: Math.min(i * 0.03, 0.3) }}
+                  >
+                    <button
+                      onClick={() => {
+                        // link есть только у сопутствующих категорий
+                        // (as const → доступ через каст, как в header.tsx)
+                        const link = (cat as { link?: string }).link;
+                        if (link) navigate(link as ViewKey);
+                        else navigate("catalog", { category: cat.slug });
+                      }}
+                      className={`group w-full flex flex-col items-center gap-2.5 p-4 pt-5 rounded-2xl border border-border/60 hover:border-primary/40 hover:shadow-[var(--shadow-lift)] hover:-translate-y-1 transition-all h-full tile-tint-${(i % 8) + 1}`}
+                    >
+                      <div className="h-14 w-14 rounded-2xl bg-white/70 dark:bg-white/10 shadow-sm flex items-center justify-center text-3xl group-hover:scale-110 group-hover:-rotate-6 transition-transform">
+                        {cat.icon}
+                      </div>
+                      <div className="text-sm font-semibold text-center leading-snug">{cat.name}</div>
+                      {statsMounted && categoryCounts[cat.slug] > 0 && (
+                        <div className="text-[11px] font-medium text-muted-foreground bg-white/60 dark:bg-white/10 rounded-full px-2 py-0.5 tnum">
+                          {categoryCounts[cat.slug]} товаров
+                        </div>
+                      )}
+                    </button>
+                  </motion.div>
+                ))}
+              </div>
+            </div>
+          </CollapsibleContent>
+        </Collapsible>
       </section>
 
       {/* ===== POPULAR PRODUCTS ===== */}

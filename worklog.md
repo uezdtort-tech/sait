@@ -10886,3 +10886,48 @@ Verification:
 Next:
 - CI/E2E на push; опционально вписать validate-n8n-workflows в CI
 - OI-fin-1/fin-3 ждёт решения владельца; прод-секреты/DNS — чек-лист владельца
+
+---
+
+## 2026-12-05 — wave-cats-collapsible (UX: секция категорий на главной)
+
+Контекст:
+- Указание владельца: «на главной странице секция категории сделай
+  первый ряд основным остальным выпадающим»; продолжение до продакшена.
+
+Change (first-row-primary + collapsible):
+- home-page.tsx: секция CATEGORIES разделена — основной ряд = первые 8
+  категорий (главные «Кондитерские изделия» с товарами: торты, капкейки,
+  пирожные, печенье, шоколад, макаронс, бенто-торты, десерты; на десктопе
+  это ровно первый ряд сетки lg:grid-cols-8). Остальные 20 (новые
+  кондитерские + сопутствующие) — в выпадающем Collapsible-блоке под
+  основным рядом (Radix, shadcn collapsible.tsx).
+- Кнопка-пилюля «Ещё 20 категорий ⌄» по центру ↔ «Свернуть ⌃»:
+  aria-expanded/aria-controls, chevron rotate, hover-стили primary.
+- SEO: CollapsibleContent forceMount — плитки всех 28 категорий остаются
+  в SSR-HTML (ссылки для робота), в closed скрыты data-[state=closed]:hidden.
+- link-категории (декор/упаковка → decor-shop, ингредиенты → supplier-shop,
+  услуги → services-shop, сертификаты → gift-certificates) навигируют по
+  своим view через (cat as {link?: string}) — паттерн header.tsx.
+- globals.css: keyframes collapsible-down (--radix-collapsible-content-height)
+  + .collapsible-reveal (открытие 220ms; закрытие мгновенное); глобальный
+  prefers-reduced-motion покрывает анимацию.
+- Гидрация: счётчики товаров в плитках за statsMounted (существующий
+  паттерн ревизии 2026-11-29) — расхождение SSR/клиент исключено.
+
+Verification (agent-browser):
+- Десктоп 1280×800: основной ряд 8 категорий; «Ещё 20 категорий» → block,
+  tiles=20; кнопка ↔ «Свернуть» [expanded=true]; клик «Декор для тортов» →
+  view decor-shop («Декор и упаковка для тортов»); «Свернуть» → display:none.
+- Мобильный 390×844: сетка 2 колонки (8 основных), toggle ниже, секция
+  «Популярные товары» не смещена; footer-логика не тронута.
+- Свежая загрузка: 0 page errors, 0 console errors. Найденная ранее запись
+  «Hydration failed» в буфере agent-browser — артефакт накопления за HMR-
+  сессию правки; на чистой загрузке воспроизводится 0 ошибок.
+- lint: 0 errors (13 пред-существующих warnings — не связано).
+- Побочные проверки: validate-n8n-workflows 28/28 OK; chat :3030 health ok
+  (fbfdd359 уже в origin/main — задачи AI-чат/n8n-доков закрыты ранее).
+
+Next:
+- Push волны + CI/E2E-гейт + тег v2.0.0-alpha.4 по релизной политике —
+  требуется GH_TOKEN от владельца (токены не персистятся на диске).
