@@ -219,6 +219,25 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       );
     }
 
+    // A local password hash must never override GoTrue's email-verification state.
+    if (user.password_hash) {
+      const { data: authRecord, error: authRecordError } =
+        await supabaseAdmin.auth.admin.getUserById(user.id);
+      if (authRecordError || !authRecord?.user) {
+        console.error("[login] GoTrue user lookup failed:", authRecordError?.message);
+        return NextResponse.json(
+          { error: "Сервис авторизации временно недоступен. Попробуйте позже." },
+          { status: 503 }
+        );
+      }
+      if (!authRecord.user.email_confirmed_at) {
+        return NextResponse.json(
+          { error: "Подтвердите адрес электронной почты по ссылке из письма." },
+          { status: 403 }
+        );
+      }
+    }
+
     // Получить роли пользователя
     const userRoles = await getUserRoles(user.id);
 
