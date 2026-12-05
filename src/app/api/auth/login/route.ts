@@ -17,6 +17,8 @@
  * Соответствует таблице: profiles (поиск по email + is_blocked + tfa_enabled + tfa_secret)
  */
 import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
+import { resolveSupabaseServerUrl } from "@/lib/supabase/url";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { getSupabaseServer } from "@/lib/supabase/server";
 import {
@@ -191,19 +193,22 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // 5. Проверяем пароль непосредственно в GoTrue без сохранения сессии.
     // Это не позволяет локальному profiles.password_hash обходить состояние
     // email confirmation и не создаёт сессию до прохождения 2FA.
-    let authVerifier;
+    let credentialError: Error | null = null;
     try {
-      const { createClient } = await import("@supabase/supabase-js");
-      const { resolveSupabaseServerUrl } = await import("@/lib/supabase/url");
       const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
       if (!anonKey) throw new Error("Supabase anon key is not configured");
-      authVerifier = createClient(resolveSupabaseServerUrl(), anonKey, {
+      const authVerifier = createClient(resolveSupabaseServerUrl(), anonKey, {
         auth: {
           autoRefreshToken: false,
           persistSession: false,
           detectSessionInUrl: false,
         },
       });
+      const result = await authVerifier.auth.signInWithPassword({
+        email: emailLower,
+        password,
+      });
+      credentialError = result.error;
     } catch (configError) {
       console.error("[login] GoTrue verifier configuration failed:", configError);
       return NextResponse.json(
@@ -211,11 +216,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         { status: 503 }
       );
     }
-
-    const { error: credentialError } = await authVerifier.auth.signInWithPassword({
-      email: emailLower,
-      password,
-    });
     if (credentialError) {
       if (credentialError.message === "Email not confirmed") {
         return NextResponse.json(
