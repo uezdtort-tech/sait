@@ -11004,3 +11004,10 @@ Verification:
 
 Next:
 - Пуш волны CRUD-фиксов → CI/E2E → тег v2.0.0-alpha.4 (релизная политика)
+
+Release:
+- Гейты b5bb90e6: CI 9/9 success (run 47505135877) + E2E success (run
+  47505135847); ec7c020f также зелёный (CI 47502463463 + E2E 47502463456).
+- Тег v2.0.0-alpha.4 (аннотированный, b5bb90e6) запушен; GitHub Release
+  prerelease id 470201552 создан.
+- Следующий релизный тег: v2.0.0-alpha.5.
