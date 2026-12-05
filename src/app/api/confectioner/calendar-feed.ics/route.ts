@@ -40,6 +40,7 @@ interface OrderRow {
   status: string | null;
   total: number;
   customer_id: string | null;
+  user_id: string | null;
 }
 
 interface CustomerNameRow {
