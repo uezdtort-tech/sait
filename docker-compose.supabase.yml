@@ -4,7 +4,7 @@
 # Запуск: docker-compose -f docker-compose.supabase.yml up -d
 #
 # Включает 10 сервисов Supabase (mini-stack):
-#   - supabase-db (PostgreSQL 15 с расширениями: pgsodium, pg_cron, pg_trgm)
+#   - supabase-db (PostgreSQL 17 с расширениями: pgsodium, pg_cron, pg_trgm)
 #   - supabase-kong (API gateway на :8000)
 #   - supabase-auth (GoTrue — auth сервис)
 #   - supabase-rest (PostgREST — auto REST API)
@@ -191,7 +191,7 @@ services:
       GOTRUE_ENABLE_ANONYMOUS_SIGNUPS: "false"
       GOTRUE_ENABLE_SIGNUP: "true"
       GOTRUE_ENABLE_EMAIL_SIGNUP: "true"
-      GOTRUE_ENABLE_EMAIL_AUTOCONFIRM: "true"  # dev: авто-подтверждение email
+      GOTRUE_ENABLE_EMAIL_AUTOCONFIRM: "false"  # production: пользователь подтверждает адрес до входа
       GOTRUE_ENABLE_SMS_SIGNUP: "false"
       GOTRUE_ENABLE_SMS_AUTOCONFIRM: "false"
       GOTRUE_MAILER_URLPATHS_CONFIRMATION: "/auth/confirmation"
