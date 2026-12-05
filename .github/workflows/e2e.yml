@@ -340,7 +340,8 @@ jobs:
 
       - name: Run buyer checkout and confectioner browser flow
         if: always() && steps.playwright.outcome == 'success'
-        run: bun run test:e2e -- --project=chromium --grep "Сквозной заказ: покупатель"
+        run: |
+          bun run test:e2e -- --project=chromium --grep 'Сквозной заказ: покупатель'
         env:
           E2E_BASE_URL: http://127.0.0.1:3000
           DATABASE_URL: ${{ env.DATABASE_URL }}
