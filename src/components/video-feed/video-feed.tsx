@@ -203,20 +203,20 @@ export function VideoFeed() {
             onClick={() => handleLike(current.id)}
             className="flex flex-col items-center gap-1"
           >
-            <div className={`h-12 w-12 rounded-full flex items-center justify-center backdrop-blur ${
+            <span className={`h-12 w-12 rounded-full flex items-center justify-center backdrop-blur ${
               isLiked ? "bg-red-500" : "bg-black/40"
             }`}>
               <Heart className={`h-6 w-6 text-white ${isLiked ? "fill-white" : ""}`} />
-            </div>
+            </span>
             <span className="text-white text-xs font-medium">
               {(current.likesCount || 0) + (isLiked ? 1 : 0)}
             </span>
           </button>
 
           <button className="flex flex-col items-center gap-1">
-            <div className="h-12 w-12 rounded-full bg-black/40 backdrop-blur flex items-center justify-center">
+            <span className="h-12 w-12 rounded-full bg-black/40 backdrop-blur flex items-center justify-center">
               <MessageCircle className="h-6 w-6 text-white" />
-            </div>
+            </span>
             <span className="text-white text-xs font-medium">{current.commentsCount || 0}</span>
           </button>
 
@@ -224,9 +224,9 @@ export function VideoFeed() {
             onClick={() => handleShare(current)}
             className="flex flex-col items-center gap-1"
           >
-            <div className="h-12 w-12 rounded-full bg-black/40 backdrop-blur flex items-center justify-center">
+            <span className="h-12 w-12 rounded-full bg-black/40 backdrop-blur flex items-center justify-center">
               <Share2 className="h-6 w-6 text-white" />
-            </div>
+            </span>
             <span className="text-white text-xs font-medium">{current.sharesCount || 0}</span>
           </button>
         </div>

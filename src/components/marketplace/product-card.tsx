@@ -60,17 +60,21 @@ export function ProductCard({ product, variant = "default", onCompare, isCompare
 
   return (
     <Card
-      onClick={() => navigate("product", { id: product.id })}
-      role="link"
-      tabIndex={0}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
+      className="group relative flex h-full cursor-pointer flex-col overflow-hidden rounded-2xl border-border/80 bg-card p-0 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-xl hover:shadow-foreground/10"
+    >
+      {/* W3C/WAI-APG: раньше весь контейнер был role=link с вложенными кнопками
+          (кнопка внутри роли link — нарушение). Теперь — «растянутая» ссылка
+          отдельным слоем; кнопки сравнения/избранного/корзины — независимые
+          соседи с z-10 поверх ссылки */}
+      <a
+        href="#"
+        aria-label={`Открыть: ${product.title}`}
+        className="absolute inset-0 z-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        onClick={(e) => {
           e.preventDefault();
           navigate("product", { id: product.id });
-        }
-      }}
-      className="group relative flex h-full cursor-pointer flex-col overflow-hidden rounded-2xl border-border/80 bg-card p-0 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-xl hover:shadow-foreground/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-    >
+        }}
+      />
       <div className="relative aspect-[4/5] overflow-hidden bg-muted">
         {product.images?.[0] ? (
           <img
@@ -86,7 +90,7 @@ export function ProductCard({ product, variant = "default", onCompare, isCompare
           </div>
         )}
 
-        <div className="absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3">
+        <div className="absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-2 p-3">
           <div className="flex flex-wrap gap-1.5">
             {product.isAvailable === false && <Badge className="border-0 bg-foreground/80 text-background shadow-sm">Нет в наличии</Badge>}
             {product.isHit && <Badge className="border-0 bg-primary text-primary-foreground shadow-sm">Хит</Badge>}
@@ -130,7 +134,7 @@ export function ProductCard({ product, variant = "default", onCompare, isCompare
         </div>
 
         {slicePreview && (
-          <div className="absolute bottom-3 left-3 flex items-center gap-2 rounded-xl border border-white/70 bg-white/95 p-1.5 pr-3 shadow-lg backdrop-blur">
+          <div className="absolute bottom-3 left-3 z-10 flex items-center gap-2 rounded-xl border border-white/70 bg-white/95 p-1.5 pr-3 shadow-lg backdrop-blur">
             {slicePreview.image ? (
               <img
                 src={slicePreview.image}
@@ -213,7 +217,7 @@ export function ProductCard({ product, variant = "default", onCompare, isCompare
           </div>
         )}
 
-        <div className="mt-auto flex items-end justify-between gap-3 border-t border-border/70 pt-3">
+        <div className="relative z-10 mt-auto flex items-end justify-between gap-3 border-t border-border/70 pt-3">
           <div className="min-w-0">
             {hasRealDiscount(product) && product.oldPrice !== undefined && (
               <div className="text-xs text-muted-foreground line-through">{formatCurrency(product.oldPrice)}</div>

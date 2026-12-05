@@ -39,10 +39,15 @@ function MarqueeItem({ confectioner }: MarqueeItemProps) {
   };
 
   return (
-    <button
-      type="button"
-      onClick={handleClick}
-      className="group relative shrink-0 w-[300px] sm:w-[340px] text-left"
+    // W3C: карточка-«ссылка» — a с transparent content model: внутри допустимы div и h3;
+    // button допускает только phrasing content
+    <a
+      href="#"
+      onClick={(e) => {
+        e.preventDefault();
+        handleClick();
+      }}
+      className="group relative block shrink-0 w-[300px] sm:w-[340px] text-left"
       aria-label={`Профиль кондитера: ${confectioner.businessName}`}
     >
       <div className="flex gap-3 items-center p-3 rounded-2xl border border-border bg-card/80 backdrop-blur-sm transition-all hover:border-primary/40 hover:shadow-md hover:bg-card">
@@ -107,7 +112,7 @@ function MarqueeItem({ confectioner }: MarqueeItemProps) {
           </div>
         )}
       </div>
-    </button>
+    </a>
   );
 }
 

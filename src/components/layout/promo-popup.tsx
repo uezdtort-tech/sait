@@ -200,16 +200,17 @@ export function PromoPopup() {
               onClick={handleCopyCode}
               className="w-full flex items-center justify-between p-3 border-2 border-dashed border-primary/40 rounded-lg bg-primary/5 hover:bg-primary/10 transition-colors"
             >
-              <div className="flex items-center gap-2">
+              {/* W3C: button допускает только phrasing content — span-контейнеры */}
+              <span className="flex items-center gap-2">
                 <Tag className="h-5 w-5 text-primary" />
-                <div className="text-left">
-                  <div className="text-xs text-muted-foreground">Промокод</div>
-                  <div className="font-mono font-bold text-lg text-primary">
+                <span className="text-left">
+                  <span className="text-xs text-muted-foreground block">Промокод</span>
+                  <span className="font-mono font-bold text-lg text-primary block">
                     {activePromo.promoCode}
-                  </div>
-                </div>
-              </div>
-              <div className="flex items-center gap-1 text-xs text-primary">
+                  </span>
+                </span>
+              </span>
+              <span className="flex items-center gap-1 text-xs text-primary">
                 {copiedCode === activePromo.promoCode ? (
                   <>
                     <Check className="h-4 w-4" />
@@ -221,7 +222,7 @@ export function PromoPopup() {
                     Копировать
                   </>
                 )}
-              </div>
+              </span>
             </button>
           )}
 

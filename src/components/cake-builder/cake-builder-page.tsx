@@ -1523,7 +1523,16 @@ function OptionCard({
         ? "border-primary bg-primary/5 shadow-sm"
         : "border-border hover:border-primary/40 hover:bg-accent/40"
     }`}>
-      <button onClick={onClick} className="w-full text-left">
+      {/* W3C: карточка-«ссылка» (transparent content model), а не button —
+          внутри div-контент; onClick с preventDefault сохраняет поведение выбора */}
+      <a
+        href="#"
+        onClick={(e) => {
+          e.preventDefault();
+          onClick();
+        }}
+        className="block w-full text-left"
+      >
         <div className="relative">
           {selected && (
             <div className="absolute top-0 right-0 h-5 w-5 rounded-full bg-primary flex items-center justify-center">
@@ -1532,7 +1541,7 @@ function OptionCard({
           )}
           {children}
         </div>
-      </button>
+      </a>
       {onDetail && (
         <button
           onClick={(e) => {

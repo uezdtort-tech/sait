@@ -279,6 +279,8 @@ export function ConfectionerProfilePage() {
           </TabsList>
 
           <TabsContent value="products" className="mt-6">
+            {/* W3C: h2 между h1 страницы и h3 карточек — без разрыва уровней заголовков */}
+            <h2 className="sr-only">Товары кондитера</h2>
             {productsList.length === 0 ? (
               <Card className="p-8 text-center text-muted-foreground">
                 У кондитера пока нет товаров в каталоге
@@ -340,10 +342,10 @@ export function ConfectionerProfilePage() {
             <div className="grid lg:grid-cols-2 gap-4">
               {/* Адрес */}
               <Card className="p-6">
-                <h3 className="font-display font-semibold mb-3 flex items-center gap-2">
+                <h2 className="font-display font-semibold mb-3 flex items-center gap-2">
                   <MapPin className="h-5 w-5 text-primary" />
                   Адрес кондитера
-                </h3>
+                </h2>
                 <div className="space-y-2 text-sm">
                   <div className="flex items-start gap-2">
                     <span className="text-muted-foreground min-w-[100px]">Регион:</span>
@@ -395,10 +397,10 @@ export function ConfectionerProfilePage() {
 
               {/* Зона доставки */}
               <Card className="p-6">
-                <h3 className="font-display font-semibold mb-3 flex items-center gap-2">
+                <h2 className="font-display font-semibold mb-3 flex items-center gap-2">
                   <Truck className="h-5 w-5 text-primary" />
                   Зона доставки
-                </h3>
+                </h2>
                 <div className="space-y-3 text-sm">
                   {confectioner.location.serviceRadiusKm && (
                     <div className="p-3 bg-primary/5 rounded-lg">
@@ -448,10 +450,10 @@ export function ConfectionerProfilePage() {
 
             {/* Визуализация зоны (упрощённая) */}
             <Card className="p-6 mt-4">
-              <h3 className="font-display font-semibold mb-3 flex items-center gap-2">
+              <h2 className="font-display font-semibold mb-3 flex items-center gap-2">
                 <MapPinned className="h-5 w-5 text-primary" />
                 Расположение на карте
-              </h3>
+              </h2>
               {confectioner.location.lat && confectioner.location.lng ? (
                 <div className="relative aspect-[2/1] rounded-lg overflow-hidden bg-gradient-to-br from-primary/5 to-accent/30 border border-border">
                   {/* Стилизованная карта */}
@@ -508,10 +510,10 @@ export function ConfectionerProfilePage() {
             <div className="grid lg:grid-cols-2 gap-4">
               {/* Юридический статус */}
               <Card className="p-6">
-                <h3 className="font-display font-semibold mb-3 flex items-center gap-2">
+                <h2 className="font-display font-semibold mb-3 flex items-center gap-2">
                   <Building2 className="h-5 w-5 text-primary" />
                   Юридический статус
-                </h3>
+                </h2>
                 <div className={`p-4 rounded-lg border ${legal.color} mb-4`}>
                   <div className="flex items-center gap-2 mb-1">
                     <span className="text-2xl">{legal.icon}</span>
@@ -547,10 +549,10 @@ export function ConfectionerProfilePage() {
 
               {/* Реквизиты */}
               <Card className="p-6">
-                <h3 className="font-display font-semibold mb-3 flex items-center gap-2">
+                <h2 className="font-display font-semibold mb-3 flex items-center gap-2">
                   <FileText className="h-5 w-5 text-primary" />
                   Реквизиты
-                </h3>
+                </h2>
                 <div className="space-y-2 text-sm">
                   {confectioner.legalInfo.inn && (
                     <Requisite label="ИНН" value={confectioner.legalInfo.inn} />
@@ -719,7 +721,7 @@ export function ConfectionerProfilePage() {
           <TabsContent value="about" className="mt-6">
             <div className="grid sm:grid-cols-2 gap-4">
               <Card className="p-6">
-                <h3 className="font-display font-semibold mb-3">Информация</h3>
+                <h2 className="font-display font-semibold mb-3">Информация</h2>
                 <div className="space-y-2 text-sm">
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Город:</span>
@@ -754,7 +756,7 @@ export function ConfectionerProfilePage() {
                 </div>
               </Card>
               <Card className="p-6">
-                <h3 className="font-display font-semibold mb-3">Статистика</h3>
+                <h2 className="font-display font-semibold mb-3">Статистика</h2>
                 <div className="grid grid-cols-2 gap-3">
                   <div className="text-center p-3 bg-muted/50 rounded-lg">
                     <TrendingUp className="h-5 w-5 mx-auto mb-1 text-primary" />

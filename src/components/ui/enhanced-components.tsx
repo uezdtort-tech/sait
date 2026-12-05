@@ -15,8 +15,8 @@ import {
 } from "@/components/ui/dialog";
 import {
   Popover,
+  PopoverAnchor,
   PopoverContent,
-  PopoverTrigger,
 } from "@/components/ui/popover";
 import {
   Search,
@@ -82,7 +82,8 @@ export function GlobalSearch() {
 
   return (
     <Popover open={open && focused && query.length >= 2} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
+      {/* W3C: Trigger asChild на div лепит type="button"+aria-haspopup — Anchor даёт позиционирование без лишних атрибутов */}
+      <PopoverAnchor asChild>
         <div className="relative flex-1 max-w-md">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
           <Input
@@ -118,7 +119,7 @@ export function GlobalSearch() {
             </button>
           )}
         </div>
-      </PopoverTrigger>
+      </PopoverAnchor>
       <PopoverContent className="w-96 p-0 max-h-96 overflow-y-auto" align="start">
         {hasResults ? (
           <div className="p-2">

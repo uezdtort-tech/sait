@@ -95,9 +95,10 @@ export function Footer() {
               className="flex items-center gap-2 mb-4"
             >
               <img src={brand.logoUrl ?? "/logo.png"} alt={siteConfig.name} className="h-12 w-12 rounded-full object-cover shadow-md ring-1 ring-white/15" />
-              <div className="text-left leading-tight">
-                <div className="logo-text text-lg text-[oklch(0.92_0.012_80)]">{siteConfig.name}</div>
-              </div>
+              {/* W3C: button допускает только phrasing content — span-контейнеры */}
+              <span className="text-left leading-tight">
+                <span className="logo-text text-lg text-[oklch(0.92_0.012_80)] block">{siteConfig.name}</span>
+              </span>
             </button>
             <p className="text-sm text-[oklch(0.70_0.02_65)] mb-4 max-w-xs">
               {siteConfig.description}

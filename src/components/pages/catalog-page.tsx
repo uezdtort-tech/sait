@@ -374,7 +374,7 @@ export function CatalogPage() {
     <div className="space-y-6">
       {/* Categories */}
       <div>
-        <h4 className="font-medium text-sm mb-3">Категории</h4>
+        <h3 className="font-medium text-sm mb-3">Категории</h3>
         <div className="space-y-1.5">
           <button
             onClick={() => setActiveCategory("all")}
@@ -409,7 +409,7 @@ export function CatalogPage() {
 
       {/* Price range */}
       <div>
-        <h4 className="font-medium text-sm mb-3">Цена</h4>
+        <h3 className="font-medium text-sm mb-3">Цена</h3>
         <div className="px-2">
           <Slider
             value={priceRange}
@@ -439,7 +439,7 @@ export function CatalogPage() {
 
       {/* Confectioners */}
       <div>
-        <h4 className="font-medium text-sm mb-3">Кондитеры</h4>
+        <h3 className="font-medium text-sm mb-3">Кондитеры</h3>
         <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
           {confectioners.map((c) => (
             <label
@@ -464,7 +464,7 @@ export function CatalogPage() {
 
       {/* Other filters */}
       <div>
-        <h4 className="font-medium text-sm mb-3">Дополнительно</h4>
+        <h3 className="font-medium text-sm mb-3">Дополнительно</h3>
         <label className="flex items-center gap-2 text-sm cursor-pointer mb-2">
           <Checkbox checked={onlyHit} onCheckedChange={(v) => setOnlyHit(!!v)} />
           Только хиты и популярные
@@ -489,7 +489,7 @@ export function CatalogPage() {
 
       {/* Повод (P2 §4) — только реальные слова каталога, счётчики из БД */}
       <div>
-        <h4 className="font-medium text-sm mb-3">Повод</h4>
+        <h3 className="font-medium text-sm mb-3">Повод</h3>
         <div className="flex flex-wrap gap-1">
           {(Object.keys(OCCASIONS) as OccasionKey[]).map((key) => {
             const count = occasionCounts[key] ?? 0;
@@ -518,7 +518,7 @@ export function CatalogPage() {
 
       {/* Порции (P2 §4 «Размер»: порции) — честный фильтр по известным данным */}
       <div>
-        <h4 className="font-medium text-sm mb-3">Порции</h4>
+        <h3 className="font-medium text-sm mb-3">Порции</h3>
         <div className="flex flex-wrap gap-1">
           {[0, 2, 10, 15, 20, 30].map((n) => (
             <button
@@ -542,7 +542,7 @@ export function CatalogPage() {
 
       {/* Ограничения (P2 §4) — из dietary_features/composition, не фиктивные */}
       <div>
-        <h4 className="font-medium text-sm mb-3">Ограничения</h4>
+        <h3 className="font-medium text-sm mb-3">Ограничения</h3>
         <div className="flex flex-wrap gap-1">
           {(Object.keys(ALLERGEN_GROUPS) as AllergenKey[]).map((key) => {
             const count = restrictionCounts[key] ?? 0;
@@ -573,7 +573,7 @@ export function CatalogPage() {
 
       {/* Taste/ingredients filter */}
       <div>
-        <h4 className="font-medium text-sm mb-3">Вкус / ингредиенты</h4>
+        <h3 className="font-medium text-sm mb-3">Вкус / ингредиенты</h3>
         <div className="flex flex-wrap gap-1">
           {["шоколад", "ягоды", "карамель", "орехи", "ваниль", "лимон", "мёд", "сгущёнка", "маракуйя", "красный бархат"].map((taste) => (
             <button
@@ -599,10 +599,10 @@ export function CatalogPage() {
 
       {/* Payment method filter */}
       <div>
-        <h4 className="font-medium text-sm mb-3 flex items-center gap-1.5">
+        <h3 className="font-medium text-sm mb-3 flex items-center gap-1.5">
           <CreditCard className="h-4 w-4" />
           Способ оплаты
-        </h4>
+        </h3>
         <div className="space-y-2">
           {([
             { id: "installment_0" as PaymentFilterOption, label: "💳 Беспроцентная рассрочка 0%", icon: "📅" },
@@ -822,10 +822,10 @@ export function CatalogPage() {
         {/* Sidebar — desktop filters */}
         <aside className="hidden lg:block">
           <Card className="p-4 sticky top-20">
-            <h3 className="font-semibold mb-4 flex items-center gap-2">
+            <h2 className="font-semibold mb-4 flex items-center gap-2">
               <SlidersHorizontal className="h-4 w-4" />
               Фильтры
-            </h3>
+            </h2>
             {FiltersContent}
           </Card>
         </aside>
@@ -852,7 +852,7 @@ export function CatalogPage() {
           ) : hasLoadError ? (
             <Card className="p-12 text-center" role="alert">
               <AlertTriangle className="h-10 w-10 mx-auto mb-3 text-destructive" />
-              <h3 className="font-semibold mb-1">Не удалось загрузить каталог</h3>
+              <h2 className="font-semibold mb-1">Не удалось загрузить каталог</h2>
               <p className="text-sm text-muted-foreground mb-4">
                 Сервис каталога недоступен. Попробуйте ещё раз.
               </p>
@@ -866,7 +866,7 @@ export function CatalogPage() {
               <div className="h-16 w-16 mx-auto mb-4 rounded-full bg-muted flex items-center justify-center">
                 <Cake className="h-8 w-8 text-muted-foreground" />
               </div>
-              <h3 className="font-semibold mb-1">Каталог пока пуст</h3>
+              <h2 className="font-semibold mb-1">Каталог пока пуст</h2>
               <p className="text-sm text-muted-foreground mb-4">
                 Кондитеры ещё не опубликовали товары — загляните позже.
               </p>
@@ -876,7 +876,7 @@ export function CatalogPage() {
               <div className="h-16 w-16 mx-auto mb-4 rounded-full bg-muted flex items-center justify-center">
                 <Search className="h-8 w-8 text-muted-foreground" />
               </div>
-              <h3 className="font-semibold mb-1">Ничего не найдено</h3>
+              <h2 className="font-semibold mb-1">Ничего не найдено</h2>
               <p className="text-sm text-muted-foreground mb-4">
                 Попробуйте изменить параметры поиска или фильтры
               </p>

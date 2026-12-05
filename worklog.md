@@ -11271,3 +11271,53 @@ notes: следующий релизный тег по политике — v2.0
   https://github.com/uezdtort-tech/sait/releases/tag/v2.0.0-alpha.8
 - notes: первый релиз с внешней аналитикой в CSP (Метрика/GTM/VK); следующий
   тег — v2.0.0-alpha.9 (кандидаты из gap-бэклога: депозиты, PDF-смета).
+
+## 2026-12-05 | w3c-validation-fixes | W3C-валидация: Markup + CSS
+
+- **Контекст**: владелец прогнал W3C Markup Validator и CSS Validator по
+  https://github.com/uezdtort-tech/sait (страница GitHub с README). 159
+  «ошибок» обоих отчётов — HTML/CSS самой платформы GitHub (data-href
+  theme-стили, @custom-media Primer, lang="en") — вне нашего кода и не
+  фиксируемы. Правильный шаг — прогнать те же сервисы по СВОЕМУ приложению
+  и вычистить реальные дефекты.
+- **Метод**: SSR-HTML главной → W3C Nu API (POST); гидратированный DOM вью
+  (главная/каталог/товар/профиль) через agent-browser eval → пофрагментная
+  валидация (payload >256KB отдаёт 502, всплывающие атрибуты — артефакты
+  захвата: без doctype, charset>1024B, framer-motion runtime-стили, Radix
+  aria-hidden на noscript при открытой модалке). CSS: авторский globals.css
+  (без tailwind-директив) по chunks ≤5KB через jigsaw GET text= (POST у
+  сервиса сломан: 500/520 при нагрузке).
+- **Было → стало (HTML, главная SSR)**: 70 errors / 52 info → **0 errors /
+  0 warnings**, info = 48×«trailing slash on void elements» (сериализация
+  meta/link самим Next.js, framework-level).
+- **Фиксы HTML** (контент-модель button = phrasing only):
+  - header.tsx: лого-кнопка div→span; мега-меню каталога и 3 dropdown-меню:
+    role="menuitem" кнопкам внутри role=menu; div→span в «Популярном».
+  - home-page.tsx: плитки категорий (2 блока ×3 div) и footer-бейдж → span;
+    5 секциям добавлены aria-label (a11y, info-гейт).
+  - footer.tsx: div→span в лого-кнопке.
+  - promo-popup.tsx: 5 div→span в кнопке промокода.
+  - enhanced-components.tsx: PopoverTrigger asChild→PopoverAnchor (Radix
+    лепил type="button"+aria-haspopup на div — invalid).
+  - confectioners-marquee.tsx: button→a href="#" +preventDefault (внутри
+    h3+div — transparent content model).
+  - video-feed.tsx: 3 круговых div→span в кнопках лайк/коммент/шер.
+  - cake-builder-page.tsx: OptionCard button→a +preventDefault.
+  - product-card.tsx: role="link"-контейнер с вложенными кнопками (WAI-
+    нарушение) → stretched-link паттерн (a absolute inset-0 z-0, кнопки
+    z-10 соседями); e2e-проверка: корзина +1, переход по карточке работает.
+  - catalog-page.tsx: Фильтры h3→h2, h4→h3 ×9 (разрыв уровней после h1).
+  - confectioner-profile-page.tsx: sr-only h2 «Товары кондитера», 7 h3→h2.
+- **CSS (jigsaw, css3svg)**: авторский globals.css — 8 chunks → **0 errors**,
+  113 warnings — все ожидаемые (55×«no color set» при var()-темах, vendor-
+  extensions: -webkit-backdrop-filter/scrollbar — нужны для Safari,
+  redefinition-каскад, @apply — Tailwind-директива, background-clip:text
+  «deprecated» — обязательный Safari-префикс, unprefixed рядом). Вендорский
+  бандл Tailwind 4 (oklch/@property/color-mix/@layer) — вне профиля W3C
+  CSS3 по дизайну (аналогично Primer в отчёте владельца), не фиксируем.
+- **Гарды**: tsc 0, lint 0 errors (13 pre-existing warnings), SSR Nu 0
+  errors, браузер: 0 console/page errors; клики: меню-категория→каталог,
+  marquee→профиль, карточка→товар, «В корзину»→badge 1.
+- **Пуш**: не выполнен — PAT не хранится на диске (политика) и потерян при
+  сжатии контекста; коммит локально готов, требуется свежий токен.
+notes: следующий тег по политике — v2.0.0-alpha.9 после зелёных CI+E2E.

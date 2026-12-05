@@ -554,7 +554,7 @@ export function HomePage() {
       <ConfectionersMarquee />
 
       {/* ===== ВИДЕО-ЛЕНТА (TikTok-style) + КАЛЕНДАРЬ ===== */}
-      <section className="container mx-auto px-4 py-6">
+      <section className="container mx-auto px-4 py-6" aria-label="Видео и календарь праздников">
         <div className="grid lg:grid-cols-[1fr_320px] gap-4">
           <div>
             <div className="flex items-center gap-2 mb-3">
@@ -583,7 +583,7 @@ export function HomePage() {
       </section>
 
       {/* ===== TRUST BANNER ===== */}
-      <section className="container mx-auto px-4">
+      <section className="container mx-auto px-4" aria-label="Наши гарантии">
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           {[
             {
@@ -672,19 +672,20 @@ export function HomePage() {
                 onClick={() => navigate("catalog", { category: cat.slug })}
                 className={`group w-full flex flex-col items-center gap-2.5 p-4 pt-5 rounded-2xl border border-border/60 hover:border-primary/40 hover:shadow-[var(--shadow-lift)] hover:-translate-y-1 transition-all h-full tile-tint-${(i % 8) + 1}`}
               >
-                <div className="h-14 w-14 rounded-2xl bg-white/70 dark:bg-white/10 shadow-sm flex items-center justify-center text-3xl group-hover:scale-110 group-hover:-rotate-6 transition-transform">
+                {/* W3C: button допускает только phrasing content — span-контейнеры */}
+                <span className="h-14 w-14 rounded-2xl bg-white/70 dark:bg-white/10 shadow-sm flex items-center justify-center text-3xl group-hover:scale-110 group-hover:-rotate-6 transition-transform">
                   {cat.icon}
-                </div>
-                <div className="text-sm font-semibold text-center leading-snug">{cat.name}</div>
+                </span>
+                <span className="text-sm font-semibold text-center leading-snug block">{cat.name}</span>
                 {/* Гидрация (ревизия 2026-11-29, follow-up): счётчик — волатильное
                     store-число (products в SSR-HTML из ISR-кэша ≠ гидратированный
                     стор) — именно он ломал гидрацию карточек категорий.
                     Гейт за statsMounted: SSR и первый рендер — без badge,
                     значение появляется после монтирования (как у stats выше). */}
                 {statsMounted && categoryCounts[cat.slug] > 0 && (
-                  <div className="text-[11px] font-medium text-muted-foreground bg-white/60 dark:bg-white/10 rounded-full px-2 py-0.5 tnum">
+                  <span className="text-[11px] font-medium text-muted-foreground bg-white/60 dark:bg-white/10 rounded-full px-2 py-0.5 tnum">
                     {categoryCounts[cat.slug]} товаров
-                  </div>
+                  </span>
                 )}
               </button>
             </motion.div>
@@ -743,14 +744,14 @@ export function HomePage() {
                       }}
                       className={`group w-full flex flex-col items-center gap-2.5 p-4 pt-5 rounded-2xl border border-border/60 hover:border-primary/40 hover:shadow-[var(--shadow-lift)] hover:-translate-y-1 transition-all h-full tile-tint-${(i % 8) + 1}`}
                     >
-                      <div className="h-14 w-14 rounded-2xl bg-white/70 dark:bg-white/10 shadow-sm flex items-center justify-center text-3xl group-hover:scale-110 group-hover:-rotate-6 transition-transform">
+                      <span className="h-14 w-14 rounded-2xl bg-white/70 dark:bg-white/10 shadow-sm flex items-center justify-center text-3xl group-hover:scale-110 group-hover:-rotate-6 transition-transform">
                         {cat.icon}
-                      </div>
-                      <div className="text-sm font-semibold text-center leading-snug">{cat.name}</div>
+                      </span>
+                      <span className="text-sm font-semibold text-center leading-snug block">{cat.name}</span>
                       {statsMounted && categoryCounts[cat.slug] > 0 && (
-                        <div className="text-[11px] font-medium text-muted-foreground bg-white/60 dark:bg-white/10 rounded-full px-2 py-0.5 tnum">
+                        <span className="text-[11px] font-medium text-muted-foreground bg-white/60 dark:bg-white/10 rounded-full px-2 py-0.5 tnum">
                           {categoryCounts[cat.slug]} товаров
-                        </div>
+                        </span>
                       )}
                     </button>
                   </motion.div>
@@ -1238,7 +1239,7 @@ export function HomePage() {
           переехали в стеклянную ленту внутри hero (см. HERO) */}
 
       {/* ===== TESTIMONIALS — реальные отзывы из БД (GET /api/reviews) ===== */}
-      <section className="container mx-auto px-4">
+      <section className="container mx-auto px-4" aria-label="Отзывы покупателей">
         <div className="text-center mb-12">
           <span className="small-caps inline-block text-xs font-semibold tracking-[0.2em] text-primary bg-primary/10 rounded-full px-4 py-1.5 mb-3">
             Проверенные отзывы
@@ -1329,7 +1330,7 @@ export function HomePage() {
       </section>
 
       {/* ===== RECENTLY VIEWED ===== */}
-      <section className="container mx-auto px-4">
+      <section className="container mx-auto px-4" aria-label="Недавно просмотренные">
         <RecentlyViewed />
       </section>
 
