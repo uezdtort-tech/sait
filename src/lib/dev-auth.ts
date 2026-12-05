@@ -117,3 +117,27 @@ export function findDevFallbackUser(
 export function isDevFallbackEnabled(): boolean {
   return !process.env.SUPABASE_SERVICE_ROLE_KEY && process.env.NODE_ENV !== "production";
 }
+
+/**
+ * Изолированный адаптер авторизации для E2E: включается только в тестовом
+ * процессе явным флагом. Не доступен в development/production и не влияет
+ * на реальную авторизацию пользователей.
+ */
+const E2E_DEMO_EMAILS = new Set([
+  "customer@demo.ru",
+  "confectioner@demo.ru",
+  "admin@demo.ru",
+  "support@demo.ru",
+  "decor@demo.ru",
+  "animator@demo.ru",
+]);
+
+export function isE2ETestAuthStubEnabled(): boolean {
+  return process.env.NODE_ENV === "test" && process.env.E2E_AUTH_STUB === "true";
+}
+
+export function isE2ETestDemoCredential(email: string, password: string): boolean {
+  return isE2ETestAuthStubEnabled() &&
+    E2E_DEMO_EMAILS.has(email.trim().toLowerCase()) &&
+    password === (process.env.E2E_AUTH_PASSWORD || "Demo123!");
+}
