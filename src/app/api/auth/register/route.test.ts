@@ -65,7 +65,7 @@ vi.mock("@/lib/supabase/admin", () => ({
             }),
           };
         case "user_roles":
-          return { upsert: userRolesUpsertMock };
+          return { upsert: userRolesUpsertMock, delete: () => ({ eq: profileDeleteEqMock }) };
         case "referrals":
           return { insert: referralsInsertMock };
         case "user_consent_events":
