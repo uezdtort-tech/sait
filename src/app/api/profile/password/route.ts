@@ -11,7 +11,9 @@
  * Docker-стека и ломал бы единый auth-контракт.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { getUserFromRequest, hashPassword, verifyPassword } from "@/lib/auth";
+import { getUserFromRequest } from "@/lib/auth";
+import { createClient } from "@supabase/supabase-js";
+import { resolveSupabaseServerUrl } from "@/lib/supabase/url";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
@@ -42,36 +44,28 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
     }
 
     // Шаг 1. Проверяем старый пароль против profiles.password_hash (bcrypt).
-    const { data: row, error: fetchError } = await supabaseAdmin
-      .from("profiles")
-      .select("password_hash")
-      .eq("id", user.id)
-      .single();
-
-    if (fetchError || !row) {
-      return NextResponse.json({ error: "Профиль не найден" }, { status: 404 });
+    const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+    if (!anonKey) return NextResponse.json({ error: "Сервис авторизации временно недоступен." }, { status: 503 });
+    const verifier = createClient(resolveSupabaseServerUrl(), anonKey, {
+      auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+    });
+    const { error: credentialError } = await verifier.auth.signInWithPassword({
+      email: user.email,
+      password: oldPassword,
+    });
+    if (credentialError) {
+      if (/invalid login credentials|invalid credentials/i.test(credentialError.message)) {
+        return NextResponse.json({ error: "Старый пароль неверен" }, { status: 403 });
+      }
+      return NextResponse.json({ error: "Не удалось проверить пароль через GoTrue." }, { status: 503 });
     }
-    if (!row.password_hash) {
-      // Аккаунт создан через внешний провайдер без локального пароля.
-      return NextResponse.json(
-        { error: "Пароль для аккаунта не задан. Используйте вход через провайдера." },
-        { status: 409 }
-      );
-    }
-    const oldOk = await verifyPassword(oldPassword, row.password_hash);
-    if (!oldOk) {
-      return NextResponse.json({ error: "Старый пароль неверен" }, { status: 403 });
-    }
-
-    // Шаг 2. Хешируем и сохраняем новый пароль.
-    const newHash = await hashPassword(newPassword);
-    const { error: updateError } = await supabaseAdmin
-      .from("profiles")
-      .update({ password_hash: newHash })
-      .eq("id", user.id);
+    const { error: updateError } = await supabaseAdmin.auth.admin.updateUserById(
+      user.id,
+      { password: newPassword }
+    );
     if (updateError) {
-      console.error("[profile/password] update error:", updateError.message);
-      return NextResponse.json({ error: "Не удалось сменить пароль", detail: updateError.message }, { status: 500 });
+      console.error("[profile/password] GoTrue update failed:", updateError.message);
+      return NextResponse.json({ error: "Не удалось сменить пароль через GoTrue." }, { status: 503 });
     }
 
     return NextResponse.json({ success: true });
