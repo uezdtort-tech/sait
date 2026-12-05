@@ -9,13 +9,8 @@
  *   5. Проверка чёрного списка (email + phone) в blacklist таблице
  *   6. Проверка организации через DaData (если accountType=legal и есть ИНН)
  *   7. Создание пользователя в Supabase Auth (admin.createUser с паролем);
- *      при НЕДОСТУПНОСТИ GoTrue (нет Supabase в окружении, 501-заглушка,
- *      сетевой сбой) — fallback: строка auth.users напрямую через pg-пул
- *      (пароль канонично хранит profiles.password_hash (bcrypt), логин
- *      от GoTrue не зависит) — во ВСЕХ окружениях, включая production.
- *      Исключение: определённые отказы GoTrue НЕ обходятся fallback'ом —
- *      «User already registered» → 409 (дубликат не создаётся; раньше
- *      это давало бесполезный 500 «Ошибка при создании профиля»).
+ *      GoTrue недоступен — fail-closed, локальные auth.users fallback-записи запрещены.
+ *      Пользователь остаётся неподтверждённым до перехода по ссылке из письма.
  *   8. Создание записи в profiles (с hash пароля, ролями, accountType, loyaltyLevel)
  *   9. Создание referral записи (реферальный код из имени + id)
  *  10. Генерация access + refresh JWT токенов (через @/lib/auth)
@@ -317,9 +312,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const userId = authData.user.id;
 
     // 8. Создание записи в profiles.
-    // UPSERT: триггер on_auth_user_created (реальный Supabase или auth.users
-    // stub выше) уже мог создать профиль — обновляем его нашим данными
-    // (password_hash, phone, account_type) вместо дублирования PK.
+    // UPSERT: триггер on_auth_user_created уже мог создать профиль —
+    // обновляем его данными регистрации вместо дублирования PK.
     const passwordHash = await hashPassword(password);
     const { data: profile, error: profileErr } = await supabaseAdmin
       .from("profiles")
@@ -381,6 +375,24 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       );
     }
 
+    // Send the real GoTrue signup confirmation through its configured SMTP.
+    // No application session is issued until the user follows this link.
+    const { error: confirmationError } = await supabaseAdmin.auth.resend({
+      type: "signup",
+      email: emailLower,
+      options: { emailRedirectTo: new URL("/login?confirmed=1", APP_URL).toString() },
+    });
+    if (confirmationError) {
+      console.error("[register] signup confirmation email failed:", confirmationError.message);
+      await supabaseAdmin.from("user_roles").delete().eq("user_id", userId);
+      await supabaseAdmin.from("profiles").delete().eq("id", userId);
+      await supabaseAdmin.auth.admin.deleteUser(userId);
+      return NextResponse.json(
+        { error: "Не удалось отправить письмо подтверждения. Попробуйте позже." },
+        { status: 503 }
+      );
+    }
+
     // 9.5. Фиксация отдельных согласий (152-ФЗ): ПД и условия обязательны,
     // рекламные сообщения — только при отдельном добровольном opt-in.
     const forwardedFor = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
@@ -431,13 +443,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       console.error("[register] consent journal insert error:", consentErr.message);
       if (authData?.user?.id) {
         await supabaseAdmin.auth.admin.deleteUser(authData.user.id);
-      } else if (authErr) {
-        try {
-          const { getPool } = await import("@/lib/postgrest/pool");
-          await getPool().query("DELETE FROM auth.users WHERE id = $1", [userId]);
-        } catch (cleanupError) {
-          console.error("[register] local auth rollback failed:", cleanupError);
-        }
       }
       await supabaseAdmin.from("user_roles").delete().eq("user_id", userId);
       await supabaseAdmin.from("profiles").delete().eq("id", userId);
@@ -470,24 +475,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       } catch (e: any) {
         console.warn("[register] post-create verification log failed:", e?.message);
       }
-    }
-
-    // Send the real GoTrue signup confirmation through its configured SMTP.
-    // No application session is issued until the user follows this link.
-    const { error: confirmationError } = await supabaseAdmin.auth.resend({
-      type: "signup",
-      email: emailLower,
-      options: { emailRedirectTo: new URL("/login?confirmed=1", APP_URL).toString() },
-    });
-    if (confirmationError) {
-      console.error("[register] signup confirmation email failed:", confirmationError.message);
-      await supabaseAdmin.from("user_roles").delete().eq("user_id", userId);
-      await supabaseAdmin.from("profiles").delete().eq("id", userId);
-      await supabaseAdmin.auth.admin.deleteUser(userId);
-      return NextResponse.json(
-        { error: "Не удалось отправить письмо подтверждения. Попробуйте позже." },
-        { status: 503 }
-      );
     }
 
     const safeUser: SanitizedUser = {
