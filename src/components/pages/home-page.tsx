@@ -174,9 +174,6 @@ export function HomePage() {
     ? new Set((liveConfectioners || []).map((c) => c.city).filter(Boolean)).size
     : 0;
 
-  const popularProducts = products.filter((p) => p.isPopular || p.isHit).slice(0, 8);
-  const newProducts = products.filter((p) => p.isNew).slice(0, 4);
-
   // Z-v20 (UX D4): счётчики категорий — из реального hydrated-стора,
   // а не из статического mock-значения CATEGORIES[].count
   const categoryCounts = useMemo(() => {
@@ -218,10 +215,24 @@ export function HomePage() {
   // монтирования: SSR и первый клиентский рендер показывают «—»/0 —
   // рассинхрона нет; после монтирования значения обновляются
   // (AnimatedCounter и так стартует с 0 при анимации).
+  // 2026-12-05 (прод-фикс): гейт распространён на СЕКЦИИ ТОВАРОВ. Наблюдение
+  // agent-browser: в dev-гидрацию могут приходить данные react-query до
+  // завершения гидрации (гонка «быстрый fetch vs медленная гидрация»); SSR
+  // рендерил skeleton «Загрузка популярных товаров», клиент — карточки →
+  // hydration mismatch → React регенерировал дерево → URL-sync page.tsx
+  // кикал SPA-view дашборда на home. Гейт делает первый клиентский рендер
+  // детерминированным (skeleton с обеих сторон) при любом тайминге.
   const [statsMounted, setStatsMounted] = useState(false);
   useEffect(() => {
     setStatsMounted(true);
   }, []);
+
+  const mountedProducts = statsMounted ? products : [];
+  const mountedPopular = mountedProducts.filter((p) => p.isPopular || p.isHit).slice(0, 8);
+  const mountedNew = mountedProducts.filter((p) => p.isNew).slice(0, 4);
+  const mountedIsLoading = !statsMounted || (livePending && products.length === 0);
+  const mountedHasError = statsMounted && liveError && products.length === 0;
+  const mountedCatalogEmpty = statsMounted && !livePending && !liveError && products.length === 0;
 
   return (
     <div className="space-y-20 pb-12">
@@ -750,7 +761,7 @@ export function HomePage() {
 
         {/* ZV31-017: честные состояния секции — skeleton / ошибка+retry /
             пустой каталог / данные (как в каталоге) */}
-        {isProductsLoading ? (
+        {mountedIsLoading ? (
           <div
             className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4"
             role="status"
@@ -767,7 +778,7 @@ export function HomePage() {
               </Card>
             ))}
           </div>
-        ) : hasProductsError ? (
+        ) : mountedHasError ? (
           <Card className="p-10 text-center" role="alert">
             <AlertTriangle className="h-10 w-10 mx-auto mb-3 text-destructive" />
             <h3 className="font-semibold mb-1">Не удалось загрузить товары</h3>
@@ -779,7 +790,7 @@ export function HomePage() {
               Повторить
             </Button>
           </Card>
-        ) : isCatalogEmpty ? (
+        ) : mountedCatalogEmpty ? (
           <Card className="p-12 text-center">
             <div className="h-16 w-16 mx-auto mb-4 rounded-full bg-muted flex items-center justify-center">
               <Cake className="h-8 w-8 text-muted-foreground" />
@@ -791,7 +802,7 @@ export function HomePage() {
           </Card>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-            {popularProducts.map((product) => (
+            {mountedPopular.map((product) => (
               <ProductCard key={product.id} product={product} />
             ))}
           </div>
@@ -954,7 +965,7 @@ export function HomePage() {
       <OrnamentDivider />
 
       {/* ===== NEW PRODUCTS ===== */}
-      {newProducts.length > 0 && (
+      {mountedNew.length > 0 && (
         <Reveal>
         <section className="relative overflow-hidden py-12 bg-secondary/40">
           <div className="container mx-auto px-4 relative">
@@ -974,7 +985,7 @@ export function HomePage() {
               </button>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-              {newProducts.map((p) => (
+              {mountedNew.map((p) => (
                 <ProductCard key={p.id} product={p} />
               ))}
             </div>

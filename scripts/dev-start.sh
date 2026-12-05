@@ -55,6 +55,16 @@ ensure_secret CRON_SECRET 24
 # Экспортируем секреты в окружение для дочерних процессов (чат-сервер)
 set -a; . ./.env 2>/dev/null || true; set +a
 ok "JWT-секреты консолидированы (Next API и чат-сервер используют один JWT_SECRET)"
+# Гвард рассинхрона (2026-12-05): process env из .env сильнее файла .env.local.
+# Если setup.mjs (--seed-only) запускался БЕЗ экспорта секретов из .env, он
+# подписал SUPABASE_*_KEY своим свежим JWT_SECRET — pgrst-прокси отклонит
+# подпись → role=anon → RLS → пустые выборки и 401 на логине.
+if [[ -f .env.local ]] && \
+   [[ "$(grep -E '^JWT_SECRET=' .env | head -1 | cut -d= -f2-)" != \
+      "$(grep -E '^JWT_SECRET=' .env.local | head -1 | cut -d= -f2-)" ]]; then
+  warn "JWT_SECRET в .env и .env.local различаются — process env (.env) побеждает."
+  warn "Переподпишите ключи: set -a; . ./.env; set +a; node scripts/db/setup.mjs --seed-only"
+fi
 
 # === Шаг 2. Локальный Supabase (если доступен) ==============================
 SUPABASE_AVAILABLE=0
