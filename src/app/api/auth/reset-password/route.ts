@@ -17,8 +17,7 @@
  *
  * Ответ об успехе: {success: true} — клиент ведёт пользователя на /login.
  *
- * Соответствие таблицам: password_reset_tokens (0091), profiles.password_hash,
- * refresh_tokens, audit_log.
+ * Соответствие таблицам: password_reset_tokens (0091), refresh_tokens, audit_log.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
