@@ -133,7 +133,9 @@ const E2E_DEMO_EMAILS = new Set([
 ]);
 
 export function isE2ETestAuthStubEnabled(): boolean {
-  return process.env.NODE_ENV === "test" && process.env.E2E_AUTH_STUB === "true";
+  return process.env.E2E_AUTH_STUB === "true" &&
+    process.env.CI === "true" &&
+    process.env.GITHUB_ACTIONS === "true";
 }
 
 export function isE2ETestDemoCredential(email: string, password: string): boolean {
