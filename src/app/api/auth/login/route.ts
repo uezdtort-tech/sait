@@ -240,63 +240,37 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     // 7. Без 2FA — выдать токены
 
-    // 7.a GoTrue-сессия (best effort): Supabase SSR API (/api/confectioner/*, дашборды)
-    // читают sb-* cookies через getSession(). Пароли GoTrue и profiles.password_hash
-    // совпадают, т.к. register создаёт пользователя в обоих хранилищах.
-    // Для GoTrue-only пользователей сессия уже получена на шаге 5 (goTrueAuthed).
-    if (!goTrueAuthed) {
-      try {
-        const ssr = await getSupabaseServer();
-        const { error: gtErr } = await ssr.auth.signInWithPassword({
-          email: emailLower,
-          password,
-        });
-        if (gtErr) {
-          // Email не подтверждён в GoTrue (register делает email_confirm: false для prod-флоу
-          // письма-подтверждения). Пароль уже проверен bcrypt по profiles выше — владелец
-          // учётных данных подтверждён, поэтому подтверждаем email через admin API и повторяем.
-          if (gtErr.message === "Email not confirmed") {
-            const { error: upErr } = await supabaseAdmin.auth.admin
-              .updateUserById(user.id, { email_confirm: true });
-            if (!upErr) {
-              await ssr.auth.signInWithPassword({ email: emailLower, password });
-            } else {
-              console.warn("[login] GoTrue email confirm update failed:", upErr.message);
-            }
-          } else if (
-            /invalid login credentials/i.test(gtErr.message) ||
-            /invalid credentials/i.test(gtErr.message)
-          ) {
-            // Пользователь зарегистрирован через fallback (cb42589): строка
-            // auth.users существует, но encrypted_password пуст — пароль канонично
-            // хранится в profiles.password_hash (bcrypt), который УЖЕ проверен выше.
-            // Лечим зеркало GoTrue: записываем проверенный пароль в GoTrue (admin API),
-            // после чего sb-* сессия (Supabase-SSR-роуты, Storage-аплоады) работает
-            // и для таких пользователей. Fail-safe: сбой — non-fatal, app-сессия
-            // выдаётся независимо.
-            const { error: healErr } = await supabaseAdmin.auth.admin
-              .updateUserById(user.id, { password });
-            if (healErr) {
-              console.warn(
-                "[login] GoTrue password sync failed (stub user):",
-                healErr.message,
-              );
-            } else {
-              await ssr.auth.signInWithPassword({ email: emailLower, password });
-            }
-          } else {
-            console.warn(
-              "[login] GoTrue signInWithPassword failed (legacy-only user?):",
-              gtErr.message,
-            );
-          }
+    // GoTrue is the sole source of authentication. A valid local bcrypt
+    // hash is not sufficient to issue an application session.
+    try {
+      const ssr = await getSupabaseServer();
+      const { error: gtErr } = await ssr.auth.signInWithPassword({
+        email: emailLower,
+        password,
+      });
+      if (gtErr) {
+        if (gtErr.message === "Email not confirmed") {
+          return NextResponse.json(
+            { error: "Подтвердите адрес электронной почты по ссылке из письма." },
+            { status: 403 }
+          );
         }
-      } catch (gtEx) {
-        console.warn(
-          "[login] GoTrue session skipped:",
-          gtEx instanceof Error ? gtEx.message : gtEx,
+        if (/invalid login credentials/i.test(gtErr.message) || /invalid credentials/i.test(gtErr.message)) {
+          return NextResponse.json({ error: "Неверный email или пароль" }, { status: 401 });
+        }
+        console.error("[login] GoTrue authentication failed:", gtErr.message);
+        return NextResponse.json(
+          { error: "Сервис авторизации временно недоступен. Попробуйте позже." },
+          { status: 503 }
         );
       }
+      goTrueAuthed = true;
+    } catch (gtEx) {
+      console.error("[login] GoTrue unavailable; refusing local-only session:", gtEx);
+      return NextResponse.json(
+        { error: "Сервис авторизации временно недоступен. Попробуйте позже." },
+        { status: 503 }
+      );
     }
 
     const tokenPayload = {
