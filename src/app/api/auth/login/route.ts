@@ -117,7 +117,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       .from("profiles")
       .select(
         `
-        id, email, name, phone, password_hash, is_blocked, blocked_reason,
+        id, email, name, phone, is_blocked, blocked_reason,
         account_type, city, bonus_balance, loyalty_level, is_verified, deleted_at,
         two_factor_enabled, two_factor_secret, last_login_at
       `
