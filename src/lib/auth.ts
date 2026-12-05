@@ -15,6 +15,7 @@
 import { SignJWT, jwtVerify, type JWTPayload } from "jose";
 import bcrypt from "bcryptjs";
 import { supabaseAdmin, isAdminConfigured } from "@/lib/supabase/admin";
+import { isE2ETestAuthStubEnabled } from "@/lib/dev-auth";
 
 // === КРИТИЧНО: секреты fail-closed ===
 //
@@ -301,7 +302,9 @@ export async function getUserFromRequest(request: Request): Promise<Authenticate
     // Enforce email verification for every protected request, including
     // already-issued app JWTs. This prevents a legacy cookie from bypassing
     // the new registration/login confirmation gate.
-    if (!isAdminConfigured()) {
+    if (isE2ETestAuthStubEnabled()) {
+      // JWT может быть выпущен только login-route для allowlist E2E demo accounts.
+    } else if (!isAdminConfigured()) {
       if (process.env.NODE_ENV === "production") {
         console.error("[auth] GoTrue is not configured in production; rejecting app session.");
         return null;
