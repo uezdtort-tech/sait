@@ -413,12 +413,33 @@ export function AuthModal() {
         user?: ApiUser;
         accessToken?: string;
         refreshToken?: string;
+        confirmationRequired?: boolean;
+        email?: string;
         error?: string;
       };
 
       if (!res.ok || data.error) {
         // Inline-ошибка от {error} ответа сервера (409 email/телефон занят, 403 блэклист, 400 валидация…)
         setRegisterError(data.error || `Не удалось зарегистрироваться (HTTP ${res.status})`);
+        return;
+      }
+
+      if (data.confirmationRequired) {
+        setAuthModalOpen(false);
+        toast.success("Проверьте электронную почту", {
+          description: `Мы отправили ссылку подтверждения на ${data.email || registerEmail.trim()}. После подтверждения войдите в аккаунт.`,
+          duration: 9000,
+        });
+        setRegisterName("");
+        setRegisterEmail("");
+        setRegisterPhone("");
+        setRegisterPassword("");
+        setCompanyName("");
+        setInn("");
+        setKpp("");
+        setOgrn("");
+        setLegalAddress("");
+        setCeoName("");
         return;
       }
 
