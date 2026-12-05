@@ -268,6 +268,7 @@ jobs:
           NODE_ENV: ${{ env.NODE_ENV }}
 
       - name: Run Playwright tests
+        id: playwright
         run: |
           # E2E_GREP передаётся через env (см. блок env ниже), а не текстуальной
           # github-подстановкой: расширение "$E2E_GREP" внутри bash-массива не
