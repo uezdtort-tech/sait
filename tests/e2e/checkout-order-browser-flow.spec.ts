@@ -1,0 +1,130 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const BASE_URL = process.env.E2E_BASE_URL || "http://127.0.0.1:3000";
+const DEMO_PASSWORD = process.env.E2E_AUTH_PASSWORD || "Demo123!";
+const CONFECTIONER_ID = "11111111-1111-4111-8111-111111111101";
+
+async function signIn(page: Page, email: string): Promise<void> {
+  await page.goto(`${BASE_URL}/login`);
+  await page.locator("#login-email").fill(email);
+  await page.locator("#login-password").fill(DEMO_PASSWORD);
+  const form = page.locator("form").filter({ has: page.locator("#login-email") });
+  await form.getByRole("button", { name: "Войти", exact: true }).click();
+  await expect(page).toHaveURL(/\/dashboard(?:[/?#]|$)/, { timeout: 20_000 });
+  const session = await page.evaluate(async () => {
+    const response = await fetch("/api/auth/session", { credentials: "include" });
+    return { status: response.status, body: await response.json() };
+  });
+  expect(session.status).toBe(200);
+  expect(session.body.user?.email).toBe(email);
+}
+
+test.describe("Сквозной заказ: покупатель → кабинет кондитера", () => {
+  test("покупатель оформляет заказ через интерфейс, кондитер подтверждает его в своём кабинете", async ({ browser }) => {
+    const context = await browser.newContext();
+    const buyerPage = await context.newPage();
+
+    await signIn(buyerPage, "customer@demo.ru");
+
+    // Берём опубликованный товар именно тестового кондитера из реального API,
+    // чтобы checkout и привязка заказа проверялись на данных текущего seed.
+    const productsResponse = await buyerPage.request.get(
+      `${BASE_URL}/api/products?confectionerId=${CONFECTIONER_ID}&limit=10&sort=popular`
+    );
+    expect(productsResponse.status()).toBe(200);
+    const productsBody = await productsResponse.json() as {
+      products?: Array<Record<string, unknown>>;
+    };
+    const source = productsBody.products?.find((item) =>
+      item.status === "published" &&
+      (item.confectioner_id === CONFECTIONER_ID ||
+        (item.confectioner as { id?: string } | null)?.id === CONFECTIONER_ID)
+    );
+    expect(source, "В seed должен быть опубликованный товар тестового кондитера").toBeTruthy();
+
+    const product = {
+      id: String(source!.id),
+      title: String(source!.title),
+      slug: String(source!.slug || source!.id),
+      description: String(source!.description || ""),
+      price: Number(source!.price),
+      category: "cakes",
+      images: Array.isArray(source!.images) ? source!.images : [],
+      confectionerId: CONFECTIONER_ID,
+      rating: Number(source!.rating_average || 0),
+      reviewsCount: Number(source!.reviews_count || 0),
+      available: true,
+    };
+    expect(product.price).toBeGreaterThan(0);
+
+    // Тест использует публичный dev-only store bridge, но все последующие
+    // действия выполняются через настоящие формы и кнопки интерфейса.
+    await buyerPage.evaluate((item) => {
+      const store = (window as unknown as {
+        useAppStore?: { getState: () => { addToCart: (p: unknown, c?: unknown, q?: number) => void } };
+      }).useAppStore;
+      if (!store) throw new Error("Dev E2E store bridge is unavailable");
+      store.getState().addToCart(item, undefined, 1);
+    }, product);
+
+    await buyerPage.goto(`${BASE_URL}/checkout`);
+    await expect(buyerPage.getByRole("heading", { name: "Оформление заказа" })).toBeVisible();
+
+    await buyerPage.locator("#checkout-recipient-name").fill("Тестовый покупатель");
+    await buyerPage.locator("#checkout-recipient-phone").fill("+7 999 123-45-67");
+    await buyerPage.getByRole("button", { name: /Самовывоз/ }).click();
+    await buyerPage.locator("#checkout-city").fill("Москва");
+    await buyerPage.getByRole("button", { name: "Продолжить", exact: true }).click();
+    await expect(buyerPage.getByRole("heading", { name: "Подтверждение заказа" })).toBeVisible();
+
+    const checkoutResponsePromise = buyerPage.waitForResponse((response) =>
+      response.url().includes("/api/checkout") && response.request().method() === "POST"
+    );
+    await buyerPage.getByRole("button", { name: /Оплатить/ }).click();
+    const checkoutResponse = await checkoutResponsePromise;
+    expect(checkoutResponse.status()).toBe(200);
+    const checkout = await checkoutResponse.json() as {
+      orderId: string;
+      orderNumber: string;
+      total: number;
+      isStub: boolean;
+      paymentUrl?: string;
+    };
+    expect(checkout.orderId).toBeTruthy();
+    expect(checkout.orderNumber).toMatch(/^UK-/);
+    expect(checkout.total).toBeGreaterThan(0);
+    expect(checkout.isStub).toBe(true);
+    await expect(buyerPage.getByRole("heading", { name: "Заказ оформлен!" })).toBeVisible();
+    await expect(buyerPage.getByText(checkout.orderNumber)).toBeVisible();
+
+    // Отдельная страница и отдельный browser context изолируют сессию продавца
+    // от покупателя; проверяем не API напрямую, а вкладку «Заказы» и действие.
+    const sellerContext = await browser.newContext();
+    const sellerPage = await sellerContext.newPage();
+    await signIn(sellerPage, "confectioner@demo.ru");
+    await sellerPage.getByRole("button", { name: "Заказы", exact: true }).click();
+
+    const orderCard = sellerPage.locator("div").filter({
+      hasText: checkout.orderNumber,
+    }).filter({ has: sellerPage.getByRole("button", { name: "Подтвердить" }) }).first();
+    await expect(orderCard).toBeVisible({ timeout: 20_000 });
+    await orderCard.getByRole("button", { name: "Подтвердить", exact: false }).click();
+
+    const statusResponse = await sellerPage.waitForResponse((response) =>
+      response.url().includes(`/api/orders/${checkout.orderId}`) &&
+      response.request().method() === "PATCH"
+    );
+    expect(statusResponse.status()).toBe(200);
+    await expect(sellerPage.getByText(checkout.orderNumber)).toBeVisible();
+
+    const verifiedOrder = await sellerPage.evaluate(async (orderId) => {
+      const response = await fetch(`/api/orders/${orderId}`, { credentials: "include" });
+      return { status: response.status, body: await response.json() };
+    }, checkout.orderId);
+    expect(verifiedOrder.status).toBe(200);
+    expect(verifiedOrder.body.order?.status || verifiedOrder.body.status).toBe("CONFIRMED");
+
+    await sellerContext.close();
+    await context.close();
+  });
+});
