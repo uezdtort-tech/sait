@@ -14,7 +14,7 @@
 //   • JwtPayload содержит только известные поля; дополнительные клеймы — через index.
 import { SignJWT, jwtVerify, type JWTPayload } from "jose";
 import bcrypt from "bcryptjs";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { supabaseAdmin, isAdminConfigured } from "@/lib/supabase/admin";
 
 // === КРИТИЧНО: секреты fail-closed ===
 //
@@ -296,6 +296,20 @@ export async function getUserFromRequest(request: Request): Promise<Authenticate
     if (!profile || profile.is_blocked === true || Boolean(profile.deleted_at)) {
       console.warn("[auth] profile missing, blocked or deleted; rejecting request:", userId);
       return null;
+    }
+
+    // Enforce email verification for every protected request, including
+    // already-issued app JWTs. This prevents a legacy cookie from bypassing
+    // the new registration/login confirmation gate.
+    if (isAdminConfigured()) {
+      const { data: authRecord, error: authRecordError } =
+        await supabaseAdmin.auth.admin.getUserById(userId);
+      if (authRecordError || !authRecord?.user?.email_confirmed_at) {
+        if (authRecordError) {
+          console.error("[auth] GoTrue verification lookup failed; rejecting request:", authRecordError.message);
+        }
+        return null;
+      }
     }
 
     // JWT claims не являются источником актуальных полномочий: роли могли
