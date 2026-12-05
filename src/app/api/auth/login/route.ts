@@ -193,7 +193,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // Переходный период (двойная auth-система): у пользователей, зарегистрированных
     // через SupabaseAuthModal (GoTrue signInWithSignUp), password_hash в profiles нет —
     // для них доверяем GoTrue signInWithPassword как источнику истины по паролю.
-    let goTrueAuthed = false;
     let isValid = false;
     if (user.password_hash) {
       isValid = await verifyPassword(password, user.password_hash);
@@ -206,7 +205,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         });
         if (!gtPreErr) {
           isValid = true;
-          goTrueAuthed = true;
         }
       } catch {
         // GoTrue недоступен — считаем пароль неверным (как и раньше)
@@ -283,7 +281,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           { status: 503 }
         );
       }
-      goTrueAuthed = true;
     } catch (gtEx) {
       console.error("[login] GoTrue unavailable; refusing local-only session:", gtEx);
       return NextResponse.json(
