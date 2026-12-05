@@ -11184,3 +11184,14 @@ Release:
   страницы. Проверено: 0 ошибок после перезагрузки.
 - **Гарды**: lint 0 errors (13 pre-existing warnings), vitest 1999/1999, /api/health ok.
 - notes: API-роут добавлен в публичную зону (GET, без auth; только чтение категорий и счётчиков).
+
+## 2026-12-05 | fonts-catalog-parity | Пуш, CI/E2E гейты и релиз v2.0.0-alpha.7
+
+- Пуш волны: 68120e33..45a01f35 (fonts-catalog-parity + software-versions-audit, токен от владельца).
+- **CI fail (45a01f35)**: единственная ошибка типов в vitest.setup.ts — TS2352 (каст globalThis →
+  Record<...> в strict). Локальный полный tsc в песочнице OOM-ится (1.4GB available), арбитр — CI-раннер.
+- Фикс acbad0a9: двойной каст через unknown. CI → **success** (run 47525201186).
+- E2E на 45a01f35 падал на том же TS2352 ("Build application"), а на acbad0a9 не триггерился
+  (vitest.setup.ts отсутствовал в paths e2e.yml) → paths дополнены vitest.setup.ts (push+PR);
+  ручной dispatch невозможен (токен без Actions:write — см. CB-CI-16 комментарий в workflow).
+- notes: урок — sandbox-написанные касты обязаны быть conservative (unknown-двойной каст).

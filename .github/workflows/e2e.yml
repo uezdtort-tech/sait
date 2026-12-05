@@ -63,6 +63,10 @@ on:
       - "src/lib/**"
       - "src/proxy.ts"
       - "src/middleware.test.ts"
+      # 2026-12-05: vitest.setup.ts — общая тестовая среда (webstorage-шим и
+      # т.п.) влияет на Vitest-объективно и не должна обходить E2E-гейт;
+      # правка самого workflow также триггерит прогон (CB-CI-16)
+      - "vitest.setup.ts"
       - "src/lib/postgrest/**"
       - "tests/e2e/**"
       - "playwright.config.ts"
