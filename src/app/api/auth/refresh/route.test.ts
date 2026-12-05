@@ -52,6 +52,7 @@ vi.mock("@/lib/auth", () => ({
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({
+  isAdminConfigured: () => false,
   supabaseAdmin: {
     from: (table: string) => {
       const api: Record<string, unknown> = {};
