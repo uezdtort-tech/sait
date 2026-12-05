@@ -190,6 +190,17 @@ export function AuthModal() {
 
   // Согласия не должны сохраняться между разными открытиями окна авторизации.
   useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("confirmed") === "1") {
+      toast.success("Электронная почта подтверждена", {
+        description: "Теперь можно войти в аккаунт.",
+      });
+      url.searchParams.delete("confirmed");
+      window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+    }
+  }, []);
+
+  useEffect(() => {
     if (!authModalOpen) {
       setOauthConsentPd(false);
       setOauthConsentTerms(false);
