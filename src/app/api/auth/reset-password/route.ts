@@ -8,8 +8,7 @@
  *      единый ответ 400 «Ссылка недействительна или истекла» (без деталей,
  *      чтобы не помогать перебору).
  *   3. Профиль: должен существовать, не быть удалённым или заблокированным.
- *   4. Новый пароль: bcrypt(cost 10) → profiles.password_hash (тот же механизм,
- *      что /api/profile/password и /api/auth/register).
+ *   4. Новый пароль устанавливается в GoTrue; profiles не хранит отдельную копию.
  *   5. Отзыв refresh-токенов пользователя (refresh_tokens.revokedAt = now) —
  *      украденная «сессия обновления» перестаёт жить. Текущий access-JWT
  *      доживает свой короткий срок (стандартное поведение, как при смене
@@ -23,7 +22,6 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { hashPassword } from "@/lib/auth";
 import { consumeResetToken } from "@/lib/auth-reset";
 import { safeJsonBody } from "@/lib/http-helpers";
 
@@ -88,14 +86,23 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }
 
     // 4. Новый bcrypt-хэш → profiles.password_hash
-    const newHash = await hashPassword(newPassword);
-    const { error: updateError } = await supabaseAdmin
-      .from("profiles")
-      .update({ password_hash: newHash, updated_at: new Date().toISOString() })
-      .eq("id", userId);
+    const { error: updateError } = await supabaseAdmin.auth.admin.updateUserById(
+      userId,
+      { password: newPassword }
+    );
     if (updateError) {
-      console.error("[reset-password] password update failed:", updateError.message);
-      return NextResponse.json({ error: "Не удалось сохранить новый пароль" }, { status: 500 });
+      console.error("[reset-password] GoTrue password update failed:", updateError.message);
+      return NextResponse.json(
+        { error: "Не удалось сохранить новый пароль в сервисе авторизации." },
+        { status: 503 }
+      );
+    }
+    const { error: profileUpdateError } = await supabaseAdmin
+      .from("profiles")
+      .update({ updated_at: new Date().toISOString() })
+      .eq("id", userId);
+    if (profileUpdateError) {
+      console.warn("[reset-password] profile timestamp update failed:", profileUpdateError.message);
     }
 
     // 5. Отзыв refresh-токенов пользователя (колонки camelCase — app-JWT система)
