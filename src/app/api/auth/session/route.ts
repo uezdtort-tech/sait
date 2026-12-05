@@ -5,7 +5,7 @@ import {
   SESSION_COOKIE,
   clearSessionCookies,
 } from "@/lib/session-cookies";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { supabaseAdmin, isAdminConfigured } from "@/lib/supabase/admin";
 
 /**
  * GET /api/auth/session — проверка текущей сессии (единый контракт).
@@ -42,6 +42,32 @@ async function resolveAppTokenUser(token: string): Promise<NextResponse | null> 
   const payload = (await verifyAccessToken(token)) as JwtPayload | null;
   const userId = payload?.userId || (payload as { sub?: string } | null)?.sub;
   if (!payload || !userId) return null;
+
+  // Проверяем старые app-JWT через GoTrue: неподтверждённая почта или
+  // недоступный production Auth не должны сохранять авторизованный UI.
+  if (!isAdminConfigured()) {
+    if (process.env.NODE_ENV === "production") {
+      return clearSessionCookies(NextResponse.json(
+        { error: "Сервис авторизации временно недоступен." },
+        { status: 503 }
+      ));
+    }
+  } else {
+    const { data: authRecord, error: authRecordError } =
+      await supabaseAdmin.auth.admin.getUserById(userId);
+    if (authRecordError || !authRecord?.user) {
+      return clearSessionCookies(NextResponse.json(
+        { error: "Не удалось проверить состояние аккаунта." },
+        { status: 503 }
+      ));
+    }
+    if (!authRecord.user.email_confirmed_at) {
+      return clearSessionCookies(NextResponse.json(
+        { code: "EMAIL_NOT_CONFIRMED", error: "Подтвердите адрес электронной почты." },
+        { status: 403 }
+      ));
+    }
+  }
 
   let displayName =
     (payload as { name?: string }).name ||
