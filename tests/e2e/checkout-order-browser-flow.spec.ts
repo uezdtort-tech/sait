@@ -97,6 +97,19 @@ test.describe("Сквозной заказ: покупатель → кабин�
     await expect(buyerPage.getByRole("heading", { name: "Заказ оформлен!" })).toBeVisible();
     await expect(buyerPage.getByText(checkout.orderNumber)).toBeVisible();
 
+    const buyerOrderBefore = await buyerPage.evaluate(async (orderId) => {
+      const response = await fetch(`/api/orders/${orderId}`, { credentials: "include" });
+      return { status: response.status, body: await response.json() };
+    }, checkout.orderId);
+    expect(buyerOrderBefore.status).toBe(200);
+    expect(buyerOrderBefore.body.order.status).toBe("PENDING");
+    const payment = Array.isArray(buyerOrderBefore.body.order.payment)
+      ? buyerOrderBefore.body.order.payment[0]
+      : buyerOrderBefore.body.order.payment;
+    expect(payment).toBeTruthy();
+    expect(Number(payment.amount)).toBeCloseTo(checkout.total, 2);
+    expect(payment.status).toBe("pending");
+
     // Отдельная страница и отдельный browser context изолируют сессию продавца
     // от покупателя; проверяем не API напрямую, а вкладку «Заказы» и действие.
     const sellerContext = await browser.newContext();
@@ -123,6 +136,13 @@ test.describe("Сквозной заказ: покупатель → кабин�
     }, checkout.orderId);
     expect(verifiedOrder.status).toBe(200);
     expect(verifiedOrder.body.order?.status || verifiedOrder.body.status).toBe("CONFIRMED");
+
+    const buyerOrderAfter = await buyerPage.evaluate(async (orderId) => {
+      const response = await fetch(`/api/orders/${orderId}`, { credentials: "include" });
+      return { status: response.status, body: await response.json() };
+    }, checkout.orderId);
+    expect(buyerOrderAfter.status).toBe(200);
+    expect(buyerOrderAfter.body.order.status).toBe("CONFIRMED");
 
     await sellerContext.close();
     await context.close();
