@@ -171,6 +171,8 @@ export function AuthModal() {
   // Ошибка/загрузка реального API регистрации (inline-ошибка из {error})
   const [registerError, setRegisterError] = useState<string | null>(null);
   const [registering, setRegistering] = useState(false);
+  const [emailConfirmationPending, setEmailConfirmationPending] = useState(false);
+  const [resendingConfirmation, setResendingConfirmation] = useState(false);
   // Юрлицо
   const [legalType, setLegalType] = useState<string>("OOO");
   const [companyName, setCompanyName] = useState("");
@@ -227,9 +229,17 @@ export function AuthModal() {
         tfaRequired?: boolean;
         message?: string;
         error?: string;
+        code?: string;
       };
 
       if (!res.ok || data.error) {
+        if (data.code === "EMAIL_NOT_CONFIRMED") {
+          setEmailConfirmationPending(true);
+          toast.error("Подтвердите электронную почту", {
+            description: data.error || "Перейдите по ссылке из письма.",
+          });
+          return;
+        }
         toast.error("Ошибка входа", { description: data.error || "Неверный email или пароль" });
         return;
       }
@@ -265,6 +275,40 @@ export function AuthModal() {
       toast.error("Ошибка входа", {
         description: "Сервер недоступен. Попробуйте ещё раз.",
       });
+    }
+  };
+
+  const handleResendConfirmation = async () => {
+    const value = email.trim();
+    if (!value || !value.includes("@")) {
+      toast.error("Сначала укажите email, на который зарегистрирован аккаунт.");
+      return;
+    }
+    setResendingConfirmation(true);
+    try {
+      const response = await fetch("/api/auth/resend-confirmation", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: value }),
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        success?: boolean;
+        message?: string;
+        error?: string;
+      };
+      if (!response.ok) {
+        toast.error("Не удалось отправить письмо", {
+          description: data.error || "Попробуйте позже.",
+        });
+        return;
+      }
+      toast.success("Запрос на повторную отправку принят", {
+        description: data.message || "Проверьте почту и папку «Спам».",
+      });
+    } catch {
+      toast.error("Сервис временно недоступен. Попробуйте позже.");
+    } finally {
+      setResendingConfirmation(false);
     }
   };
 
@@ -557,7 +601,10 @@ export function AuthModal() {
                     type="email"
                     placeholder="your@email.ru"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      setEmailConfirmationPending(false);
+                    }}
                     required
                   />
                 </div>
@@ -588,6 +635,17 @@ export function AuthModal() {
               <Button type="submit" className="w-full">
                 Войти
               </Button>
+              {emailConfirmationPending && loginMethod === "email" && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  disabled={resendingConfirmation}
+                  onClick={handleResendConfirmation}
+                >
+                  {resendingConfirmation ? "Отправляем письмо..." : "Отправить письмо подтверждения повторно"}
+                </Button>
+              )}
               {/* Восстановление пароля — открывает отдельный диалог */}
               <button
                 type="button"
