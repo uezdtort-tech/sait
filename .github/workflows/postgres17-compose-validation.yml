@@ -38,7 +38,7 @@ jobs:
       ENCRYPTOR_KEY: 0123456789abcdef0123456789abcdef
       SECRET_KEY_BASE: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Проверить доступность Docker Compose
         run: docker compose version
       - name: Проверить объединённую конфигурацию Supabase + PG17
