@@ -443,37 +443,8 @@ export function AuthModal() {
         return;
       }
 
-      // Автовход: register не ставит cookie-сессию — логинимся теми же
-      // креденшелами через POST /api/auth/login (он выпускает cd_session/cd_refresh).
-      const loginRes = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: registerEmail.trim(), password: registerPassword }),
-      });
-      const loginData = (await loginRes.json().catch(() => ({}))) as {
-        user?: ApiUser;
-        accessToken?: string;
-        error?: string;
-      };
-
-      if (loginRes.ok && loginData.user && !loginData.error) {
-        setStoredAccessToken(loginData.accessToken);
-        const storeUser = mapApiUserToStoreUser(loginData.user, registerRole);
-        setSupabaseUser(storeUser); // также закрывает модалку (authModalOpen → false)
-        toast.success("Регистрация успешна!", {
-          description:
-            accountType === "legal"
-              ? `Организация ${companyName} зарегистрирована. Добро пожаловать, ${storeUser.name}!`
-              : `Добро пожаловать, ${storeUser.name}!`,
-        });
-      } else {
-        // Регистрация прошла, автовход не удался — не теряем успех,
-        // закрываем модалку и просим войти вручную.
-        setAuthModalOpen(false);
-        toast.success("Регистрация успешна!", {
-          description: "Войдите под своим email и паролем.",
-        });
-      }
+      setRegisterError("Регистрация завершилась без подтверждения почты. Повторите отправку письма или обратитесь в поддержку.");
+      return;
 
       // Сброс формы
       setRegisterName("");
