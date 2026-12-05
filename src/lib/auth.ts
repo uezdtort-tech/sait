@@ -301,13 +301,21 @@ export async function getUserFromRequest(request: Request): Promise<Authenticate
     // Enforce email verification for every protected request, including
     // already-issued app JWTs. This prevents a legacy cookie from bypassing
     // the new registration/login confirmation gate.
-    if (typeof isAdminConfigured === "function" && isAdminConfigured()) {
+    if (!isAdminConfigured()) {
+      if (process.env.NODE_ENV === "production") {
+        console.error("[auth] GoTrue is not configured in production; rejecting app session.");
+        return null;
+      }
+    } else {
       const { data: authRecord, error: authRecordError } =
         await supabaseAdmin.auth.admin.getUserById(userId);
-      if (authRecordError || !authRecord?.user?.email_confirmed_at) {
+      if (authRecordError || !authRecord?.user) {
         if (authRecordError) {
           console.error("[auth] GoTrue verification lookup failed; rejecting request:", authRecordError.message);
         }
+        return null;
+      }
+      if (!authRecord.user.email_confirmed_at) {
         return null;
       }
     }
