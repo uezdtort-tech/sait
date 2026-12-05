@@ -170,6 +170,12 @@ const SCRIPT_SOURCES = [
   ...(IS_DEV_RUNTIME ? ["'unsafe-eval'"] : []),
   "https://yookassa.ru",
   "https://*.yoomoney.ru",
+  // Z-analytics (2026-12): внешние счётчики аналитики — Яндекс Метрика (tag.js),
+  // VK Pixel (openapi.js), Google Tag Manager (gtm.js). Сами события уходят
+  // через connect-src https:* (уже разрешён) и img-src https:* (пиксели).
+  "https://mc.yandex.ru",
+  "https://vk.com",
+  "https://www.googletagmanager.com",
 ];
 
 export async function middleware(request: NextRequest) {
@@ -308,7 +314,8 @@ export async function proxy(request: NextRequest) {
         `img-src ${["'self'", "data:", "blob:", ...DEV_SUPABASE_HOSTS, "https:", "https://images.unsplash.com", "https://i.pravatar.cc"].join(" ")}`,
         "media-src 'self' data: blob:",
         `connect-src ${["'self'", ...DEV_SUPABASE_HOSTS, "https:", "wss:", "ws:"].join(" ")}`,
-        "frame-src 'self' https://www.google.com",
+        // GTM noscript-fallback (ns.html iframe) + reCAPTCHA от google.com
+        "frame-src 'self' https://www.google.com https://www.googletagmanager.com",
         `frame-ancestors ${ALLOWED_FRAME_ANCESTORS.join(" ")}`,
         "form-action 'self' https://yookassa.ru https://*.yoomoney.ru",
         "base-uri 'self'",

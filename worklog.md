@@ -11195,3 +11195,68 @@ Release:
   (vitest.setup.ts отсутствовал в paths e2e.yml) → paths дополнены vitest.setup.ts (push+PR);
   ручной dispatch невозможен (токен без Actions:write — см. CB-CI-16 комментарий в workflow).
 - notes: урок — sandbox-написанные касты обязаны быть conservative (unknown-двойной каст).
+
+## 2026-12-05 | analytics-and-clients | Аналитика (Метрика/GTM/VK) + CRM «Клиенты» + ICS-фид
+
+Указание владельца: подключить Яндекс Метрику 111432662, VK ID 882408489,
+GTM-NBFSHZG5; проанализировать cakeledger.com и создать СВОИ недостающие
+сервисы (копирование запрещено); по окончании — пуш.
+
+**Аналитика (Z-analytics)**:
+- layout.tsx: Метрика теперь включена по умолчанию (env пуст → раньше счётчик
+  вообще не рендерился); добавлены GTM (dataLayer+gtm.js, noscript-fallback
+  ns.html) и VK Pixel (openapi.js → VK.Retargeting.Init("882408489")+Hit).
+  Idы через env-оверрайды (NEXT_PUBLIC_GTM_ID / NEXT_PUBLIC_VK_PIXEL_ID).
+- src/lib/analytics.ts — единая шина событий trackAnalytics() (ym reachGoal +
+  dataLayer + VK.Retargeting.Event), для нового кода.
+- CSP (proxy.ts + next.config.ts синхронно): script-src += mc.yandex.ru, vk.com,
+  www.googletagmanager.com; frame-src += googletagmanager (noscript-fallback).
+  connect-src/img-src уже пропускали https:*.
+- Верифицировано браузерно: window.ym=function, dataLayer=3 записи, VK=object,
+  3 script-тега на месте; 0 CSP-нарушений, 0 page errors.
+- middleware.test.ts +1 тест (33/33): CSP пропускает все три счётчика.
+
+**Gap-матрица cakeledger.com (агент-анализ, ~27 функций в featureList)**:
+уже есть у нас: калькуляция (cost-analysis/recipes), квоты/счета (B2B quotes),
+календарь (availability/holidays/manager), AI-инсайты (assistant+predictions),
+склад/поставщики, команда/RBAC, маркетплейс. НЕТ: внешняя синхронизация
+календаря, тренды клиентов. Именно их реализуем своими силами.
+
+**Сервис 1 — Z-clients «Клиенты» (CRM-lite)**:
+- API GET /api/confectioner/customer-insights (role CONFECTIONER): summary
+  (всего/повторные/новые за 30д/средний чек/удержание/выручка) + топ-100 по
+  LTV (ordersCount, totalSpent, avgCheck, cancelled, first/last).
+- UI вкладка «Клиенты» в кабинете кондитера (confectioner-dashboard-v2 TABS):
+  SidebarStat-сводка + список клиентов (аватар, бейдж «постоянный», отмены,
+  LTV/заказы/средний) max-h-96 scroll.
+
+**Сервис 2 — Z-calendar «ICS-фид расписания»**:
+- src/lib/calendar-feed.ts: stateless HMAC-токен фида (HMAC-SHA256(userId,
+  secret).hex[:32]; secret fail-closed JWT/AUTH → SERVICE_ROLE → DATABASE_URL),
+  constant-time verify, RFC 5545 escape/datetime. Без таблиц и миграций.
+- GET /api/confectioner/calendar-feed (auth) → feedUrl/absoluteUrl(из APP_URL)/
+  googleUrl/eventCount(±2 мес).
+- GET /api/confectioner/calendar-feed.ics?u&t (публично, по HMAC) → text/calendar
+  RFC 5545: события доставки заказов (время из delivery_time, дефолт 10:00),
+  SUMMARY с именем клиента, DESCRIPTION статус+сумма, отменённые исключены.
+  Приватные данные (адрес/телефон/состав) в фид НЕ отдаются.
+- UI: карточка «Календарь заказов — синхронизация» во вкладке «Клиенты»:
+  копирование ссылки (toast подтверждён), «Добавить в Google Календарь»,
+  «Скачать .ics», предупреждение о персональности ссылки.
+
+**Баги по пути**:
+- orders.confectioner_id = profiles.id (uuid), а confectioners.id — legacy
+  «c0» (text): фикс на user.id (как в use-dashboards.ts v2).
+- pgrst-шим: in./or.-фильтры молча пусты → точечные eq-запросы (Promise.all).
+- PG-drift: profiles.avatar не существует → avatar_url.
+- customer_id NULL у legacy-заказов → fallback user_id.
+
+**Демо-данные**: 5 заказов (DEMO-2026-001..005) для кондитера ...101 через
+SQL (dev-sandbox, git не затронут) — клиенты customer@demo.ru (3 заказа,
+«постоянный») и support@demo.ru (2), delivery 2026-10..2027-01 для ICS.
+
+**Гарды**: lint 0 errors (13 pre-existing warnings), tsc 0, vitest
+154 файла / 2000/2000, browser-верификация вкладки (summary, список, кнопки,
+тост, href-ы) и ICS-фид curl'ом (CORRECT RFC-вывод, X-WR-CALNAME из
+businessName). Скриншот: logs/agent/shot-clients-tab.png (ignored).
+notes: следующий релизный тег по политике — v2.0.0-alpha.8 (после зелёных CI+E2E).

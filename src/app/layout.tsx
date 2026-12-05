@@ -77,8 +77,14 @@ const geistMono = Geist_Mono({
 });
 
 // Идентификатор счётчика Яндекс.Метрики — тот же, что в lib/yandex-metrika.ts.
-// Пустая строка отключает счётчик (локальная разработка без аналитики).
-const METRIKA_ID = process.env.NEXT_PUBLIC_YANDEX_METRIKA_ID || "";
+// Z-analytics (2026-12, указание владельца): id 111432662 задан как ДЕФОЛТ —
+// раньше env по умолчанию был пуст и счётчик вообще не рендерился.
+// Пустая строка в env (NEXT_PUBLIC_YANDEX_METRIKA_ID="") по-прежнему отключает счётчик.
+const METRIKA_ID = process.env.NEXT_PUBLIC_YANDEX_METRIKA_ID || "111432662";
+// GTM-контейнер Google Analytics 4 (указание владельца, 2026-12).
+const GTM_ID = process.env.NEXT_PUBLIC_GTM_ID || "GTM-NBFSHZG5";
+// VK Pixel (ретаргетинг) (указание владельца, 2026-12).
+const VK_PIXEL_ID = process.env.NEXT_PUBLIC_VK_PIXEL_ID || "882408489";
 
 export const metadata: Metadata = {
   // SEO: единый источник абсолютного URL — src/lib/app-url.ts.
@@ -181,6 +187,55 @@ export default function RootLayout({
                   alt=""
                 />
               </div>
+            </noscript>
+          </>
+        )}
+
+        {/* Google Tag Manager (GTM-NBFSHZG5) — контейнер GA4. Стандартный
+            сниппет: инициализация dataLayer + загрузка gtm.js. Noscript-фрейм
+            покрыт CSP frame-src (www.googletagmanager.com). */}
+        {GTM_ID && (
+          <>
+            <Script id="google-tag-manager" strategy="afterInteractive">
+              {`
+                (function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+                new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+                j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;
+                j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;
+                f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer','${GTM_ID}');
+              `}
+            </Script>
+            <noscript>
+              <iframe
+                src={`https://www.googletagmanager.com/ns.html?id=${GTM_ID}`}
+                height="0"
+                width="0"
+                style={{ display: "none", visibility: "hidden" }}
+                title="Google Tag Manager"
+              />
+            </noscript>
+          </>
+        )}
+
+        {/* VK Pixel (882408489) — ретаргетинг ВКонтакте. Стандартный сниппет
+            openapi.js → VK.Retargeting.Init + стартовый Hit. Noscript-пиксель
+            vk.com/rtrg покрыт img-src https:. */}
+        {VK_PIXEL_ID && (
+          <>
+            <Script id="vk-pixel" strategy="afterInteractive">
+              {`
+                !function(){var t=document.createElement("script");t.type="text/javascript";
+                t.async=!0;t.src="https://vk.com/js/api/openapi.js?169";
+                t.onload=function(){VK.Retargeting.Init("${VK_PIXEL_ID}");VK.Retargeting.Hit();
+                };document.head.appendChild(t)}();
+              `}
+            </Script>
+            <noscript>
+              <img
+                src={`https://vk.com/rtrg?p=${VK_PIXEL_ID}`}
+                style={{ position: "fixed", left: "-999px" }}
+                alt=""
+              />
             </noscript>
           </>
         )}

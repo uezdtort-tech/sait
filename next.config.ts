@@ -126,6 +126,12 @@ const nextConfig: NextConfig = {
       ...(IS_PROD ? [] : ["'unsafe-eval'"]),
       "https://yookassa.ru",
       "https://*.yoomoney.ru",
+      // Z-analytics (2026-12): счётчики аналитики — Яндекс Метрика (tag.js),
+      // VK Pixel (openapi.js), Google Tag Manager (gtm.js). Синхронно с
+      // src/proxy.ts (headers() и proxy() задают одинаковый CSP).
+      "https://mc.yandex.ru",
+      "https://vk.com",
+      "https://www.googletagmanager.com",
     ];
     const csp = [
       "default-src 'self'",
@@ -142,8 +148,8 @@ const nextConfig: NextConfig = {
       `media-src 'self' data: blob:`,
       // WebSocket (Socket.IO чат) + fetch к API
       `connect-src ${["'self'", ...DEV_SUPABASE_HOSTS, "https:", "wss:", "ws:"].join(" ")}`,
-      // iframe — только свои (+ preview-платформа в dev)
-      `frame-src 'self' https://www.google.com`,
+      // iframe — свои + reCAPTCHA google.com + GTM noscript-fallback (ns.html)
+      `frame-src 'self' https://www.google.com https://www.googletagmanager.com`,
       `frame-ancestors ${FRAME_ANCESTORS.join(" ")}`,
       // Запрещаем<object>, <embed> (Flash и т.п.)
       `object-src 'none'`,

@@ -248,6 +248,21 @@ describe('CSRF middleware', () => {
       expect(csp).toContain('frame-ancestors *')
     })
 
+    it('sets CSP allowing analytics counters (Metrika, VK Pixel, GTM)', async () => {
+      const req = makeRequest({ method: 'GET', path: '/' })
+      const res = await middleware(req)
+      const csp = res.headers.get('Content-Security-Policy') || ''
+      // Z-analytics (2026-12): script-src должен пропускать tag.js Метрики,
+      // openapi.js ВКонтакте и gtm.js Google Tag Manager
+      const scriptSrc = csp.split(';').find((d) => d.includes('script-src')) || ''
+      expect(scriptSrc).toContain('https://mc.yandex.ru')
+      expect(scriptSrc).toContain('https://vk.com')
+      expect(scriptSrc).toContain('https://www.googletagmanager.com')
+      // GTM noscript-fallback iframe (ns.html) разрешён во frame-src
+      const frameSrc = csp.split(';').find((d) => d.includes('frame-src')) || ''
+      expect(frameSrc).toContain('https://www.googletagmanager.com')
+    })
+
     it('sets Cache-Control: no-store for /api/auth/*', async () => {
       const req = makeRequest({ method: 'GET', path: '/api/auth/me' })
       const res = await middleware(req)
