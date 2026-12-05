@@ -153,12 +153,26 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       );
     }
 
-    if (typeof isAdminConfigured === "function" && isAdminConfigured()) {
+    if (!isAdminConfigured()) {
+      if (process.env.NODE_ENV === "production") {
+        return NextResponse.json(
+          { error: "Сервис авторизации временно недоступен." },
+          { status: 503 }
+        );
+      }
+    } else {
       const { data: authRecord, error: authRecordError } =
         await supabaseAdmin.auth.admin.getUserById(user.id);
-      if (authRecordError || !authRecord?.user?.email_confirmed_at) {
+      if (authRecordError || !authRecord?.user) {
+        console.error("[2fa/login-verify] GoTrue user lookup failed:", authRecordError?.message);
         return NextResponse.json(
-          { error: "Подтвердите адрес электронной почты перед входом." },
+          { error: "Не удалось проверить состояние аккаунта." },
+          { status: 503 }
+        );
+      }
+      if (!authRecord.user.email_confirmed_at) {
+        return NextResponse.json(
+          { code: "EMAIL_NOT_CONFIRMED", error: "Подтвердите адрес электронной почты перед входом." },
           { status: 403 }
         );
       }
