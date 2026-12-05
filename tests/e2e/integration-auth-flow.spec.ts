@@ -92,7 +92,7 @@ test.describe('Integration: auth fail-closed when GoTrue is not provisioned', ()
     expect(body.accessToken).toBeUndefined()
   })
 
-  test('4. 2FA setup → returns QR code', async ({ request }) => {
+  test('4. 2FA setup without a session → rejected', async ({ request }) => {
     // Этот шаг — негативный CSRF-тест: он НЕ зависит от успеха регистрации
     // (проверяется гейт middleware, а не сессия), поэтому каскадная
     // предпосылка «есть access token» удалена — раньше она давала
