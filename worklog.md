@@ -10748,3 +10748,53 @@ N8N_BASIC_AUTH для UI. Prod-compose пинился на 1.95.0 (~18 мес), 
 - lint: 0 errors (13 старых warning); tsc --noEmit: чисто; dev.log: без новых ошибок.
 - Браузер: оба UI-подхода RFQ (SPA CTA + wizard) дают 201 и success-экран;
   кабинет кондитера на /dashboard (v2) рендерится, вкладка заявок живая.
+
+---
+Task ID: wave-a9-e2e
+Date: 2026-12-05
+Agent: main (Z.ai Code)
+Task: Пункт 1 плана — CB-1 (верификация) + A-9 (сведение) + пункт 2 (e2e-паритет CI) + пункт 3 (секреты)
+
+Work Log:
+- Восстановление стенда после полного recycle песочницы: initdb + db:setup
+  (99 миграций) + db:seed (демо-учётки, пароль Demo123!) + рестарты next/chat.
+- CB-1 (конструктор тортов): подтверждён ЗАКРЫТЫМ (v1.2, 2026-12-03/04) — все
+  критерии приёмки по коду: setCakeBuilderOpen(true)=0, CakeBuilderDialog удалён,
+  единый клиент src/lib/cake-builder-submit.ts на месте, /api/quotes @deprecated.
+- A-9 (двойной рендер кабинетов) ЗАКРЫТА: создан единый
+  src/components/dashboard/dashboard-renderer.tsx (9 dynamic-чанков + switch +
+  skeleton); три дублированные диспетчеризации (app/page.tsx, route-fallback.tsx,
+  dashboard/page.tsx) сведены на него. Попутные фиксы: кейс dashboard-venue-owner
+  отсутствовал на прямом URL /dashboard (вечный skeleton нишевой роли), нишевые
+  dashboard-view падали в skeleton вместо ExtraDashboards. Нетто −54 строки.
+- Верификация A-9: lint 0 errors; браузер — оба пути рендера (SPA от / через
+  меню → кабинет; прямой URL /dashboard в логине), анонимный /dashboard → 307
+  /login (штатный middleware-гвард), stub /catalog рендерится; A/B-тест hydration
+  (stash/pop) — 0/3 и 0/4, ошибки были разовыми HMR-артефактами.
+- Пункт 2 (e2e): полный chromium-прогон (паритет с CI e2e.yml variant B —
+  единственный проект) в 3 батча: A(full-flow+smoke+auth-flow) 78/78,
+  B1(oauth+integration+cake-project) 25/25, B2(onboarding+api-v2+payment+recipe
+  +pricing) 75 passed + 1 штатный skip (E2E_FULL_STACK=1 требует Supabase-стек).
+  ИТОГ: 179 testcase, 0 fail.
+- Диагностика e2e (для будущих прогонов): (а) oauth-спек требует фиктивных
+  OAuth-env как в CI (YANDEX/VK/GOOGLE_CLIENT_ID e2e-*); (б) антифрод-лимиты
+  (register 3/час/IP, login 20/час/IP) персистентны в order_fraud_logs и strict
+  (отказы тоже логируются) — при повторных прогонах чистить таблицу; (в)full-suite
+  в 4GB sandbox ловит OOM (next-server RSS 2.3GB + chromium) — гонять батчами с
+  рестартом сервера; (г) платформенный авто-сервер `bun run dev` (PPID 1)
+  перерождался без env и конфликтовал — изолироваться kill -9 + свой запуск.
+- Пункт 3: scripts/gen-prod-secrets.sh верифицирован рабочим прогоном — 12
+  секретов + VAPID-пара (EC P-256), права 600, gitignore подтверждён,
+  .env.production.generated создан; DNS_SETUP.md и Caddyfile на месте.
+
+Verification:
+- lint: 0 errors (13 pre-existing warnings в посторонних файлах)
+- e2e chromium: 178 passed / 0 failed / 1 intentional skip
+- health: status=ok, db=ok; chat 3030 ok; PG RUNNING
+- коммит c8cb53b6 (A-9) в main; push заблокирован — нужен GH_TOKEN от владельца
+  (3 коммита ждут: ec8e7a79, 93177c7a, c8cb53b6)
+
+Next:
+- Push волны при первом GH_TOKEN (push-sait.sh main)
+- Проверить CI на sait.git после push
+- OI-fin-3: ставка 12 vs 15 — решение владельца (бриф готов в 93177c7a)
