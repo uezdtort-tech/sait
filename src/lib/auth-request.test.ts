@@ -13,6 +13,7 @@ const mocked = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({
+  isAdminConfigured: () => false,
   supabaseAdmin: {
     from: mocked.from,
   },
