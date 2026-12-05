@@ -6,6 +6,7 @@ import {
   clearSessionCookies,
 } from "@/lib/session-cookies";
 import { supabaseAdmin, isAdminConfigured } from "@/lib/supabase/admin";
+import { isE2ETestAuthStubEnabled } from "@/lib/dev-auth";
 
 /**
  * GET /api/auth/session — проверка текущей сессии (единый контракт).
@@ -45,7 +46,9 @@ async function resolveAppTokenUser(token: string): Promise<NextResponse | null> 
 
   // Проверяем старые app-JWT через GoTrue: неподтверждённая почта или
   // недоступный production Auth не должны сохранять авторизованный UI.
-  if (!isAdminConfigured()) {
+  if (isE2ETestAuthStubEnabled()) {
+    // E2E-only: login-route already restricts token issuance to demo allowlist.
+  } else if (!isAdminConfigured()) {
     if (process.env.NODE_ENV === "production") {
       return clearSessionCookies(NextResponse.json(
         { error: "Сервис авторизации временно недоступен." },
