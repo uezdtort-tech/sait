@@ -198,10 +198,6 @@ services:
       GOTRUE_MAILER_URLPATHS_INVITE: "/auth/v1/invite"
       GOTRUE_MAILER_URLPATHS_RECOVERY: "/auth/recovery"
       GOTRUE_MAILER_URLPATHS_EMAIL_CHANGE: "/auth/email-change-confirmation"
-      GOTRUE_MAILER_TEMPLATES_INVITE: /etc/gotrue/templates/invite.html
-      GOTRUE_MAILER_TEMPLATES_CONFIRMATION: /etc/gotrue/templates/confirmation.html
-      GOTRUE_MAILER_TEMPLATES_RECOVERY: /etc/gotrue/templates/recovery.html
-      GOTRUE_MAILER_TEMPLATES_EMAIL_CHANGE: /etc/gotrue/templates/email_change.html
       GOTRUE_SMTP_ADMIN_EMAIL: ${SMTP_ADMIN_EMAIL:-noreply@conditera.ru}
       GOTRUE_SMTP_HOST: ${SMTP_HOST}
       GOTRUE_SMTP_PORT: ${SMTP_PORT:-587}
