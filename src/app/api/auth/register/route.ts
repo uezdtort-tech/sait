@@ -11,7 +11,7 @@
  *   7. Создание пользователя в Supabase Auth (admin.createUser с паролем);
  *      GoTrue недоступен — fail-closed, локальные auth.users fallback-записи запрещены.
  *      Пользователь остаётся неподтверждённым до перехода по ссылке из письма.
- *   8. Создание записи в profiles (с hash пароля, ролями, accountType, loyaltyLevel)
+ *   8. Создание записи в profiles (без хранения пароля, роли, accountType, loyaltyLevel)
  *   9. Создание referral записи (реферальный код из имени + id)
  *  10. Генерация access + refresh JWT токенов (через @/lib/auth)
  *  11. Sanitize response (без passwordHash, tfaSecret, lastLoginIp)
@@ -32,7 +32,6 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { hashPassword } from "@/lib/auth";
 import { APP_URL } from "@/lib/app-url";
 import { safeJsonBody } from "@/lib/http-helpers";
 
@@ -314,13 +313,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // 8. Создание записи в profiles.
     // UPSERT: триггер on_auth_user_created уже мог создать профиль —
     // обновляем его данными регистрации вместо дублирования PK.
-    const passwordHash = await hashPassword(password);
     const { data: profile, error: profileErr } = await supabaseAdmin
       .from("profiles")
       .upsert({
         id: userId,
         email: emailLower,
-        password_hash: passwordHash,
         name,
         phone,
         account_type: accountType,
