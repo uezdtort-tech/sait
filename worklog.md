@@ -11048,3 +11048,9 @@ Verification:
 
 Next:
 - Пуш волны (preview-фикс) → CI/E2E → тег v2.0.0-alpha.5 (релизная политика).
+
+Release:
+- Волна b5ad644e: CI success (run 47510824246) + E2E success (run 47510824270).
+- Тег v2.0.0-alpha.5 (аннотированный, b5ad644e) запушен; GitHub Release
+  prerelease id 470243464 создан.
+- Следующий релизный тег: v2.0.0-alpha.6.
