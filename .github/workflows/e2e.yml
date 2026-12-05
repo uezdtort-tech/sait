@@ -69,6 +69,7 @@ on:
       - "vitest.setup.ts"
       - "src/lib/postgrest/**"
       - "tests/e2e/**"
+      - "scripts/verify/**"
       - "playwright.config.ts"
       - "package.json"
       - "bun.lock"
@@ -86,6 +87,7 @@ on:
       - "src/middleware.test.ts"
       - "src/lib/postgrest/**"
       - "tests/e2e/**"
+      - "scripts/verify/**"
       - "playwright.config.ts"
       - ".github/workflows/e2e.yml"
 
