@@ -4,11 +4,8 @@
  * Тело: { oldPassword: string, newPassword: string }
  * newPassword: мин. 8 символов, макс. 128.
  *
- * Локальный рантайм (без Docker/GoTrue): пароль хранится в
- * profiles.password_hash (bcrypt, см. src/lib/auth.ts hashPassword).
- * Проверяем старый пароль bcrypt.compare, новый — bcrypt.hash(10).
- * GoTrue-путь (supabase.auth.updateUser) удалён — он недоступен без
- * Docker-стека и ломал бы единый auth-контракт.
+ * GoTrue — единственный источник пароля. Старый пароль проверяется
+ * stateless signInWithPassword, новый устанавливается через Admin API.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { getUserFromRequest } from "@/lib/auth";
@@ -43,7 +40,7 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
       return NextResponse.json({ error: "Новый пароль должен отличаться от старого" }, { status: 400 });
     }
 
-    // Шаг 1. Проверяем старый пароль против profiles.password_hash (bcrypt).
+    // Шаг 1. Проверяем старый пароль через GoTrue без сохранения сессии.
     const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
     if (!anonKey) return NextResponse.json({ error: "Сервис авторизации временно недоступен." }, { status: 503 });
     const verifier = createClient(resolveSupabaseServerUrl(), anonKey, {
