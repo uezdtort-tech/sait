@@ -10,12 +10,15 @@ type QueryResult = {
 const mocked = vi.hoisted(() => ({
   results: [] as QueryResult[],
   from: vi.fn(),
+  adminConfigured: false,
+  getUserById: vi.fn(),
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({
-  isAdminConfigured: () => false,
+  isAdminConfigured: () => mocked.adminConfigured,
   supabaseAdmin: {
     from: mocked.from,
+    auth: { admin: { getUserById: (...args: unknown[]) => mocked.getUserById(...args) } },
   },
 }));
 
@@ -41,6 +44,8 @@ beforeAll(async () => {
 
 beforeEach(() => {
   mocked.results = [];
+  mocked.adminConfigured = false;
+  mocked.getUserById.mockReset();
   mocked.from.mockClear();
 });
 
@@ -94,6 +99,29 @@ describe("getUserFromRequest — серверная проверка актуа�
     mocked.results.push({ data: null, error: null });
 
     await expect(auth.getUserFromRequest(await requestWithToken())).resolves.toBeNull();
+    expect(mocked.from).toHaveBeenCalledTimes(1);
+  });
+
+  it("отклоняет старую app-сессию, если GoTrue не подтвердил email", async () => {
+    mocked.adminConfigured = true;
+    mocked.results.push({
+      data: {
+        id: userId,
+        is_blocked: false,
+        deleted_at: null,
+        name: "Неподтверждённый",
+        email: "pending@example.test",
+        account_type: "individual",
+      },
+      error: null,
+    });
+    mocked.getUserById.mockResolvedValue({
+      data: { user: { id: userId, email_confirmed_at: null } },
+      error: null,
+    });
+
+    await expect(auth.getUserFromRequest(await requestWithToken())).resolves.toBeNull();
+    expect(mocked.getUserById).toHaveBeenCalledWith(userId);
     expect(mocked.from).toHaveBeenCalledTimes(1);
   });
 
