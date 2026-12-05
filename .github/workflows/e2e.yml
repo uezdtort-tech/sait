@@ -277,6 +277,9 @@ jobs:
           if [ -n "$E2E_GREP" ]; then
             ARGS+=(--grep "$E2E_GREP")
           fi
+          # Полный checkout flow запускается отдельно на dev-сервере ниже:
+          # standalone production обязан fail-closed без боевых YooKassa keys.
+          ARGS+=(--grep-invert "Сквозной заказ: покупатель")
           bun run test:e2e -- "${ARGS[@]}"
         env:
           # Сервер уже запущен предыдущим шагом — запрещаем playwright
@@ -296,6 +299,59 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: ${{ env.NEXT_PUBLIC_SUPABASE_URL }}
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ env.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
           NODE_ENV: ${{ env.NODE_ENV }}
+          CI: "true"
+
+      - name: Start development server for checkout browser flow
+        if: always() && steps.playwright.outcome == 'success'
+        run: |
+          # Production standalone проверяется выше. Полный checkout UI использует
+          # dev-only mock payment gateway; боевые маршруты остаются fail-closed.
+          if [ -f /tmp/conditera-next.pid ]; then
+            kill "$(cat /tmp/conditera-next.pid)" 2>/dev/null || true
+          fi
+          nohup bun run dev > /tmp/conditera-checkout-dev.log 2>&1 &
+          READY=0
+          for i in {1..45}; do
+            STATUS="$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:3000/api/health || true)"
+            if [ "$STATUS" = "200" ]; then
+              echo "✓ Development application is up"
+              READY=1
+              break
+            fi
+            echo "  Waiting for dev app... ($i/45, HTTP ${STATUS:-no response})"
+            sleep 2
+          done
+          if [ "$READY" != "1" ]; then
+            tail -n 250 /tmp/conditera-checkout-dev.log || true
+            exit 1
+          fi
+        env:
+          DATABASE_URL: ${{ env.DATABASE_URL }}
+          JWT_SECRET: ${{ env.JWT_SECRET }}
+          JWT_REFRESH_SECRET: ${{ env.JWT_REFRESH_SECRET }}
+          TFA_ENCRYPTION_KEY: ${{ env.TFA_ENCRYPTION_KEY }}
+          CRON_SECRET: ${{ env.CRON_SECRET }}
+          NEXT_PUBLIC_APP_URL: ${{ env.NEXT_PUBLIC_APP_URL }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ env.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_INTERNAL_URL: ${{ env.SUPABASE_INTERNAL_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ env.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          NODE_ENV: development
+
+      - name: Run buyer checkout and confectioner browser flow
+        if: always() && steps.playwright.outcome == 'success'
+        run: bun run test:e2e -- --project=chromium --grep "Сквозной заказ: покупатель"
+        env:
+          E2E_BASE_URL: http://127.0.0.1:3000
+          DATABASE_URL: ${{ env.DATABASE_URL }}
+          JWT_SECRET: ${{ env.JWT_SECRET }}
+          JWT_REFRESH_SECRET: ${{ env.JWT_REFRESH_SECRET }}
+          TFA_ENCRYPTION_KEY: ${{ env.TFA_ENCRYPTION_KEY }}
+          CRON_SECRET: ${{ env.CRON_SECRET }}
+          NEXT_PUBLIC_APP_URL: ${{ env.NEXT_PUBLIC_APP_URL }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ env.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_INTERNAL_URL: ${{ env.SUPABASE_INTERNAL_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ env.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          NODE_ENV: development
           CI: "true"
 
       - name: Print Next.js server logs on E2E failure
