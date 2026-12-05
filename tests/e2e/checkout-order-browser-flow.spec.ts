@@ -57,14 +57,25 @@ test.describe("Сквозной заказ: покупатель → кабин�
     };
     expect(product.price).toBeGreaterThan(0);
 
-    // Тест использует публичный dev-only store bridge, но все последующие
-    // действия выполняются через настоящие формы и кнопки интерфейса.
+    // Подготавливаем корзину через тот же persist-формат Zustand, который
+    // использует приложение. Это работает и на production build CI, где
+    // dev-only window bridge намеренно отсутствует.
     await buyerPage.evaluate((item) => {
-      const store = (window as unknown as {
-        useAppStore?: { getState: () => { addToCart: (p: unknown, c?: unknown, q?: number) => void } };
-      }).useAppStore;
-      if (!store) throw new Error("Dev E2E store bridge is unavailable");
-      store.getState().addToCart(item, undefined, 1);
+      const storageKey = "conditera-storage";
+      const persisted = JSON.parse(localStorage.getItem(storageKey) || '{"state":{},"version":0}');
+      persisted.state = {
+        ...(persisted.state || {}),
+        cart: [{
+          itemId: `e2e-${item.id}`,
+          productId: item.id,
+          title: item.title,
+          image: item.images[0] || "",
+          price: item.price,
+          quantity: 1,
+          confectionerId: item.confectionerId,
+        }],
+      };
+      localStorage.setItem(storageKey, JSON.stringify(persisted));
     }, product);
 
     await buyerPage.goto(`${BASE_URL}/checkout`);
