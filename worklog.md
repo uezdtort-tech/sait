@@ -11321,3 +11321,37 @@ notes: следующий релизный тег по политике — v2.0
 - **Пуш**: не выполнен — PAT не хранится на диске (политика) и потерян при
   сжатии контекста; коммит локально готов, требуется свежий токен.
 notes: следующий тег по политике — v2.0.0-alpha.9 после зелёных CI+E2E.
+## 2026-12-06T09:35+08 | wave-legacy-cleanup | Удаление старых версий (указание владельца: агенты поднимают старый проект)
+Хэши для отката:
+- backup-before-amend -> 8940fc8b
+- backup-before-payout -> c4b7258d
+- backup/amended-378f437 -> 378f4374
+- backup/local-deploy-readiness -> 028b6f86
+- backup/pre-social-auth-e675931 -> e6759314
+- backup/uuid-3fe4274 -> 3fe4274c
+- backup/uuid-86083af -> 86083afc
+- feat/convergence-integrations-panel -> 1650bd6e
+- feat/ops-center-p0 -> 68f428de
+- feat/order-lifecycle-capacity -> 4b34a593
+- feat/product-card-media -> 5a87129a
+- feature/local-runtime -> 216b2a59
+- fix/conditera-snapshot-4d7c696 -> 4d7c6962
+- fix/conditera-snapshot-4d7c696-r2 -> f7ee4dc6
+- fix/prod-secrets-fail-closed -> ade6ba08
+- fix/release-audit-money-csrf -> 8e3c4393
+- merge/pub-20261124 -> 2fdc2524
+- release-candidate/gate-17 -> 427ea448
+- release-candidate/gate-18 -> 3d0cb543
+- release-candidate/gate-19 -> 86496760
+- release-candidate/gate-20 -> 9ca33d74
+- release/audit2-integration -> 402fbc50
+- release/production-audit -> b75e1365
+- release/readiness-fixes -> 402fbc50
+Удалено:
+- 24 локальные ветки (backup*/feat/feature/fix/release/merge) — все слиты в main либо устаревшие снапшоты
+- 9 тегов local+remote (alpha.1-7, local-deploy-baseline, snapshot/social-auth-baseline)
+- 5 GitHub-релизов alpha.3-7; остался только v2.0.0-alpha.8
+- docs/archive/v4-reports (11 файлов v4-эпохи, содержали исполняемые push-команды на мёртвые SHA - источник ошибок агентов)
+- worktree-регистрации gate20/.merge-ws (каталоги уже отсутствовали)
+- правки: docs/release/OWNER_INPUT_PACK.md, OWNER_ACTIONS_REQUIRED.md (ветка gate-20 удалена), package.json version -> 2.0.0-alpha.8
+Восстановление: хэши удалённых веток/тегов зафиксированы выше в этой секции; git-reflog живёт 90 дней.

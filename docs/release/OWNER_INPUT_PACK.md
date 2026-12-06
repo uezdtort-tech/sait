@@ -66,7 +66,7 @@ GitHub Secrets (workflow):
 | # | Решение | Варианты | По умолчанию сейчас |
 |---|---|---|---|
 | A-4 | Yandex OAuth | создать приложение (oauth.yandex.ru/client/new), redirect `https://conditera.ru/api/auth/oauth/yandex/callback`, заполнить `YANDEX_CLIENT_ID/_SECRET` | честный 501 без creds |
-| A-5 | VK ID | A: реализовать (ветка release-candidate/gate-20 + creds) / B: официально исключить | fail-closed 501 + честный тост |
+| A-5 | VK ID | A: реализовать заново (ветка gate-20 УДАЛЕНА 2026-12-06 при зачистке; восстановление возможно только из SHA a7e169a…9ca33d7, требует перенумерации миграций) / B: официально исключить | fail-closed 501 + честный тост |
 | A-6 | YooKassa | sandbox-магазин + webhook-URL staging, затем live-ключи | платёжный контур честно выключен |
 | A-7 | n8n | `docker compose up -d n8n` + `N8N_WEBHOOK_SECRET` + Telegram-токен | stub-receiver; health показывает «ok» как stub |
 | A-8 | SMTP/SMS | creds при необходимости email-уведомлений в MVP | письма деградируют честно (failed: "SMTP not configured") |
