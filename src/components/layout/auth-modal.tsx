@@ -264,6 +264,9 @@ export function AuthModal() {
       // Маппим API-ответ в store-модель User и ставим как единого пользователя
       const storeUser = mapApiUserToStoreUser(data.user);
       setSupabaseUser(storeUser);
+      // Успешный вход должен закрывать модальное окно: иначе оно остаётся
+      // поверх кабинета и блокирует действия после перехода на /dashboard.
+      setAuthModalOpen(false);
 
       toast.success("Добро пожаловать!", {
         description: `Вы вошли как ${storeUser.name}`,
