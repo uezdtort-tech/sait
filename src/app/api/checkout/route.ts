@@ -708,7 +708,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         delivery_date: deliveryDate,
         delivery_type: deliveryType,
         notes,
-        payment_method: requestedPaymentMethod,
+        payment_method: requestedPaymentMethod === "platform" ? "yookassa" : requestedPaymentMethod,
         promo_code: appliedPromoCode,
         promo_discount: discount,
         tariff_snapshot: snapshot.tariffSnapshot,
