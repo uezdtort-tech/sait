@@ -1672,6 +1672,8 @@ export function CheckoutPage() {
         paymentUrl: data.paymentUrl || "",
         total: data.total ?? total,
         isStub: !!data.isStub,
+        paymentMethod: data.paymentMethod,
+        paymentInstructions: data.paymentInstructions ?? null,
       });
       clearCart();
       setStep(3);
