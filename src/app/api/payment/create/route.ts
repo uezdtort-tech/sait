@@ -215,19 +215,31 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         );
 
       if (insertErr) {
-        // Платёж у провайдера уже создан; webhook найдёт заказ по
-        // metadata.orderId (fallback) — не отдаём 500, но фиксируем.
+        // Платёж уже создан у провайдера, но без локальной строки мы не
+        // можем безопасно принять webhook и провести сверку/учёт. Не выдаём
+        // confirmation_url покупателю: платёж останется неподтверждённым,
+        // запрос можно безопасно повторить с тем же Idempotence-Key.
         console.error("[payment/create] payments insert failed:", insertErr.message);
+        return NextResponse.json(
+          { error: "Не удалось сохранить платёж. Повторите попытку позже." },
+          { status: 503 }
+        );
       }
     }
 
-    // Update order payment status
+    // Заказ переводится в pending только после подтверждённой записи платежа.
+    // Если обновление заказа не удалось, не выдаём ссылку на оплату: иначе
+    // webhook может прийти при рассинхронизации заказа и платежа.
     const { error: orderUpdErr } = await supabaseAdmin
       .from("orders")
       .update({ payment_status: "pending" })
       .eq("id", orderId);
     if (orderUpdErr) {
       console.error("[payment/create] orders payment_status update failed:", orderUpdErr.message);
+      return NextResponse.json(
+        { error: "Не удалось подготовить заказ к оплате. Повторите попытку позже." },
+        { status: 503 }
+      );
     }
 
     return NextResponse.json({
