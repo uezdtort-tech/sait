@@ -58,6 +58,7 @@ import { AdminLeadsTab } from "@/components/dashboard/admin-crm-leads";
 import { AdminCustomersTab } from "@/components/dashboard/admin-crm-customers";
 import { AdminEmailTab } from "@/components/dashboard/admin-email-tab";
 import { AdminSecurityTab } from "@/components/dashboard/admin-security-tab";
+import { AdminPaymentControlsTab } from "@/components/dashboard/admin-payment-controls-tab";
 // ModerationQueue не существует как отдельный компонент — используем AdminReviewsModerationTab
 // (он содержит очередь модерации отзывов)
 import { toast } from "sonner";
@@ -454,7 +455,7 @@ export function AdminDashboard() {
       case "cms-pages": return <AdminCmsPagesTab />;
       case "reviews": return <AdminReviewsModerationTab />;
       case "nav-menu": return <AdminNavMenuTab />;
-      case "settings": return <AdminSettingsTab />;
+      case "settings": return <div className="space-y-6"><AdminSettingsTab /><AdminPaymentControlsTab /></div>;
       case "profile": return <ProfileSettings />;
       case "crm-tickets": return <AdminTicketsTab />;
       case "crm-leads": return <AdminLeadsTab />;
