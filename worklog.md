@@ -11377,3 +11377,11 @@ notes: следующий тег по политике — v2.0.0-alpha.9 пос
 - демо-данные: ИНН (строка) кондитера c0, заказ UK-2026-041498 COMPLETED+released; middleware-тесты 33/33, lint 0 errors, tsc clean
 Верификация E2E маршрута А: чекаут(card/stub) → эмуляция webhook (escrow) → реальный cron /api/cron/escrow-release (X-Cron-Secret) → balance 17112₽ (комиссия 5%+эквайринг 2.5% корректны) → payout request (резерв RPC, баланс→0) → admin approve 200 → complete 200 → статус paid, orders.payout_transferred_at проставлен.
 Блокеры (вне сессии): боевые ключи YooKassa для реального списания; DaData API-ключ для живой проверки организаций (гейт fail-closed работает и без него).
+
+## 2026-12-06T11:30+08 | wave-refunds-ui | Возвраты: реальный UI двухступенчатой модели
+Реализовано:
+- admin-refunds-tab.tsx: вкладка «Возвраты» (список всех возвратов с номерами заказов, кнопка «Исполнить» для requested — POST вызывает провайдера, reserve_refund атомарен)
+- /api/payment/refund GET: админ без order_id получает ВСЕ возвраты (было: только свои) + обогащение orderNumber/total
+- admin POST: заявка покупателя помечается 'approved' при исполнении (не висит requested навечно)
+- success-страница покупателя: блок «Возврат средств» (кнопка + причина + статусы заявок), доступен при succeeded/escrow/released и НЕ для direct-заказов
+Верификация: E2E API — заявка покупателя 201 (requested), админ-список 200 (2 строки с номерами), исполнение админом 201 (processed, payments.refund_amount=18500); браузер: блок возврата у покупателя виден со статусами; tsc/lint clean.

@@ -97,19 +97,48 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       .eq("user_id", user.id)
       .limit(500);
     const orderIds = (myOrders || []).map((o: { id: string }) => o.id);
-    if (orderIds.length === 0) {
+    // Админ без order_id → ВСЕ возвраты платформы (для вкладки «Возвраты»);
+    // покупатель → только по своим заказам. Обогащение номерами заказов —
+    // в коде (shim PostgREST не поддерживает embedded-ресурсы).
+    const isAdminAll = isAdmin && !orderId;
+    if (!isAdminAll && orderIds.length === 0) {
       return NextResponse.json({ refunds: [] });
     }
-
-    const { data: refunds } = await supabaseAdmin
+    let refundsQuery = supabaseAdmin
       .from("refunds")
       .select(
         "id, payment_id, order_id, amount, reason, status, initiated_by, rejection_reason, created_at, updated_at"
-      )
-      .in("order_id", orderIds)
-      .order("created_at", { ascending: false });
+      );
+    refundsQuery = isAdminAll
+      ? refundsQuery.order("created_at", { ascending: false }).limit(100)
+      : refundsQuery.in("order_id", orderIds).order("created_at", { ascending: false });
 
-    return NextResponse.json({ refunds: refunds || [] });
+    const { data: refundsAll } = await refundsQuery;
+    const refundRows = (refundsAll ?? []) as unknown as Array<Record<string, unknown>>;
+    const refundOrderIds = Array.from(
+      new Set(refundRows.map((r) => String(r.order_id)).filter(Boolean))
+    );
+    const orderNumbers = new Map<string, { number: string; total: number }>();
+    if (refundOrderIds.length > 0) {
+      const { data: refundOrders } = await supabaseAdmin
+        .from("orders")
+        .select("id, number, total")
+        .in("id", refundOrderIds);
+      for (const o of ((refundOrders ?? []) as unknown as Array<Record<string, unknown>>)) {
+        orderNumbers.set(String(o.id), {
+          number: (o.number as string) ?? "",
+          total: (o.total as number) ?? 0,
+        });
+      }
+    }
+
+    const enriched = refundRows.map((r) => ({
+      ...r,
+      orderNumber: orderNumbers.get(String(r.order_id))?.number ?? null,
+      orderTotal: orderNumbers.get(String(r.order_id))?.total ?? null,
+    }));
+
+    return NextResponse.json({ refunds: enriched });
   } catch (error) {
     // DEPLOY-01 §3: неожиданные ошибки — в единый журнал (captureServerError)
     return handleRouteError(error, {
@@ -321,6 +350,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }
 
     // === Админ: исполняем возврат ===
+    // Заявку покупателя для этого платежа помечаем согласованной (чтобы она
+    // не висела «requested» навечно; исполнение — отдельная запись refund).
+    await supabaseAdmin
+      .from("refunds")
+      .update({ status: "approved", updated_at: new Date().toISOString() })
+      .eq("payment_id", paymentId)
+      .eq("status", "requested");
+
     // PAY-1: атомарное резервирование остатка ДО обращения к провайдеру —
     // два параллельных возврата не могут совместно превысить сумму платежа.
     let newRefunded: number;

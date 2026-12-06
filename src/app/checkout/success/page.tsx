@@ -25,6 +25,7 @@ import { Separator } from "@/components/ui/separator";
 import { formatCurrency } from "@/lib/finance";
 import { builderConfigParams, type CakeBuilderConfig } from "@/lib/cake-builder-pricing";
 import { csrfFetch, getSessionAuthHeaders } from "@/lib/api-client";
+import { toast } from "sonner";
 
 interface SuccessOrderItem {
   product_title: string;
@@ -69,7 +70,7 @@ interface SuccessOrder {
   delivery_city: string | null;
   notes: string | null;
   items?: SuccessOrderItem[];
-  payment?: Array<{ status: string; amount: number }> | null;
+  payment?: Array<{ status: string; amount: number; refund_amount?: number | null }> | null;
 }
 
 const ORDER_STATUS_LABELS: Record<string, string> = {
@@ -135,6 +136,14 @@ function CheckoutSuccessContent() {
   const [directPayment, setDirectPayment] = useState<DirectPaymentInfo | null>(null);
   const [disputeReason, setDisputeReason] = useState("");
   const [disputing, setDisputing] = useState(false);
+  // Заявка на возврат (двухступенчатая модель: заявка → решение админа)
+  const [refundInfo, setRefundInfo] = useState<{
+    refunds: Array<{ id: string; amount: number; status: string; reason: string | null }>;
+    payment: { id: string; amount: number; refund_amount: number | null } | null;
+  } | null>(null);
+  const [refundOpen, setRefundOpen] = useState(false);
+  const [refundReason, setRefundReason] = useState("");
+  const [refundSending, setRefundSending] = useState(false);
 
   const loadOrder = useCallback(
     async (opts?: { silent?: boolean }) => {
@@ -198,6 +207,66 @@ function CheckoutSuccessContent() {
     if (isDirectOrder) void loadDirectPayment();
   }, [isDirectOrder, loadDirectPayment]);
 
+  // Возвраты: подтягиваем заявки и доступный к возврату остаток
+  const loadRefundInfo = useCallback(async () => {
+    if (!orderId) return;
+    try {
+      const headers = await getSessionAuthHeaders();
+      const res = await csrfFetch(
+        `/api/payment/refund?order_id=${encodeURIComponent(orderId)}`,
+        { headers }
+      );
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        refunds?: Array<{ id: string; amount: number; status: string; reason: string | null }>;
+        payment?: { id: string; amount: number; refund_amount: number | null } | null;
+      };
+      setRefundInfo({ refunds: data.refunds ?? [], payment: data.payment ?? null });
+    } catch {
+      // Возвраты недоступны — блок просто не показываем
+    }
+  }, [orderId]);
+
+  const refundableStatuses = ["succeeded", "escrow", "released"];
+  const canRequestRefund = Boolean(
+    order &&
+      refundableStatuses.includes(order.payment_status) &&
+      order.payment_method !== "direct"
+  );
+  useEffect(() => {
+    if (canRequestRefund) void loadRefundInfo();
+  }, [canRequestRefund, loadRefundInfo]);
+
+  async function submitRefundRequest() {
+    if (!orderId || refundSending || !refundReason.trim() || !refundInfo?.payment) return;
+    setRefundSending(true);
+    try {
+      const headers = await getSessionAuthHeaders();
+      const res = await csrfFetch("/api/payment/refund", {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json", "Idempotency-Key": `refund-req-${orderId}-${Date.now()}` },
+        body: JSON.stringify({
+          paymentId: refundInfo.payment.id,
+          amount: (refundInfo.payment.amount ?? 0) - (refundInfo.payment.refund_amount ?? 0),
+          reason: refundReason.trim(),
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as { error?: string; message?: string } | null;
+      if (res.ok) {
+        toast.success(data?.message || "Заявка на возврат принята — решение примет администратор");
+        setRefundOpen(false);
+        setRefundReason("");
+        await loadRefundInfo();
+      } else {
+        toast.error(data?.error || "Не удалось создать заявку на возврат");
+      }
+    } catch {
+      toast.error("Ошибка сети — попробуйте ещё раз");
+    } finally {
+      setRefundSending(false);
+    }
+  }
+
   async function handleDispute() {
     if (!orderId || disputing || !disputeReason.trim()) return;
     setDisputing(true);
@@ -214,10 +283,10 @@ function CheckoutSuccessContent() {
         await loadDirectPayment();
         await loadOrder({ silent: true });
       } else {
-        alert(data?.error || "Не удалось открыть спор");
+        toast.error(data?.error || "Не удалось открыть спор");
       }
     } catch {
-      alert("Ошибка сети — попробуйте ещё раз");
+      toast.error("Ошибка сети — попробуйте ещё раз");
     } finally {
       setDisputing(false);
     }
@@ -274,7 +343,7 @@ function CheckoutSuccessContent() {
       }
       alert(data?.error || "Не удалось создать платёж");
     } catch {
-      alert("Ошибка сети — попробуйте ещё раз");
+      toast.error("Ошибка сети — попробуйте ещё раз");
     } finally {
       setPaying(false);
     }
@@ -473,6 +542,48 @@ function CheckoutSuccessContent() {
             <span className="tnum">{formatCurrency(order.total)}</span>
           </div>
         </div>
+
+        {/* Заявка на возврат (маршрут А; прямые платежи решаются спором) */}
+        {canRequestRefund && refundInfo?.payment && (
+          <div className="rounded-lg border border-input bg-muted/30 p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <h2 className="text-sm font-semibold">Возврат средств</h2>
+              {!refundOpen && (
+                <Button variant="outline" size="sm" onClick={() => setRefundOpen(true)}>
+                  Запросить возврат
+                </Button>
+              )}
+            </div>
+            {(refundInfo.refunds || []).length > 0 && (
+              <div className="text-xs text-muted-foreground space-y-1">
+                {refundInfo.refunds.map((rf) => (
+                  <div key={rf.id}>
+                    Заявка {formatCurrency(Number(rf.amount))} — {rf.status === "requested" ? "ожидает решения администратора" : rf.status === "completed" || rf.status === "processed" ? "возвращено" : rf.status === "rejected" ? "отклонена" : "исполняется"}
+                  </div>
+                ))}
+              </div>
+            )}
+            {refundOpen && (
+              <div className="space-y-2">
+                <textarea
+                  value={refundReason}
+                  onChange={(e) => setRefundReason(e.target.value)}
+                  placeholder="Причина возврата (обязательно, до 1000 символов)"
+                  className="w-full min-h-[70px] rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  maxLength={1000}
+                />
+                <div className="flex gap-2">
+                  <Button size="sm" onClick={submitRefundRequest} disabled={refundSending || !refundReason.trim()}>
+                    {refundSending ? "Отправляем…" : "Отправить заявку"}
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => setRefundOpen(false)}>
+                    Отмена
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Действия */}
         <div className="flex flex-col sm:flex-row gap-2 pt-2">
