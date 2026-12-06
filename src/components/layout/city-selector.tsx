@@ -98,7 +98,7 @@ export function CitySelector() {
             {isDetecting && !city ? (
               <Skeleton className="h-4 w-14" aria-label="Определяем город" />
             ) : (
-              <span className="max-w-[80px] truncate" suppressHydrationWarning>
+              <span className="max-w-[56px] sm:max-w-[80px] truncate" suppressHydrationWarning>
                 {label}
               </span>
             )}

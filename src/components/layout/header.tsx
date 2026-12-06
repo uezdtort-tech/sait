@@ -277,11 +277,11 @@ export function Header() {
       <TopPromoBar onNavigate={navigate} />
 
       <header className="header-glass sticky top-0 z-40 w-full [backdrop-filter:blur(18px)_saturate(1.7)]!">
-        <div className="container mx-auto px-3 sm:px-4">
-          <div className="flex h-16 items-center justify-between gap-1 sm:gap-3">
+        <div className="container mx-auto px-2 sm:px-4">
+          <div className="flex h-16 items-center justify-between gap-0.5 sm:gap-3">
             {/* Logo */}
             <button onClick={() => navigate("home")} className="flex items-center gap-2 shrink-0 group" aria-label="Уездный кондитер — на главную">
-              <img src={brand.logoUrl ?? "/logo.png"} alt="Уездный кондитер" className="h-12 w-12 rounded-full object-cover shadow-md group-hover:scale-105 transition-transform" />
+              <img src={brand.logoUrl ?? "/logo.png"} alt="Уездный кондитер" className="h-10 w-10 sm:h-12 sm:w-12 rounded-full object-cover shadow-md group-hover:scale-105 transition-transform" />
               {/* W3C: button допускает только phrasing content — span, не div */}
               <span className="hidden sm:block text-left leading-tight">
                 <span className="logo-text text-lg text-foreground block">Уездный кондитер</span>
@@ -302,8 +302,11 @@ export function Header() {
               <Search className="h-4 w-4" />
             </Button>
 
-            {/* Visual search (по фото) */}
-            <VisualSearchButton compact />
+            {/* Visual search (по фото) — на мобиле доступен из полноэкранного
+                поиска (см. оверлей ниже), в строке шапки не влезает */}
+            <div className="hidden md:block">
+              <VisualSearchButton compact />
+            </div>
 
             {/* Actions */}
             <div className="flex items-center gap-0.5 sm:gap-2 ml-auto">
