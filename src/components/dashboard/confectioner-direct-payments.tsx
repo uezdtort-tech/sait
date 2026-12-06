@@ -1,0 +1,365 @@
+"use client";
+
+/**
+ * Вкладка «Платежи» кабинета кондитера.
+ *
+ * Маршрут Б (прямые платежи) + финансовые настройки:
+ *   • банковские реквизиты (счёт/банк/БИК/получатель) — PUT /api/confectioner/payment-settings;
+ *   • приём прямых платежей (acceptDirect) — ТОЛЬКО выключение; способ,
+ *     отключённый админом глобально, включить нельзя (сервер + disabled UI);
+ *   • инструкция покупателю;
+ *   • журнал прямых платежей (GET /api/confectioner/direct-payments) с
+ *     подтверждением получения (POST /api/orders/:id/direct-payment action=confirm).
+ *
+ * ВАЖНО: подтверждение кондитера — ЗАЯВЛЕНИЕ о получении денег, не банковская
+ * сверка. Прямые платежи не попадают в эскроу/выплаты платформы.
+ */
+import * as React from "react";
+import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Separator } from "@/components/ui/separator";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Loader2, Wallet, Landmark, ScrollText, ShieldCheck } from "lucide-react";
+import { toast } from "sonner";
+import { csrfFetch, getSessionAuthHeaders } from "@/lib/api-client";
+import { formatCurrency } from "@/lib/finance";
+
+interface BankDetails {
+  bankAccount: string | null;
+  bankName: string | null;
+  bankBik: string | null;
+  recipientName: string | null;
+}
+
+interface DirectPaymentRow {
+  id: string;
+  orderId: string;
+  orderNumber: string | null;
+  orderStatus: string | null;
+  orderTotal: number | null;
+  amount: number;
+  method: string;
+  status: string;
+  paymentPurpose: string;
+  confirmedAt: string | null;
+}
+
+interface PaymentSettingsResponse {
+  adminConfig: { yookassa: boolean; direct: boolean; bankTransfer: boolean };
+  businessName: string;
+  bankDetails: BankDetails;
+  paymentSettings: { acceptDirect: boolean; directPaymentInstructions: string };
+}
+
+const STATUS_BADGE: Record<string, { label: string; className: string }> = {
+  awaiting_payment: { label: "Ожидает перевода", className: "bg-amber-500/15 text-amber-800 border-amber-500/40" },
+  confirmed: { label: "Подтверждён", className: "bg-emerald-500/15 text-emerald-800 border-emerald-500/40" },
+  disputed: { label: "Спор", className: "bg-red-500/15 text-red-800 border-red-500/40" },
+  cancelled: { label: "Отменён", className: "bg-muted text-muted-foreground border-border" },
+};
+
+export function ConfectionerDirectPayments(): React.JSX.Element {
+  const [loading, setLoading] = React.useState(true);
+  const [settings, setSettings] = React.useState<PaymentSettingsResponse | null>(null);
+  const [payments, setPayments] = React.useState<DirectPaymentRow[]>([]);
+
+  // Форма реквизитов
+  const [bankAccount, setBankAccount] = React.useState("");
+  const [bankName, setBankName] = React.useState("");
+  const [bankBik, setBankBik] = React.useState("");
+  const [recipientName, setRecipientName] = React.useState("");
+  const [instructions, setInstructions] = React.useState("");
+  const [acceptDirect, setAcceptDirect] = React.useState(true);
+  const [saving, setSaving] = React.useState(false);
+  const [confirmingId, setConfirmingId] = React.useState<string | null>(null);
+
+  const load = React.useCallback(async () => {
+    setLoading(true);
+    try {
+      const headers = await getSessionAuthHeaders();
+      const [settingsRes, paymentsRes] = await Promise.all([
+        csrfFetch("/api/confectioner/payment-settings", { headers }),
+        csrfFetch("/api/confectioner/direct-payments", { headers }),
+      ]);
+      if (settingsRes.ok) {
+        const data = (await settingsRes.json()) as PaymentSettingsResponse;
+        setSettings(data);
+        setBankAccount(data.bankDetails.bankAccount ?? "");
+        setBankName(data.bankDetails.bankName ?? "");
+        setBankBik(data.bankDetails.bankBik ?? "");
+        setRecipientName(data.bankDetails.recipientName ?? "");
+        setInstructions(data.paymentSettings.directPaymentInstructions ?? "");
+        setAcceptDirect(data.paymentSettings.acceptDirect);
+      }
+      if (paymentsRes.ok) {
+        const data = (await paymentsRes.json()) as { payments: DirectPaymentRow[] };
+        setPayments(data.payments ?? []);
+      }
+    } catch {
+      toast.error("Не удалось загрузить данные платежей");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function saveSettings() {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const headers = await getSessionAuthHeaders();
+      const res = await csrfFetch("/api/confectioner/payment-settings", {
+        method: "PUT",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bankDetails: {
+            bankAccount: bankAccount.trim() || undefined,
+            bankName: bankName.trim() || undefined,
+            bankBik: bankBik.trim() || undefined,
+            recipientName: recipientName.trim() || undefined,
+          },
+          paymentSettings: {
+            acceptDirect,
+            directPaymentInstructions: instructions.trim(),
+          },
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as
+        | { ok?: boolean; warnings?: string[]; error?: string }
+        | null;
+      if (res.ok && data?.ok) {
+        toast.success("Настройки оплаты сохранены");
+        for (const w of data.warnings ?? []) toast.warning(w);
+        await load();
+      } else {
+        toast.error("Не удалось сохранить настройки", {
+          description: data?.error,
+        });
+      }
+    } catch {
+      toast.error("Ошибка сети — попробуйте ещё раз");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function confirmPayment(orderId: string) {
+    if (confirmingId) return;
+    setConfirmingId(orderId);
+    try {
+      const headers = await getSessionAuthHeaders();
+      const res = await csrfFetch(
+        `/api/orders/${encodeURIComponent(orderId)}/direct-payment`,
+        {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "confirm" }),
+        }
+      );
+      const data = (await res.json().catch(() => null)) as
+        | { ok?: boolean; alreadyConfirmed?: boolean; error?: string }
+        | null;
+      if (res.ok && data?.ok) {
+        toast.success(
+          data.alreadyConfirmed
+            ? "Платёж уже подтверждён ранее"
+            : "Получение платежа подтверждено (заявление кондитера)"
+        );
+        await load();
+      } else {
+        toast.error("Не удалось подтвердить платёж", { description: data?.error });
+      }
+    } catch {
+      toast.error("Ошибка сети — попробуйте ещё раз");
+    } finally {
+      setConfirmingId(null);
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="space-y-4 p-1">
+        <Skeleton className="h-6 w-48" />
+        <Skeleton className="h-64 w-full" />
+        <Skeleton className="h-40 w-full" />
+      </div>
+    );
+  }
+
+  const adminDirectDisabled =
+    !settings?.adminConfig.direct || !settings?.adminConfig.bankTransfer;
+
+  return (
+    <div className="space-y-4 p-1">
+      <div className="flex items-center gap-2">
+        <Wallet className="h-5 w-5 text-primary" aria-hidden="true" />
+        <h1 className="font-display text-xl font-bold">Платежи и финансы</h1>
+      </div>
+
+      {/* ===== Банковские реквизиты (для прямых платежей) ===== */}
+      <Card className="p-4 sm:p-6 space-y-4">
+        <div className="flex items-center gap-2">
+          <Landmark className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+          <h2 className="text-sm font-semibold">Банковские реквизиты для прямых платежей</h2>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="dp-recipient">Получатель</Label>
+            <Input
+              id="dp-recipient"
+              value={recipientName}
+              onChange={(e) => setRecipientName(e.target.value)}
+              placeholder="ИП Иванова А.А."
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="dp-bank">Банк</Label>
+            <Input
+              id="dp-bank"
+              value={bankName}
+              onChange={(e) => setBankName(e.target.value)}
+              placeholder="Т-Банк"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="dp-account">Номер счёта (20 цифр)</Label>
+            <Input
+              id="dp-account"
+              value={bankAccount}
+              onChange={(e) => setBankAccount(e.target.value.replace(/[^\d\s]/g, ""))}
+              placeholder="40817810..."
+              inputMode="numeric"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="dp-bik">БИК (9 цифр)</Label>
+            <Input
+              id="dp-bik"
+              value={bankBik}
+              onChange={(e) => setBankBik(e.target.value.replace(/\D/g, ""))}
+              placeholder="044525974"
+              inputMode="numeric"
+            />
+          </div>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="dp-instructions">Инструкция покупателю (необязательно)</Label>
+          <textarea
+            id="dp-instructions"
+            value={instructions}
+            onChange={(e) => setInstructions(e.target.value)}
+            placeholder="Например: переводы принимаем до 20:00; после оплаты напишите в чат заказа"
+            className="w-full min-h-[70px] rounded-md border border-input bg-background px-3 py-2 text-sm"
+            maxLength={500}
+          />
+          <p className="text-xs text-muted-foreground">{instructions.length}/500</p>
+        </div>
+        <Separator />
+        <div className="flex items-start justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-medium">Принимать прямые платежи (банковский перевод)</span>
+            </div>
+            <p className="text-xs text-muted-foreground max-w-md">
+              Покупатель переводит деньги вам напрямую, мимо платформы. Подтверждение получения —
+              ваше заявление, это не банковская сверка. Такие заказы не попадают в эскроу и выплаты
+              платформы.
+            </p>
+            {adminDirectDisabled && (
+              <p className="text-xs text-red-700">
+                Администратор временно отключил прямые платежи — включить нельзя.
+              </p>
+            )}
+          </div>
+          <Switch
+            checked={acceptDirect && !adminDirectDisabled}
+            disabled={adminDirectDisabled}
+            onCheckedChange={(v) => setAcceptDirect(v)}
+            aria-label="Принимать прямые платежи"
+          />
+        </div>
+        <div className="flex justify-end">
+          <Button onClick={saveSettings} disabled={saving}>
+            {saving ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : null}
+            {saving ? "Сохраняем…" : "Сохранить настройки"}
+          </Button>
+        </div>
+      </Card>
+
+      {/* ===== Журнал прямых платежей ===== */}
+      <Card className="p-4 sm:p-6 space-y-3">
+        <div className="flex items-center gap-2">
+          <ScrollText className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+          <h2 className="text-sm font-semibold">Журнал прямых платежей</h2>
+        </div>
+        <div className="flex items-start gap-2 rounded-md bg-muted/50 p-2">
+          <ShieldCheck className="h-4 w-4 shrink-0 text-muted-foreground mt-0.5" aria-hidden="true" />
+          <p className="text-xs text-muted-foreground">
+            Подтверждение фиксирует ваше заявление о получении денег покупателем. Проверяйте
+            поступление в своём банке до подтверждения.
+          </p>
+        </div>
+        {payments.length === 0 ? (
+          <p className="text-sm text-muted-foreground py-4 text-center">
+            Прямых платежей пока нет. Они появятся, когда покупатель выберет «Прямой перевод
+            кондитеру» при оформлении заказа.
+          </p>
+        ) : (
+          <div className="space-y-2 max-h-96 overflow-y-auto">
+            {payments.map((p) => {
+              const badge = STATUS_BADGE[p.status] ?? {
+                label: p.status,
+                className: "bg-muted text-muted-foreground border-border",
+              };
+              return (
+                <div
+                  key={p.id}
+                  className="flex flex-col gap-2 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-medium text-sm">{p.orderNumber || "заказ"}</span>
+                      <Badge variant="outline" className={`text-xs ${badge.className}`}>
+                        {badge.label}
+                      </Badge>
+                    </div>
+                    <div className="text-xs text-muted-foreground mt-1">
+                      Сумма: <span className="tnum">{formatCurrency(Number(p.amount))}</span>
+                      {p.orderTotal != null && (
+                        <> · Заказ: <span className="tnum">{formatCurrency(Number(p.orderTotal))}</span></>
+                      )}
+                      {p.confirmedAt ? ` · подтверждён ${new Date(p.confirmedAt).toLocaleString("ru-RU")}` : ""}
+                    </div>
+                    <div className="text-xs text-muted-foreground mt-0.5 truncate">
+                      Назначение: {p.paymentPurpose}
+                    </div>
+                  </div>
+                  {p.status === "awaiting_payment" && (
+                    <Button
+                      size="sm"
+                      onClick={() => confirmPayment(p.orderId)}
+                      disabled={confirmingId === p.orderId}
+                      className="min-h-[44px] shrink-0"
+                    >
+                      {confirmingId === p.orderId ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : null}
+                      {confirmingId === p.orderId ? "Подтверждаем…" : "Подтвердить получение"}
+                    </Button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}

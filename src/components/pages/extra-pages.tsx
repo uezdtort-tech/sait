@@ -1454,7 +1454,11 @@ export function CheckoutPage() {
   // «Перейти к оформлению заказа» во вкладке «Предложения кондитеров»).
   const pendingNegotiationId = useAppStore((s) => s.pendingNegotiationId);
   const [step, setStep] = useState(1);
-  const [paymentMethod, setPaymentMethod] = useState<"card" | "cash" | "split">("card");
+  const [paymentMethod, setPaymentMethod] = useState<
+    "card" | "cash" | "split" | "direct"
+  >("card");
+  // Маршрут Б (прямой перевод кондитеру): глобальные флаги из /api/payment-methods.
+  const [directEnabled, setDirectEnabled] = useState(false);
   // Получение: доставка / самовывоз (уходит в POST /api/checkout как deliveryType)
   const [deliveryType, setDeliveryType] = useState<"delivery" | "pickup">("delivery");
   // Данные получателя (controlled — уходят в POST /api/checkout как customerName/customerPhone)
@@ -1474,7 +1478,23 @@ export function CheckoutPage() {
     paymentUrl: string;
     total: number;
     isStub: boolean;
+    paymentRoute?: "platform" | "direct";
   } | null>(null);
+
+  // Глобальные способы оплаты: прямые платежи показываем только если включены админом.
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/payment-methods", { credentials: "include" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((cfg: { direct?: boolean; bankTransfer?: boolean } | null) => {
+        if (cancelled) return;
+        if (cfg) setDirectEnabled(Boolean(cfg.direct && cfg.bankTransfer));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Получатель: префилл из профиля (controlled)
   useEffect(() => {
@@ -1604,6 +1624,7 @@ export function CheckoutPage() {
         paymentUrl?: string;
         total?: number;
         isStub?: boolean;
+        paymentRoute?: "platform" | "direct";
         error?: string;
         alternativeWindows?: Array<{ date: string; start: string; end: string }>;
       } | null;
@@ -1657,6 +1678,7 @@ export function CheckoutPage() {
         paymentUrl: data.paymentUrl || "",
         total: data.total ?? total,
         isStub: !!data.isStub,
+        paymentRoute: data.paymentRoute,
       });
       clearCart();
       setStep(3);
@@ -1911,6 +1933,15 @@ export function CheckoutPage() {
                   { id: "card" as const, label: "Банковской картой онлайн", desc: "Visa, Mastercard, Мир — редирект на защищённую страницу" },
                   { id: "split" as const, label: "СБП — Система быстрых платежей", desc: "Перевод по QR-коду" },
                   { id: "cash" as const, label: "Наличными при получении", desc: "Доступно при доставке курьером" },
+                  ...(directEnabled
+                    ? [
+                        {
+                          id: "direct" as const,
+                          label: "Прямой перевод кондитеру",
+                          desc: "Банковский перевод по реквизитам кондитера — деньги идут напрямую, мимо платформы",
+                        },
+                      ]
+                    : []),
                 ].map((m) => (
                   <button
                     key={m.id}
@@ -1972,7 +2003,14 @@ export function CheckoutPage() {
                     Номер заказа: <span className="font-semibold text-foreground">{orderResult.orderNumber}</span>
                     {" "}· Сумма: <span className="font-semibold text-foreground tnum">{formatCurrency(orderResult.total)}</span>
                   </p>
-                  {orderResult.isStub ? (
+                  {orderResult.paymentRoute === "direct" ? (
+                    <a
+                      href={orderResult.paymentUrl}
+                      className="inline-flex items-center justify-center rounded-md bg-primary px-6 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+                    >
+                      Реквизиты и статус оплаты
+                    </a>
+                  ) : orderResult.isStub ? (
                     <p className="text-xs text-muted-foreground">
                       Платёж создан в демо-режиме (YooKassa не настроена в dev) — статус оплаты «ожидает оплаты».
                       Оплатить можно позже из личного кабинета.

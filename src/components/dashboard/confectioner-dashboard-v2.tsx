@@ -19,7 +19,7 @@ import {
 import {
   Package, Coins, TrendingUp, Settings, LogOut,
   MessageSquare, ShoppingBag, Star, Plus, Calendar, Cake, Sunrise, ClipboardList,
-  Check, X, Factory, BookOpen, Users,
+  Check, X, Factory, BookOpen, Users, Wallet,
 } from "lucide-react";
 import { ConfectionerProductionTab } from "@/components/dashboard/confectioner-production-tab";
 import { ConfectionerCatalogManager } from "@/components/dashboard/confectioner-catalog-manager";
@@ -29,6 +29,7 @@ import {
 } from "@/components/dashboard/_shared";
 import { useConfectionerDashboard } from "@/lib/supabase/use-dashboards";
 import { ConfectionerTodayTab } from "@/components/dashboard/confectioner-today-tab";
+import { ConfectionerDirectPayments } from "@/components/dashboard/confectioner-direct-payments";
 import { ConfectionerScaleSettings } from "@/components/dashboard/confectioner-scale-settings";
 import { OrderBreakdownDialog } from "@/components/dashboard/order-breakdown-dialog";
 import { ConfectionerRecipeAcceptancesTab } from "@/components/dashboard/confectioner-recipe-acceptances-tab";
@@ -52,6 +53,7 @@ const TABS = [
   { id: "products", label: "Товары", icon: Package },
   { id: "production", label: "Карты и партии", icon: Factory },
   { id: "recipes", label: "Рецепты к произв.", icon: BookOpen },
+  { id: "payments", label: "Платежи", icon: Wallet },
   { id: "earnings", label: "Финансы", icon: Coins },
   { id: "clients", label: "Клиенты", icon: Users },
   { id: "settings", label: "Настройки", icon: Settings },
@@ -95,6 +97,11 @@ export function ConfectionerDashboardV2(): React.JSX.Element {
           onOpenBreakdown={(orderId) => setBreakdownOrderId(orderId)}
         />
       );
+    }
+    // Вкладка «Платежи» самодостаточна (собственный источник данных) —
+    // не ждём скелет общего дашборда.
+    if (activeTab === "payments") {
+      return <ConfectionerDirectPayments />;
     }
     if (isLoading) return <LoadingState message="Загружаем данные кондитера..." />;
     if (error) return <ErrorState error={error as Error} onRetry={() => refetch()} />;

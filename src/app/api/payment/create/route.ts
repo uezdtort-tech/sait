@@ -62,12 +62,20 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     const { data: order, error } = await supabaseAdmin
       .from("orders")
-      .select("id, number, total, user_id, payment_status, status")
+      .select("id, number, total, user_id, payment_status, status, payment_method")
       .eq("id", orderId)
       .maybeSingle();
 
     if (error || !order) return NextResponse.json({ error: "Заказ не найден" }, { status: 404 });
     if (order.user_id !== user.id) return NextResponse.json({ error: "Нет доступа" }, { status: 403 });
+    // Маршрут Б: прямой платёж не идёт через YooKassa-повтор — деньги
+    // переводятся кондитеру по реквизитам, подтверждение — кондитером.
+    if (order.payment_method === "direct") {
+      return NextResponse.json(
+        { error: "Этот заказ оплачивается напрямую кондитеру — реквизиты на странице заказа" },
+        { status: 422 }
+      );
+    }
     if (PAID_ORDER_STATUSES.has(order.payment_status)) {
       return NextResponse.json({ error: "Заказ уже оплачен" }, { status: 400 });
     }

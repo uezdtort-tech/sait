@@ -34,11 +34,30 @@ interface SuccessOrderItem {
   selected_attributes: Record<string, unknown> | null;
 }
 
+interface DirectPaymentInfo {
+  id: string;
+  amount: number;
+  method: string;
+  status: string;
+  destination: {
+    bankAccount?: string | null;
+    bankName?: string | null;
+    bankBik?: string | null;
+    recipientName?: string | null;
+  };
+  paymentPurpose: string;
+  buyerNote: string | null;
+  disputeReason: string | null;
+  resolutionNote: string | null;
+  confirmedAt: string | null;
+}
+
 interface SuccessOrder {
   id: string;
   number: string;
   status: string;
   payment_status: string;
+  payment_method?: string | null;
   subtotal: number | null;
   delivery_cost: number | null;
   discount: number | null;
@@ -75,6 +94,13 @@ const PAYMENT_STATUS_LABELS: Record<string, string> = {
   refunded: "Возвращено",
 };
 
+const DIRECT_PAYMENT_STATUS_LABELS: Record<string, string> = {
+  awaiting_payment: "Ожидает перевода по реквизитам",
+  confirmed: "Кондитер подтвердил получение платежа",
+  disputed: "Открыт спор — ожидает решения администратора",
+  cancelled: "Прямой платёж отменён",
+};
+
 /** custom-позиция: order_items.selected_attributes = снимок конфига конструктора. */
 function isBuilderConfigSnapshot(attrs: Record<string, unknown>): boolean {
   return typeof attrs.productType === "string";
@@ -105,6 +131,10 @@ function CheckoutSuccessContent() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [paying, setPaying] = useState(false);
+  // Маршрут Б: реквизиты прямого платежа (банковский перевод кондитеру)
+  const [directPayment, setDirectPayment] = useState<DirectPaymentInfo | null>(null);
+  const [disputeReason, setDisputeReason] = useState("");
+  const [disputing, setDisputing] = useState(false);
 
   const loadOrder = useCallback(
     async (opts?: { silent?: boolean }) => {
@@ -145,6 +175,53 @@ function CheckoutSuccessContent() {
   useEffect(() => {
     void loadOrder();
   }, [loadOrder]);
+
+  // Маршрут Б: если заказ оплачивается напрямую кондитеру — подтягиваем
+  // реквизиты (снимок на момент заказа) и статус подтверждения.
+  const isDirectOrder = order?.payment_method === "direct";
+  const loadDirectPayment = useCallback(async () => {
+    if (!orderId) return;
+    try {
+      const headers = await getSessionAuthHeaders();
+      const res = await csrfFetch(`/api/orders/${encodeURIComponent(orderId)}/direct-payment`, {
+        headers,
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { directPayment?: DirectPaymentInfo | null };
+      setDirectPayment(data.directPayment ?? null);
+    } catch {
+      // Реквизиты недоступны — панель просто не показываем.
+    }
+  }, [orderId]);
+
+  useEffect(() => {
+    if (isDirectOrder) void loadDirectPayment();
+  }, [isDirectOrder, loadDirectPayment]);
+
+  async function handleDispute() {
+    if (!orderId || disputing || !disputeReason.trim()) return;
+    setDisputing(true);
+    try {
+      const headers = await getSessionAuthHeaders();
+      const res = await csrfFetch(`/api/orders/${encodeURIComponent(orderId)}/direct-payment`, {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "dispute", reason: disputeReason.trim() }),
+      });
+      const data = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (res.ok) {
+        setDisputeReason("");
+        await loadDirectPayment();
+        await loadOrder({ silent: true });
+      } else {
+        alert(data?.error || "Не удалось открыть спор");
+      }
+    } catch {
+      alert("Ошибка сети — попробуйте ещё раз");
+    } finally {
+      setDisputing(false);
+    }
+  }
 
   // P1.1 §9: лёгкий ограниченный polling пока платёж pending. Возврат с
   // платёжного шлюза часто опережает webhook — раньше страница навсегда
@@ -260,6 +337,66 @@ function CheckoutSuccessContent() {
 
         <Separator />
 
+        {/* Маршрут Б: реквизиты прямого платежа кондитеру */}
+        {isDirectOrder && directPayment && (
+          <div className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-4 space-y-3">
+            <h2 className="text-sm font-semibold">Оплата напрямую кондитеру</h2>
+            <p className="text-xs text-muted-foreground">
+              Переведите сумму по реквизитам ниже в вашем банковском приложении и укажите
+              назначение платежа. Кондитер подтвердит получение — статус заказа обновится.
+            </p>
+            <div className="text-sm space-y-1">
+              <div className="flex justify-between gap-2">
+                <span className="text-muted-foreground">Получатель</span>
+                <span className="font-medium text-right">
+                  {directPayment.destination.recipientName || "—"}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-muted-foreground">Счёт</span>
+                <span className="font-medium text-right tnum">
+                  {directPayment.destination.bankAccount || "—"}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-muted-foreground">Банк / БИК</span>
+                <span className="font-medium text-right">
+                  {directPayment.destination.bankName || "—"}
+                  {directPayment.destination.bankBik ? ` · ${directPayment.destination.bankBik}` : ""}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-muted-foreground">Сумма</span>
+                <span className="font-semibold tnum">{formatCurrency(Number(directPayment.amount))}</span>
+              </div>
+            </div>
+            <div className="rounded-md bg-background/60 p-2">
+              <div className="text-xs text-muted-foreground">Назначение платежа</div>
+              <div className="text-sm font-medium break-words">{directPayment.paymentPurpose}</div>
+            </div>
+            <p className="text-xs font-medium">
+              Статус платежа: {DIRECT_PAYMENT_STATUS_LABELS[directPayment.status] || directPayment.status}
+            </p>
+            {directPayment.resolutionNote && (
+              <p className="text-xs text-muted-foreground">Решение по спору: {directPayment.resolutionNote}</p>
+            )}
+            {directPayment.status === "awaiting_payment" && (
+              <div className="space-y-2">
+                <textarea
+                  value={disputeReason}
+                  onChange={(e) => setDisputeReason(e.target.value)}
+                  placeholder="Возникла проблема с оплатой? Опишите её (необязательно, не более 500 символов)"
+                  className="w-full min-h-[60px] rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  maxLength={500}
+                />
+                <Button variant="outline" size="sm" onClick={handleDispute} disabled={disputing || !disputeReason.trim()}>
+                  {disputing ? "Отправляем…" : "Сообщить о проблеме"}
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Состав заказа — с сервера (order_items, снапшот цен) */}
         <div className="space-y-2">
           <h2 className="text-sm font-semibold">Состав заказа</h2>
@@ -339,7 +476,7 @@ function CheckoutSuccessContent() {
 
         {/* Действия */}
         <div className="flex flex-col sm:flex-row gap-2 pt-2">
-          {paymentPending && (
+          {paymentPending && !isDirectOrder && (
             <Button onClick={handlePay} disabled={paying} className="flex-1">
               {paying ? (
                 <Loader2 className="h-4 w-4 mr-1 animate-spin" />

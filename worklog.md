@@ -11355,3 +11355,14 @@ notes: следующий тег по политике — v2.0.0-alpha.9 пос
 - worktree-регистрации gate20/.merge-ws (каталоги уже отсутствовали)
 - правки: docs/release/OWNER_INPUT_PACK.md, OWNER_ACTIONS_REQUIRED.md (ветка gate-20 удалена), package.json version -> 2.0.0-alpha.8
 Восстановление: хэши удалённых веток/тегов зафиксированы выше в этой секции; git-reflog живёт 90 дней.
+
+## 2026-12-06T10:40+08 | wave-route-b-direct-payments | Маршрут Б: прямые платежи кондитеру (end-to-end)
+Реализовано (указание владельца §8):
+- миграция 0093_direct_payments.sql: таблица direct_payments (уникальный order_id, снимок реквизитов, назначение платежа, статусы awaiting_payment/confirmed/disputed/cancelled), payment_method += 'direct', payment_settings_history, site_settings-ключи payments_* (все включены)
+- API: /api/admin/payment-methods (GET/PUT, ADMIN-gate, история), /api/confectioner/payment-settings (реквизиты/инструкция/acceptDirect, админ-перекрытие), /api/confectioner/direct-payments (журнал), /api/orders/[id]/direct-payment (GET + confirm/dispute/resolve_dispute, CAS + идемпотентность), публичный /api/payment-methods
+- checkout: whitelist способов, валидация маршрута Б ДО создания заказа (глобальные флаги + согласие кондитера + полнота реквизитов), ветка без YooKassa, payments.method='direct', direct_payments со снимком реквизитов и назначением
+- защита денег: подтверждение кондитера = заявление (НЕ банковская сверка); orders.payment_status pending→'succeeded' (НЕ escrow, НЕ released, баланс платформы не растёт); financial_ledger для direct НЕ пишется; /api/payment/create отклоняет direct-заказы (422)
+- UI: чекаут + опция «Прямой перевод кондитеру» (видна при включённых маршрутах), страница успеха с реквизитами/назначением/статусом/спором, вкладка «Платежи» кондитера (реквизиты+тумблер+журнал+подтверждение), вкладка «Способы оплаты» админа (3 тумблера+история, инвариант перевод⊂прямые)
+- демо-данные: seed-ops-center (5 ингредиентов рецепта), inventory_items «Ягоды» 10 кг, production_time_hours=6 у товара с рецептом
+Верификация: сквозной API-тест 21/21 ALL_OK (логины 3 ролей, реквизиты, чекаут direct, отказ payment/create, журнал, CAS-подтверждение, идемпотентность, payment_status=succeeded, админ-тумблеры с 422 при отключении, история, публичный конфиг); браузерная проверка agent-browser 4 экрана (чекаут-опция, страница реквизитов с статусом подтверждения, кабинет кондитера, админ-тумблеры) — 0 ошибок консоли; lint 0 errors; tsc clean.
+Блокеры (вне сессии): боевые ключи YooKassa (маршрут А), реальный SMTP, VK-ID реализация (ветка удалена — см. wave-legacy-cleanup).

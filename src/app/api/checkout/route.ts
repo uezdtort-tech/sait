@@ -34,6 +34,14 @@ import { invokeInternalEdgeFunction } from "@/lib/supabase/edge-functions";
 // GoTrue (/auth/v1 — 501-стаб в локальном runtime) и всегда отдавал 401.
 import { getUserFromRequest } from "@/lib/auth";
 import { calculateDelivery } from "@/lib/finance";
+import { HttpError } from "@/lib/http-helpers";
+import {
+  getPaymentMethodsConfig,
+  isDirectPaymentAllowed,
+  hasCompleteBankDestination,
+  buildPaymentPurpose,
+  type BankDestination,
+} from "@/lib/payment-methods";
 import { getPool } from "@/lib/postgrest/pool";
 import {
   resolveCurrentPriceSafe,
@@ -224,6 +232,19 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       paymentMethod,
       negotiationId,
     } = parsed.data;
+
+    // Маршрут Б: whitelist способа оплаты — мусор в payment_method не доходит
+    // до БД (enum-колонка), а «direct» обрабатывается отдельной веткой ниже.
+    const ALLOWED_PAYMENT_METHODS = ["card", "sbp", "cash", "split", "installment", "direct"];
+    if (
+      paymentMethod !== undefined &&
+      !ALLOWED_PAYMENT_METHODS.includes(paymentMethod)
+    ) {
+      return NextResponse.json(
+        { error: "Недопустимый способ оплаты" },
+        { status: 400 }
+      );
+    }
 
     // Z-v32 (PR-5): валидация binding переговоров ДО пересчёта позиций.
     // Владелец/статус/истечение — серверное решение (403/409/410); цена
@@ -521,6 +542,59 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // POST /api/orders): ищем confectioners по "userId" (auth.users UUID) и
     // только approved; иначе payout-math падает в дефолт вместо тарифа.
     const snapshot = await loadConfectionerOrderSnapshot(confectionerId);
+
+    // 3a-2. Маршрут Б (прямой платёж кондитеру): валидация ДО создания заказа.
+    // Глобальные переключатели админа И согласие кондитера И полные реквизиты.
+    const paymentMethodsConfig = await getPaymentMethodsConfig();
+    let directDestination: BankDestination | null = null;
+    let directBusinessName: string | null = null;
+    if (paymentMethod === "direct") {
+      if (!paymentMethodsConfig.direct || !paymentMethodsConfig.bankTransfer) {
+        return NextResponse.json(
+          { error: "Прямые платежи временно отключены администрацией" },
+          { status: 422 }
+        );
+      }
+      if (!confectionerId) {
+        return NextResponse.json(
+          { error: "Прямой платёж доступен только для заказов с кондитером" },
+          { status: 422 }
+        );
+      }
+      const { data: confRow } = await supabaseAdmin
+        .from("confectioners")
+        .select("userId, businessName, legalInfo, paymentSettings")
+        .eq("userId", confectionerId)
+        .eq("verificationStatus", "approved")
+        .maybeSingle();
+      const confSettings = (confRow?.paymentSettings ?? {}) as { acceptDirect?: boolean };
+      if (!confRow || !isDirectPaymentAllowed(paymentMethodsConfig, confSettings.acceptDirect)) {
+        return NextResponse.json(
+          { error: "Кондитер не принимает прямые платежи — выберите другой способ" },
+          { status: 422 }
+        );
+      }
+      const legal = (confRow.legalInfo ?? {}) as {
+        bankAccount?: string;
+        bankName?: string;
+        bankBik?: string;
+        recipientName?: string;
+      };
+      const dest: BankDestination = {
+        bankAccount: legal.bankAccount ?? null,
+        bankName: legal.bankName ?? null,
+        bankBik: legal.bankBik ?? null,
+        recipientName: legal.recipientName ?? confRow.businessName ?? null,
+      };
+      if (!hasCompleteBankDestination(dest)) {
+        return NextResponse.json(
+          { error: "Кондитер ещё не заполнил банковские реквизиты — выберите другой способ оплаты" },
+          { status: 422 }
+        );
+      }
+      directDestination = dest;
+      directBusinessName = confRow.businessName;
+    }
 
     // 3.5 P0.5 §29: Acceptance Engine — проверка выполнимости ДО создания заказа.
     // Блокируем ТОЛЬКО недоступность; предупреждения не блокируют оплату.
@@ -834,15 +908,20 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       }
     }
 
-    // 6. Платёж через lib — детерминированный Idempotence-Key внутри lib
-    let paymentUrl = `/checkout/success?orderId=${order.id}&demo=true`;
+    // 6. Платёж через lib — детерминированный Idempotence-Key внутри lib.
+    // Маршрут Б: YooKassa НЕ вызывается — деньги пойдут напрямую кондитеру.
+    let paymentUrl =
+      paymentMethod === "direct"
+        ? `/checkout/success?orderId=${order.id}&direct=1`
+        : `/checkout/success?orderId=${order.id}&demo=true`;
     let yookassaPaymentId: string | null = null;
 
-    if (!isYookassaConfigured()) {
-      console.warn(
-        "[checkout] YooKassa не настроена (YOOKASSA_SHOP_ID/YOOKASSA_SECRET_KEY) — stub payment URL"
-      );
-    } else {
+    if (paymentMethod !== "direct") {
+      if (!isYookassaConfigured()) {
+        console.warn(
+          "[checkout] YooKassa не настроена (YOOKASSA_SHOP_ID/YOOKASSA_SECRET_KEY) — stub payment URL"
+        );
+      } else {
       const paymentResult = await createPayment({
         amount: total, // рубли
         description: `Заказ ${order.number} — кондитерский маркетплейс «Уездный кондитер»`,
@@ -862,6 +941,25 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
       yookassaPaymentId = paymentResult.payment.id;
       paymentUrl = paymentResult.payment.confirmation.confirmation_url;
+      }
+    } else {
+      // Маршрут Б: фиксируем прямой платёж (деньги НЕ через платформу).
+      // Эскроу/выплаты платформы НЕ задействуются; журнал — direct_payments.
+      const { error: dpError } = await supabaseAdmin
+        .from("direct_payments")
+        .insert({
+          order_id: order.id,
+          confectioner_user_id: confectionerId as string,
+          amount: total,
+          method: "bank_transfer",
+          status: "awaiting_payment",
+          destination_snapshot: directDestination ?? {},
+          payment_purpose: buildPaymentPurpose(order.number, directBusinessName),
+        });
+      if (dpError) {
+        console.error("[checkout] direct_payments insert error:", dpError.message);
+        throw new HttpError(500, "Не удалось зафиксировать прямой платёж");
+      }
     }
 
     // 7. Запись в payments (существующие колонки 0002) + проверка ошибки.
@@ -874,8 +972,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         amount: total, // рубли
         currency: "RUB",
         status: "pending",
-        method: "yookassa",
-        metadata: { confirmation_url: paymentUrl },
+        // Маршрут Б: метод 'direct'; финансовый журнал платформы для него
+        // НЕ пишется (деньги не проходят через платформу).
+        method: paymentMethod === "direct" ? "direct" : "yookassa",
+        metadata:
+          paymentMethod === "direct"
+            ? { route: "direct_b" }
+            : { confirmation_url: paymentUrl },
       })
       .select("id")
       .single();
@@ -939,6 +1042,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       orderId: order.id,
       orderNumber: order.number,
       paymentUrl,
+      paymentRoute: paymentMethod === "direct" ? "direct" : "platform",
       total, // рубли
       subtotal,
       deliveryCost,

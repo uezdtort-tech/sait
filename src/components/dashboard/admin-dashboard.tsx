@@ -28,7 +28,7 @@ import {
   Mail, ShieldCheck, FileText, CalendarDays, Tags, Globe,
   Zap, Database, Cake, Building2, Navigation, AlertTriangle,
   Utensils, MapPin, Star, Store, UserX,
-  Check, Pencil, Trash2, UserCog, Images, Gauge, BellRing,
+  Check, Pencil, Trash2, UserCog, Images, Gauge, BellRing, CreditCard,
 } from "lucide-react";
 import { formatCurrency, ORDER_STATUS_LABELS } from "@/lib/finance";
 import { csrfFetch } from "@/lib/api-client";
@@ -44,6 +44,7 @@ import {
 import { N8nAutomationDashboard } from "@/components/dashboard/n8n-automation-dashboard";
 import { AdminOrganizationVerificationTab } from "@/components/dashboard/admin-organization-verification-tab";
 import { AdminMaintenanceTab } from "@/components/dashboard/admin-maintenance-tab";
+import { AdminPaymentMethodsTab } from "@/components/dashboard/admin-payment-methods-tab";
 import { AdminIncidentsTab } from "@/components/dashboard/admin-incidents-tab";
 import { AdminFillingsTab } from "@/components/dashboard/admin-fillings-tab";
 import { AdminFraudMonitor } from "@/components/dashboard/admin-fraud-monitor";
@@ -120,6 +121,7 @@ const TAB_GROUPS = [
       { id: "printing", label: "Печать на пряниках", icon: Tags },
       { id: "seo", label: "SEO", icon: Globe },
       { id: "automation", label: "Автоматизация (n8n)", icon: Zap },
+      { id: "payment-methods", label: "Способы оплаты", icon: CreditCard },
       { id: "org-verification", label: "Проверка организаций", icon: Building2 },
       { id: "maintenance", label: "Обслуживание БД", icon: Database },
       { id: "fillings", label: "Начинки (модерация)", icon: Cake },
@@ -470,6 +472,7 @@ export function AdminDashboard() {
       case "printing": return <AdminPrintingServicesTab />;
       case "seo": return <AdminSeoTab />;
       case "automation": return <N8nAutomationDashboard />;
+      case "payment-methods": return <AdminPaymentMethodsTab />;
       case "org-verification": return <AdminOrganizationVerificationTab />;
       case "maintenance": return <AdminMaintenanceTab />;
       case "fillings": return <AdminFillingsTab />;
