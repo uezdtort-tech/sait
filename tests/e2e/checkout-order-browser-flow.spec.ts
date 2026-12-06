@@ -175,6 +175,9 @@ test.describe("Сквозной заказ: покупатель → кабин�
     const sellerPage = await sellerContext.newPage();
     await signIn(sellerPage, "confectioner@demo.ru", "CONFECTIONER");
     await sellerPage.getByRole("button", { name: "Заказы", exact: true }).click();
+    // Dashboard session hydration must not reopen the login modal over the
+    // seller workspace after the initial sign-in has completed.
+    await expect(sellerPage.getByRole("dialog")).toBeHidden({ timeout: 5_000 });
 
     const orderCard = sellerPage.locator("div").filter({
       hasText: checkout.orderNumber,
