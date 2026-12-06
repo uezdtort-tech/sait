@@ -4,6 +4,9 @@
 
 BEGIN;
 
+ALTER TYPE public.payment_method ADD VALUE IF NOT EXISTS 'bank_transfer';
+ALTER TYPE public.payment_method ADD VALUE IF NOT EXISTS 'direct_other';
+
 CREATE TABLE IF NOT EXISTS public.marketplace_payment_controls (
   id SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
   platform_enabled BOOLEAN NOT NULL DEFAULT true,
