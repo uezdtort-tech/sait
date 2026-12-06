@@ -1,0 +1,11 @@
+-- 0094_deduct_rpc_dedup.sql
+-- FIX: PostgREST не может разрешить вызов rpc/deduct_confectioner_balance
+-- с двумя именованными аргументами (p_confectioner_id, p_amount): существуют
+-- ДВЕ функции — 0013 (text,integer) и 0038 (text,integer,text default,text
+-- default,jsonb default). Обе подходят под вызов → PostgREST 500
+-- «function ... is not unique» → заявки на выплату падали с 500.
+--
+-- 0038 — надмножество 0013 (та же семантика FOR UPDATE/достаточность/positive
+-- guard + запись в financial_ledger с дефолтами). Удаляем старый оверлоад,
+-- вызов payouts/request резолвится в 0038-версию.
+DROP FUNCTION IF EXISTS public.deduct_confectioner_balance(TEXT, INTEGER);

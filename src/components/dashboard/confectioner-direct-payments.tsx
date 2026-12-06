@@ -23,7 +23,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Loader2, Wallet, Landmark, ScrollText, ShieldCheck } from "lucide-react";
+import { Loader2, Wallet, Landmark, ScrollText, ShieldCheck, Banknote } from "lucide-react";
 import { toast } from "sonner";
 import { csrfFetch, getSessionAuthHeaders } from "@/lib/api-client";
 import { formatCurrency } from "@/lib/finance";
@@ -51,6 +51,8 @@ interface DirectPaymentRow {
 interface PaymentSettingsResponse {
   adminConfig: { yookassa: boolean; direct: boolean; bankTransfer: boolean };
   businessName: string;
+  balance: number;
+  totalEarnings: number;
   bankDetails: BankDetails;
   paymentSettings: { acceptDirect: boolean; directPaymentInstructions: string };
 }
@@ -76,6 +78,14 @@ export function ConfectionerDirectPayments(): React.JSX.Element {
   const [acceptDirect, setAcceptDirect] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
   const [confirmingId, setConfirmingId] = React.useState<string | null>(null);
+  // Маршрут А: заявка на выплату из баланса платформы
+  const [payoutOpen, setPayoutOpen] = React.useState(false);
+  const [payoutAmount, setPayoutAmount] = React.useState("");
+  const [payoutMethod, setPayoutMethod] = React.useState<"card" | "sbp" | "bank_account">("card");
+  const [payoutBankDetails, setPayoutBankDetails] = React.useState("");
+  const [payoutTotp, setPayoutTotp] = React.useState("");
+  const [payoutTfaRequired, setPayoutTfaRequired] = React.useState(false);
+  const [requestingPayout, setRequestingPayout] = React.useState(false);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -150,6 +160,55 @@ export function ConfectionerDirectPayments(): React.JSX.Element {
     }
   }
 
+  async function requestPayout() {
+    if (requestingPayout) return;
+    const amount = Number(payoutAmount);
+    if (!Number.isInteger(amount) || amount <= 0) {
+      toast.error("Укажите целую сумму выплаты в рублях");
+      return;
+    }
+    setRequestingPayout(true);
+    try {
+      const headers = await getSessionAuthHeaders();
+      const res = await csrfFetch("/api/payouts/request", {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          amount,
+          method: payoutMethod,
+          bankDetails: payoutBankDetails.trim()
+            ? { destination: payoutBankDetails.trim() }
+            : undefined,
+          ...(payoutTfaRequired && payoutTotp.trim() ? { totpCode: payoutTotp.trim() } : {}),
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+        tfaRequired?: boolean;
+      } | null;
+      if (res.status === 403 && data?.tfaRequired) {
+        setPayoutTfaRequired(true);
+        toast.warning("Введите код 2FA для подтверждения выплаты");
+        return;
+      }
+      if (res.ok) {
+        toast.success("Заявка на выплату создана — ждите решения администратора");
+        setPayoutOpen(false);
+        setPayoutAmount("");
+        setPayoutTotp("");
+        setPayoutTfaRequired(false);
+        await load();
+      } else {
+        toast.error("Не удалось создать заявку", { description: data?.error });
+      }
+    } catch {
+      toast.error("Ошибка сети — попробуйте ещё раз");
+    } finally {
+      setRequestingPayout(false);
+    }
+  }
+
   async function confirmPayment(orderId: string) {
     if (confirmingId) return;
     setConfirmingId(orderId);
@@ -202,6 +261,93 @@ export function ConfectionerDirectPayments(): React.JSX.Element {
         <Wallet className="h-5 w-5 text-primary" aria-hidden="true" />
         <h1 className="font-display text-xl font-bold">Платежи и финансы</h1>
       </div>
+
+      {/* ===== Маршрут А: баланс платформы (эскроу) и выплаты ===== */}
+      <Card className="p-4 sm:p-6 space-y-3">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-2">
+            <Banknote className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+            <h2 className="text-sm font-semibold">Баланс платформы (оплата через Conditera)</h2>
+          </div>
+          <div className="text-right">
+            <div className="text-xl font-bold tnum">{formatCurrency(settings?.balance ?? 0)}</div>
+            <div className="text-xs text-muted-foreground">
+              всего заработано: <span className="tnum">{formatCurrency(settings?.totalEarnings ?? 0)}</span>
+            </div>
+          </div>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Сюда попадают деньги заказов, оплаченных через платформу (маршрут А): после 24-часового
+          эскроу средства поступают на баланс за вычетом комиссии тарифа. Заказы с прямым переводом
+          (маршрут Б ниже) на балансе не отражаются — эти деньги идут мимо платформы.
+        </p>
+        {!payoutOpen ? (
+          <Button size="sm" onClick={() => setPayoutOpen(true)} disabled={(settings?.balance ?? 0) <= 0}>
+            Запросить выплату
+          </Button>
+        ) : (
+          <div className="space-y-3 rounded-lg border p-3">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label htmlFor="payout-amount" className="text-xs font-medium">Сумма (целые рубли, ≤ {formatCurrency(settings?.balance ?? 0)})</label>
+                <input
+                  id="payout-amount"
+                  value={payoutAmount}
+                  onChange={(e) => setPayoutAmount(e.target.value.replace(/\D/g, ""))}
+                  placeholder="1000"
+                  inputMode="numeric"
+                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="payout-method" className="text-xs font-medium">Способ</label>
+                <select
+                  id="payout-method"
+                  value={payoutMethod}
+                  onChange={(e) => setPayoutMethod(e.target.value as "card" | "sbp" | "bank_account")}
+                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                >
+                  <option value="card">Карта</option>
+                  <option value="sbp">СБП</option>
+                  <option value="bank_account">Банковский счёт</option>
+                </select>
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="payout-bank" className="text-xs font-medium">Реквизиты для выплаты (карта/счёт)</label>
+              <input
+                id="payout-bank"
+                value={payoutBankDetails}
+                onChange={(e) => setPayoutBankDetails(e.target.value)}
+                placeholder={bankAccount ? `счёт ${bankAccount.slice(-4)} — можно оставить пустым, подставим реквизиты` : "40817810... или номер карты"}
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+              />
+            </div>
+            {payoutTfaRequired && (
+              <div className="space-y-1.5">
+                <label htmlFor="payout-totp" className="text-xs font-medium">Код 2FA (TOTP)</label>
+                <input
+                  id="payout-totp"
+                  value={payoutTotp}
+                  onChange={(e) => setPayoutTotp(e.target.value)}
+                  placeholder="6-значный код приложения"
+                  inputMode="numeric"
+                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                />
+              </div>
+            )}
+            <div className="flex gap-2">
+              <Button size="sm" onClick={requestPayout} disabled={requestingPayout || !payoutAmount.trim()}>
+                {requestingPayout ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : null}
+                {requestingPayout ? "Отправляем…" : "Отправить заявку"}
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => { setPayoutOpen(false); setPayoutTfaRequired(false); }}>
+                Отмена
+              </Button>
+            </div>
+          </div>
+        )}
+      </Card>
 
       {/* ===== Банковские реквизиты (для прямых платежей) ===== */}
       <Card className="p-4 sm:p-6 space-y-4">

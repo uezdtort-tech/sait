@@ -36,7 +36,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
     const { data: conf, error } = await supabaseAdmin
       .from("confectioners")
-      .select("id, businessName, legalInfo, paymentSettings")
+      .select("id, businessName, legalInfo, paymentSettings, balance, totalEarnings")
       .eq("userId", user.id)
       .maybeSingle();
     if (error) throw new HttpError(500, "Не удалось загрузить профиль кондитера");
@@ -50,6 +50,9 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json({
       adminConfig: config,
       businessName: conf.businessName,
+      // Маршрут А: баланс платформы (эскроу-релизы), доступный к выплате
+      balance: Number(conf.balance ?? 0),
+      totalEarnings: Number(conf.totalEarnings ?? 0),
       bankDetails: {
         bankAccount: legalInfo.bankAccount ?? null,
         bankName: legalInfo.bankName ?? null,

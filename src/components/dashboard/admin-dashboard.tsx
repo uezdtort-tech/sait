@@ -27,7 +27,7 @@ import {
   LayoutDashboard, MessageSquare, Edit, Image as ImageIcon,
   Mail, ShieldCheck, FileText, CalendarDays, Tags, Globe,
   Zap, Database, Cake, Building2, Navigation, AlertTriangle,
-  Utensils, MapPin, Star, Store, UserX,
+  Utensils, MapPin, Star, Store, UserX, Banknote,
   Check, Pencil, Trash2, UserCog, Images, Gauge, BellRing, CreditCard,
 } from "lucide-react";
 import { formatCurrency, ORDER_STATUS_LABELS } from "@/lib/finance";
@@ -44,6 +44,7 @@ import {
 import { N8nAutomationDashboard } from "@/components/dashboard/n8n-automation-dashboard";
 import { AdminOrganizationVerificationTab } from "@/components/dashboard/admin-organization-verification-tab";
 import { AdminMaintenanceTab } from "@/components/dashboard/admin-maintenance-tab";
+import { AdminPayoutsTab } from "@/components/dashboard/admin-payouts-tab";
 import { AdminPaymentMethodsTab } from "@/components/dashboard/admin-payment-methods-tab";
 import { AdminIncidentsTab } from "@/components/dashboard/admin-incidents-tab";
 import { AdminFillingsTab } from "@/components/dashboard/admin-fillings-tab";
@@ -81,6 +82,7 @@ const TAB_GROUPS = [
       { id: "ops-center", label: "Операционный центр", icon: Gauge },
       { id: "users", label: "Пользователи", icon: Users },
       { id: "orders", label: "Заказы", icon: ShoppingCart },
+      { id: "payouts", label: "Выплаты", icon: Banknote },
       { id: "products", label: "Товары", icon: Package },
       { id: "moderation", label: "Модерация", icon: Flag, badge: "2" },
       { id: "supplier-verification", label: "Поставщики", icon: Building2 },
@@ -446,6 +448,7 @@ export function AdminDashboard() {
         return <AdminUsersSection />;
 
       case "orders": return <AdminOrdersManager />;
+      case "payouts": return <AdminPayoutsTab />;
       case "products": return <AdminProductsManager />;
       case "moderation": return <AdminReviewsModerationTab />;
       case "supplier-verification": return <AdminSupplierVerification />;

@@ -105,7 +105,34 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       console.error("[admin/payouts] GET error:", error.message);
       throw new HttpError(500, "Не удалось получить список выплат");
     }
-    return NextResponse.json({ payouts: data });
+
+    // Обогащение списка e-mail/именем заявителя (для UI админа; shim PostgREST
+    // не поддерживает embedded-ресурсы — два запроса + merge).
+    const payoutRows = (data ?? []) as unknown as Array<Record<string, unknown>>;
+    const userIds = Array.from(
+      new Set(payoutRows.map((p) => String(p.user_id)).filter(Boolean))
+    );
+    const usersMap = new Map<string, { email: string; name: string }>();
+    if (userIds.length > 0) {
+      const { data: profiles } = await supabaseAdmin
+        .from("profiles")
+        .select("id, email, name")
+        .in("id", userIds);
+      for (const p of (profiles ?? []) as unknown as Array<Record<string, unknown>>) {
+        usersMap.set(String(p.id), {
+          email: (p.email as string) ?? "—",
+          name: (p.name as string) ?? "",
+        });
+      }
+    }
+
+    return NextResponse.json({
+      payouts: payoutRows.map((p) => ({
+        ...p,
+        userEmail: usersMap.get(String(p.user_id))?.email ?? "—",
+        userName: usersMap.get(String(p.user_id))?.name ?? "",
+      })),
+    });
   } catch (error) {
     return handleRouteError(error);
   }

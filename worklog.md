@@ -11366,3 +11366,14 @@ notes: следующий тег по политике — v2.0.0-alpha.9 пос
 - демо-данные: seed-ops-center (5 ингредиентов рецепта), inventory_items «Ягоды» 10 кг, production_time_hours=6 у товара с рецептом
 Верификация: сквозной API-тест 21/21 ALL_OK (логины 3 ролей, реквизиты, чекаут direct, отказ payment/create, журнал, CAS-подтверждение, идемпотентность, payment_status=succeeded, админ-тумблеры с 422 при отключении, история, публичный конфиг); браузерная проверка agent-browser 4 экрана (чекаут-опция, страница реквизитов с статусом подтверждения, кабинет кондитера, админ-тумблеры) — 0 ошибок консоли; lint 0 errors; tsc clean.
 Блокеры (вне сессии): боевые ключи YooKassa (маршрут А), реальный SMTP, VK-ID реализация (ветка удалена — см. wave-legacy-cleanup).
+
+## 2026-12-06T11:00+08 | wave-payouts-ui-and-rpc-fix | Маршрут А: UI выплат подключён к реальному API + прод-блокер RPC
+Реализовано:
+- admin-payouts-tab.tsx: реальная стейт-машина выплат (список с e-mail заявителя, approve/reject с причиной/complete, CAS); заменяет мёртвый мок AdminFinanceTab; таб «Выплаты» в сайдбаре админа
+- /api/admin/payouts GET: обогащение e-mail/name заявителя (shim PostgREST без embeds)
+- вкладка «Платежи» кондитера: блок Маршрута А (баланс платформы/totalEarnings), форма «Запросить выплату» (сумма/способ/реквизиты, 2FA-поле при требовании), POST /api/payouts/request
+- /api/confectioner/payment-settings GET: balance/totalEarnings
+- FIX-миграция 0094_deduct_rpc_dedup.sql: удален неоднозначный оверлоад deduct_confectioner_balance(text,integer) (конфликт с 0038 5-arg — PostgREST 500 «function is not unique», ВСЕ заявки на выплату падали 500)
+- демо-данные: ИНН (строка) кондитера c0, заказ UK-2026-041498 COMPLETED+released; middleware-тесты 33/33, lint 0 errors, tsc clean
+Верификация E2E маршрута А: чекаут(card/stub) → эмуляция webhook (escrow) → реальный cron /api/cron/escrow-release (X-Cron-Secret) → balance 17112₽ (комиссия 5%+эквайринг 2.5% корректны) → payout request (резерв RPC, баланс→0) → admin approve 200 → complete 200 → статус paid, orders.payout_transferred_at проставлен.
+Блокеры (вне сессии): боевые ключи YooKassa для реального списания; DaData API-ключ для живой проверки организаций (гейт fail-closed работает и без него).
