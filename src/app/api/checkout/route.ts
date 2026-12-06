@@ -569,21 +569,50 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       }
     }
 
-    // P1.1 §2: production — только реальный платёжный провайдер. Раньше
-    // заказ создавался с demo-URL «оплатить позже» при любом NODE_ENV,
-    // а /api/payment/create в production отдавал 503 — заказ повисал
-    // неоплачиваемым. Теперь незавершённая payment-конфигурация в
-    // production — безопасная ошибка конфигурации ДО создания заказа;
-    // dev/test сохраняют stub-поток.
-    if (!isYookassaConfigured() && process.env.NODE_ENV === "production") {
-      console.error(
-        "[checkout] payment gateway not configured in production — refusing to create order (safe config error)"
-      );
-      return NextResponse.json(
-        { error: "Платёжный шлюз не настроен (ошибка конфигурации сервера)" },
-        { status: 503 }
-      );
+    // Платёжный маршрут выбирается покупателем только из способов,
+    // разрешённых одновременно площадкой и конкретным кондитером.
+    const requestedPaymentMethod = paymentMethod === "bank_transfer" || paymentMethod === "direct_other"
+      ? paymentMethod
+      : "platform";
+    const [{ data: paymentControls, error: controlsError }, { data: sellerPayment }] = await Promise.all([
+      supabaseAdmin.from("marketplace_payment_controls")
+        .select("platform_enabled,direct_bank_enabled,direct_other_enabled").eq("id", 1).maybeSingle(),
+      supabaseAdmin.from("confectioner_payment_preferences")
+        .select("platform_enabled,direct_bank_enabled,direct_other_enabled,bank_recipient,bank_name,bank_account,bank_bik,bank_inn,payment_instructions")
+        .eq("user_id", confectionerId).maybeSingle(),
+    ]);
+    if (controlsError || !paymentControls) {
+      return NextResponse.json({ error: "Способы оплаты временно недоступны" }, { status: 503 });
     }
+    const sellerMethods = sellerPayment ?? {
+      platform_enabled: true, direct_bank_enabled: false, direct_other_enabled: false,
+    };
+    const platformAllowed = paymentControls.platform_enabled && sellerMethods.platform_enabled;
+    const bankAllowed = paymentControls.direct_bank_enabled && sellerMethods.direct_bank_enabled;
+    const directOtherAllowed = paymentControls.direct_other_enabled && sellerMethods.direct_other_enabled;
+    if (
+      (requestedPaymentMethod === "platform" && !platformAllowed) ||
+      (requestedPaymentMethod === "bank_transfer" && !bankAllowed) ||
+      (requestedPaymentMethod === "direct_other" && !directOtherAllowed)
+    ) {
+      return NextResponse.json({ error: "Выбранный способ оплаты сейчас недоступен. Обновите страницу и выберите другой способ." }, { status: 422 });
+    }
+    if (requestedPaymentMethod === "platform" && !isYookassaConfigured() && process.env.NODE_ENV === "production") {
+      console.error("[checkout] platform payment selected but YooKassa is not configured");
+      return NextResponse.json({ error: "Оплата через платформу временно недоступна" }, { status: 503 });
+    }
+    if (requestedPaymentMethod === "bank_transfer" &&
+      (!sellerPayment?.bank_recipient || !sellerPayment?.bank_name || !sellerPayment?.bank_account || !sellerPayment?.bank_bik || !sellerPayment?.bank_inn)) {
+      return NextResponse.json({ error: "Кондитер ещё не настроил банковские реквизиты" }, { status: 422 });
+    }
+    const directPaymentSnapshot = requestedPaymentMethod === "bank_transfer" ? {
+      recipient: sellerPayment?.bank_recipient,
+      bankName: sellerPayment?.bank_name,
+      bankAccount: sellerPayment?.bank_account,
+      bik: sellerPayment?.bank_bik,
+      inn: sellerPayment?.bank_inn,
+      instructions: sellerPayment?.payment_instructions ?? null,
+    } : null;
 
     // 4. Доставка — ЕДИНАЯ формула с клиентом (P1-A5); самовывоз → 0 (P1-A7)
     const deliveryResult =
@@ -679,7 +708,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         delivery_date: deliveryDate,
         delivery_type: deliveryType,
         notes,
-        payment_method: paymentMethod || "card",
+        payment_method: requestedPaymentMethod,
         promo_code: appliedPromoCode,
         promo_discount: discount,
         tariff_snapshot: snapshot.tariffSnapshot,
@@ -835,50 +864,69 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }
 
     // 6. Платёж через lib — детерминированный Idempotence-Key внутри lib
-    let paymentUrl = `/checkout/success?orderId=${order.id}&demo=true`;
+    let paymentUrl: string | null = null;
     let yookassaPaymentId: string | null = null;
-
-    if (!isYookassaConfigured()) {
-      console.warn(
-        "[checkout] YooKassa не настроена (YOOKASSA_SHOP_ID/YOOKASSA_SECRET_KEY) — stub payment URL"
-      );
-    } else {
-      const paymentResult = await createPayment({
-        amount: total, // рубли
-        description: `Заказ ${order.number} — кондитерский маркетплейс «Уездный кондитер»`,
-        returnUrl: `${APP_URL}/checkout/success?orderId=${order.id}`,
-        orderId: order.id,
-      });
-
-      if (!paymentResult.success || !paymentResult.payment?.confirmation?.confirmation_url) {
-        console.error("[checkout] Yookassa error:", paymentResult.error);
-        // Заказ оставляем (можно повторить оплату через /api/payment/create),
-        // корзину НЕ чистим
-        return NextResponse.json(
-          { error: "Ошибка создания платежа в Yookassa" },
-          { status: 502 }
-        );
+    let paymentMetadata: Record<string, unknown> = {};
+    if (requestedPaymentMethod === "platform") {
+      paymentUrl = `/checkout/success?orderId=${order.id}&demo=true`;
+      if (!isYookassaConfigured()) {
+        console.warn("[checkout] dev/test stub payment URL — production is fail-closed");
+      } else {
+        const paymentResult = await createPayment({
+          amount: total,
+          description: `Заказ ${order.number} — кондитерский маркетплейс «Уездный кондитер»`,
+          returnUrl: `${APP_URL}/checkout/success?orderId=${order.id}`,
+          orderId: order.id,
+        });
+        if (!paymentResult.success || !paymentResult.payment?.confirmation?.confirmation_url) {
+          console.error("[checkout] Yookassa error:", paymentResult.error);
+          return NextResponse.json({ error: "Ошибка создания платежа в Yookassa" }, { status: 502 });
+        }
+        yookassaPaymentId = paymentResult.payment.id;
+        paymentUrl = paymentResult.payment.confirmation.confirmation_url;
       }
-
-      yookassaPaymentId = paymentResult.payment.id;
-      paymentUrl = paymentResult.payment.confirmation.confirmation_url;
+      paymentMetadata = { provider: isYookassaConfigured() ? "yookassa" : "stub", confirmation_url: paymentUrl };
+    } else {
+      paymentMetadata = {
+        provider: "direct_confectioner",
+        direct_method: requestedPaymentMethod,
+        payment_instructions: directPaymentSnapshot,
+        confirmation_status: "awaiting_confectioner",
+      };
     }
 
-    // 7. Запись в payments (существующие колонки 0002) + проверка ошибки.
-    // PAY-2: забираем id записи — нужен для журнала financial_ledger.
+    // 7. Одна payment-запись для обоих маршрутов; прямой расчёт не попадает
+    // в escrow и не имитирует банковское подтверждение.
     const { data: paymentRow, error: paymentError } = await supabaseAdmin
       .from("payments")
       .insert({
         order_id: order.id,
         yookassa_payment_id: yookassaPaymentId,
-        amount: total, // рубли
+        amount: total,
         currency: "RUB",
         status: "pending",
-        method: "yookassa",
-        metadata: { confirmation_url: paymentUrl },
+        method: requestedPaymentMethod === "platform" ? "yookassa" : requestedPaymentMethod,
+        metadata: paymentMetadata,
       })
       .select("id")
       .single();
+
+    if (!paymentError && paymentRow && requestedPaymentMethod !== "platform") {
+      const { error: directRecordError } = await supabaseAdmin.from("direct_payment_confirmations").insert({
+        order_id: order.id,
+        payment_id: paymentRow.id,
+        buyer_id: user.id,
+        confectioner_id: confectionerId,
+        amount: total,
+        currency: "RUB",
+        method: requestedPaymentMethod,
+        status: "awaiting_confectioner",
+      });
+      if (directRecordError) {
+        console.error("[checkout] direct payment audit insert failed:", directRecordError.message);
+        return NextResponse.json({ error: "Не удалось зафиксировать условия прямой оплаты" }, { status: 503 });
+      }
+    }
 
     if (paymentError) {
       // Платёж у провайдера уже создан; webhook найдёт заказ по
@@ -895,7 +943,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         actorId: user.id,
         idempotencyKey: `pay-created:${yookassaPaymentId ?? paymentRow?.id ?? order.id}`,
         metadata: {
-          provider: isYookassaConfigured() ? "yookassa" : "stub",
+          provider: requestedPaymentMethod === "platform" ? (isYookassaConfigured() ? "yookassa" : "stub") : "direct_confectioner",
           mode: process.env.NODE_ENV,
           total,
         },
@@ -944,7 +992,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       deliveryCost,
       discount,
       appliedPromoCode,
-      isStub: !isYookassaConfigured(),
+      isStub: requestedPaymentMethod === "platform" && !isYookassaConfigured(),
+      paymentMethod: requestedPaymentMethod,
+      paymentInstructions: directPaymentSnapshot,
+      paymentConfirmationStatus: requestedPaymentMethod === "platform" ? null : "awaiting_confectioner",
       items: orderItems.map((i) => ({
         title: i.product_title,
         quantity: i.quantity,
