@@ -28,7 +28,7 @@ import {
   Mail, ShieldCheck, FileText, CalendarDays, Tags, Globe,
   Zap, Database, Cake, Building2, Navigation, AlertTriangle,
   Utensils, MapPin, Star, Store, UserX, Banknote, RotateCcw,
-  Check, Pencil, Trash2, UserCog, Images, Gauge, BellRing, CreditCard,
+  Check, Pencil, Trash2, UserCog, Images, Gauge, BellRing, CreditCard, Megaphone,
 } from "lucide-react";
 import { formatCurrency, ORDER_STATUS_LABELS } from "@/lib/finance";
 import { csrfFetch } from "@/lib/api-client";
@@ -54,6 +54,7 @@ import { AdminConfectionerVerification } from "@/components/dashboard/admin-conf
 import { AdminSupplierVerification } from "@/components/dashboard/admin-supplier-verification";
 import { AdminProductsManager } from "@/components/dashboard/admin-products-manager";
 import { AdminMediaModerationTab } from "@/components/dashboard/admin-media-moderation-tab";
+import { AdminChannelModerationTab } from "@/components/dashboard/admin-channel-moderation-tab";
 import { AdminOrdersManager } from "@/components/dashboard/admin-orders-manager";
 import { AdminEventsManager } from "@/components/dashboard/admin-events-manager";
 import { AdminTicketsTab } from "@/components/dashboard/admin-crm-tickets";
@@ -89,6 +90,7 @@ const TAB_GROUPS = [
       { id: "moderation", label: "Модерация", icon: Flag, badge: "2" },
       { id: "supplier-verification", label: "Поставщики", icon: Building2 },
       { id: "media-moderation", label: "Медиа-модерация", icon: Images },
+      { id: "channel-moderation", label: "Публикации", icon: Megaphone },
       { id: "blacklist", label: "Чёрный список", icon: ShieldAlert },
       { id: "incidents", label: "Инциденты", icon: AlertTriangle },
       { id: "audit", label: "Аудит", icon: ScrollText },
@@ -456,6 +458,7 @@ export function AdminDashboard() {
       case "moderation": return <AdminReviewsModerationTab />;
       case "supplier-verification": return <AdminSupplierVerification />;
       case "media-moderation": return <AdminMediaModerationTab />;
+      case "channel-moderation": return <AdminChannelModerationTab />;
       case "blacklist": return <BlacklistTab />;
       case "cms-home": return <AdminCmsHomeTab />;
       case "cms-banners": return <AdminBannersTab />;

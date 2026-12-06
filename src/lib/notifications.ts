@@ -23,6 +23,8 @@
  *   • Frequency cap защищает от спама (≤maxPerDay в день, критические категории除外).
  */
 import { supabaseAdmin } from "./supabase/admin";
+import { sendTelegramMessage } from "./telegram-bot";
+import { getTelegramLinkByUser } from "./knowledge-base";
 
 export type Template =
   | "ORDER_CREATED"
@@ -808,13 +810,22 @@ async function deliverTelegram(
   title: string,
   body: string
 ): Promise<void> {
-  // Find user's Telegram chat ID (linked via /start bot command)
-  if (!process.env.TELEGRAM_BOT_TOKEN) {
-    console.info(`[notify:telegram] (dev) → user=${userId} title="${title}"`);
+  // Связка «профиль сайта ↔ chat_id бота» — таблица telegram_user_links
+  // (миграция 0096), заполняется командой /link КОД в Telegram-боте.
+  const link = await getTelegramLinkByUser(userId);
+  if (!link) {
+    console.info(
+      `[notify:telegram] user=${userId}: Telegram не привязан (профиль → «Привязать Telegram» → /link КОД в боте)`
+    );
     return;
   }
-  // Prod: query linked telegram account and send via bot API
-  console.info(`[notify:telegram] → user=${userId} (no telegram account linked)`);
+  const sent = await sendTelegramMessage({
+    chatId: Number(link.chatId),
+    text: `${title}\n\n${body}`,
+  });
+  if (!sent) {
+    console.warn(`[notify:telegram] user=${userId} chat=${link.chatId}: отправка не удалась`);
+  }
 }
 
 /**

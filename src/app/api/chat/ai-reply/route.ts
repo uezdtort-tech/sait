@@ -8,8 +8,14 @@
  * Без секрета — 401: публичный доступ к LLM закрыт.
  *
  * Тело: { message: string (1..1000), roomId?: string }
- * Ответ 200: { reply: string, provider: "ollama" | "zai" }
+ * Ответ 200: { reply: string, provider: "ollama" | "zai", sources?: { id, title }[] }
  * Ответ 503: { reply: null, error: "ai-unavailable" } — провайдеры недоступны.
+ *
+ * RAG (2026-12, указание владельца «Telegram-бот с базой знаний»): перед
+ * вызовом LLM запрос прогоняется через retrieveKnowledge() — найденные
+ * статьи базы знаний (knowledge_base, миграция 0096) подставляются в
+ * системный промпт как источник истины. Источники возвращаются в
+ * `sources` для прозрачности/логов.
  *
  * Провайдеры: src/lib/llm.ts → chatComplete() (порядок AI_PROVIDER_ORDER,
  * default Ollama → z-ai-web-dev-sdk; см. docs/AI_CHAT_ASSISTANT.md).
@@ -25,6 +31,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqualStr } from "@/lib/secure-compare";
 import { chatComplete } from "@/lib/llm";
+import {
+  buildRagContext,
+  KB_RAG_INSTRUCTIONS,
+  retrieveKnowledge,
+} from "@/lib/knowledge-base";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -101,12 +112,32 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "rate-limited" }, { status: 429 });
   }
 
+  // === RAG: grounding в базу знаний (fail-soft: пустая/недоступная БД
+  // не ломает ответ — LLM работает на штатном системном промпте) ===
+  let ragContext: string | null = null;
+  let sources: { id: string; title: string }[] = [];
+  try {
+    const scored = await retrieveKnowledge(message, { limit: 4, minScore: 0.15 });
+    ragContext = buildRagContext(scored);
+    sources = scored.map((s) => ({ id: s.entry.id, title: s.entry.title }));
+  } catch (ragError) {
+    console.warn("[chat/ai-reply] RAG retrieval failed (fail-soft):", ragError instanceof Error ? ragError.message : ragError);
+  }
+
+  const systemPrompt = ragContext
+    ? `${SYSTEM_PROMPT}\n\n${KB_RAG_INSTRUCTIONS}\n\n${ragContext}`
+    : SYSTEM_PROMPT;
+
   const result = await chatComplete([
-    { role: "system", content: SYSTEM_PROMPT },
+    { role: "system", content: systemPrompt },
     { role: "user", content: message },
   ]);
   if (!result) {
     return NextResponse.json({ reply: null, error: "ai-unavailable" }, { status: 503 });
   }
-  return NextResponse.json({ reply: result.text, provider: result.provider });
+  return NextResponse.json({
+    reply: result.text,
+    provider: result.provider,
+    ...(sources.length > 0 ? { sources } : {}),
+  });
 }

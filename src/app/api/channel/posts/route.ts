@@ -1,20 +1,24 @@
 /**
- * GET  /api/channel/posts — список публикаций (public, is_published=true)
+ * GET  /api/channel/posts — список публикаций
+ *   • без status: публичная лента (is_published=true), авторизация не нужна;
+ *   • ?status=pending|approved|rejected|all — АДМИН-ветка (fail-closed 401/403):
+ *     возвращает посты указанного статуса модерации (для очереди модерации).
  * POST /api/channel/posts — создать публикацию (CONFECTIONER)
  *
- * Auth: GET public, POST CONFECTIONER
+ * Auth: GET public (status-ветка — ADMIN), POST CONFECTIONER
  *
  * Безопасность:
- *   • GET: limit/offset валидируются (NaN/отрицательные → дефолт).
- *   • POST: требует роль CONFECTIONER.
- *   • POST: парсинг JSON безопасен (safeJsonBody), 400 при невалидном теле.
- *   • POST: content обязателен (1..10000 символов), images — массив до 10 URL.
+ *   • GET: limit/offset валидируются (NaN/отрицательные → дефолт);
+ *   • GET fail-closed: ошибка БД → 503 (не маскируем деградацию пустым 200);
+ *   • POST: требует роль CONFECTIONER;
+ *   • POST: парсинг JSON безопасен (safeJsonBody), 400 при невалидном теле;
+ *   • POST: content обязателен (1..10000 символов), images — массив до 10 URL;
  *   • POST: isPinned — boolean.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { getUserFromRequest } from "@/lib/auth";
-import { requireRole } from "@/lib/role-guards";
+import { requireAnyRole, requireRole } from "@/lib/role-guards";
 import { safeJsonBody, HttpError, handleRouteError } from "@/lib/http-helpers";
 
 export const runtime = "nodejs";
@@ -43,11 +47,53 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const confectionerId = searchParams.get("confectionerId");
     const limit = parsePositiveInt(searchParams.get("limit"), DEFAULT_LIMIT, MAX_LIMIT);
     const offset = parsePositiveInt(searchParams.get("offset"), 0, Number.MAX_SAFE_INTEGER);
+    const statusParam = searchParams.get("status");
+    const mine = searchParams.get("mine");
 
     let query = supabaseAdmin
       .from("channel_posts")
-      .select("*", { count: "exact" })
-      .eq("isPublished", true)
+      .select("*", { count: "exact" });
+
+    // Ветка владельца: кондитер видит СВОИ посты всех статусов (с бейджами
+    // модерации в UI). Fail-closed: только роль CONFECTIONER.
+    if (mine === "1") {
+      const user = await getUserFromRequest(request);
+      if (!user) throw new HttpError(401, "Не авторизован");
+      const roleGuard = await requireRole(user.id, "CONFECTIONER");
+      if (roleGuard) {
+        return new NextResponse(roleGuard.body, {
+          status: roleGuard.status,
+          headers: roleGuard.headers,
+        });
+      }
+      const { data: conf } = await supabaseAdmin
+        .from("confectioners")
+        .select("id")
+        .eq("userId", user.id)
+        .maybeSingle();
+      if (!conf) throw new HttpError(404, "Профиль кондитера не найден");
+      query = query.eq("confectionerId", conf.id);
+    } else if (statusParam) {
+      // Админ-ветка: очередь модерации (pending/approved/rejected/all)
+      const user = await getUserFromRequest(request);
+      if (!user) throw new HttpError(401, "Не авторизован");
+      const guard = await requireAnyRole(user.id, ["ADMIN", "SUPER_ADMIN"]);
+      if (guard) {
+        return new NextResponse(guard.body, { status: guard.status, headers: guard.headers });
+      }
+      const status = statusParam.trim().toLowerCase();
+      if (!["pending", "approved", "rejected", "all"].includes(status)) {
+        throw new HttpError(400, "status должен быть pending|approved|rejected|all");
+      }
+      if (status !== "all") {
+        query = query.eq("moderation_status", status);
+      }
+    } else {
+      // Публичная лента: только опубликованные
+      query = query.eq("isPublished", true);
+    }
+
+    query = query
       .order("isPinned", { ascending: false })
       .order("publishedAt", { ascending: false })
       .range(offset, offset + limit - 1);
@@ -56,7 +102,9 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
     const { data: posts, count, error } = await query;
     if (error) {
+      // Fail-closed: деградация БД не маскируется пустым 200
       console.warn("[channel/posts] GET error:", error.message);
+      throw new HttpError(503, "Лента публикаций временно недоступна");
     }
 
     return NextResponse.json({ posts: posts || [], total: count || 0, limit, offset });

@@ -401,6 +401,9 @@ export const BOT_COMMANDS = [
   { command: "track", description: "Отследить заказ по номеру" },
   { command: "catalog", description: "Открыть каталог" },
   { command: "contacts", description: "Контакты кондитеров" },
+  // Привязка аккаунта + база знаний (RAG): свободный вопрос — ответ по базе знаний
+  { command: "link", description: "Привязать аккаунт: /link КОД из профиля" },
+  { command: "unlink", description: "Отвязать аккаунт от Telegram" },
   // Админ-команды (видны только админам)
   { command: "stats", description: "[Админ] Статистика платформы" },
   { command: "broadcast", description: "[Админ] Рассылка в канал" },

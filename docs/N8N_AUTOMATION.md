@@ -66,8 +66,11 @@
 | 26-conditera-event-bus | Приём событий платформы `conditera-*` (см. §6) | webhook ×N |
 | **27-auto-approve** | Авто-подтверждение кондитеров (DaData), каждые 30 мин → `GET /api/cron/auto-approve` | cron |
 | **28-order-telegram** | Новый заказ → Telegram sendMessage | webhook |
+| **29-channel-auto-post** | Автопостинг одобренных публикаций канала в Telegram, каждые 30 мин → `POST /api/channel/auto-post` | cron |
 
 22/27/28 — бывшие файлы `automation/` (уже с актуальными версиями нод).
+29 — контур «карточка публикации → согласование админа → лента + Telegram»
+(см. `/api/channel/posts`, `/api/channel/posts/[id]/moderate`).
 
 ## 4. Валидатор (gate перед коммитом)
 

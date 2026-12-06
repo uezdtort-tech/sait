@@ -41,12 +41,12 @@ import {
   calculateDistance,
 } from "@/lib/finance";
 import { ECO_BADGES, CONFECTIONER_ECO_BADGES } from "@/lib/mock-data-features";
+import { ConfectionerChannelTab } from "@/components/channel/confectioner-channel-tab";
 
 export function ConfectionerProfilePage() {
   const nav = useAppStore((s) => s.nav);
   const confectioners = useAppStore((s) => s.confectioners);
   const products = useAppStore((s) => s.products);
-  const channelPosts = useAppStore((s) => s.channelPosts);
   const userLocation = useAppStore((s) => s.userLocation);
   const navigate = useAppStore((s) => s.navigate);
   const setChatOpen = useAppStore((s) => s.setChatOpen);
@@ -66,7 +66,6 @@ export function ConfectionerProfilePage() {
   }
 
   const productsList = products.filter((p) => p.confectionerId === confectioner.id);
-  const posts = channelPosts.filter((p) => p.confectionerId === confectioner.id);
   const trust = TRUST_LEVELS[confectioner.trustLevel] ?? TRUST_LEVELS.NEW;
   const tariff = TARIFFS[confectioner.tariff];
   const legal = LEGAL_STATUS_INFO[confectioner.legalInfo.status];
@@ -265,7 +264,7 @@ export function ConfectionerProfilePage() {
           <TabsList className="flex-wrap h-auto">
             <TabsTrigger value="products">Товары ({productsList.length})</TabsTrigger>
             <TabsTrigger value="portfolio">Портфолио</TabsTrigger>
-            <TabsTrigger value="channel">Канал ({posts.length})</TabsTrigger>
+            <TabsTrigger value="channel">Канал</TabsTrigger>
             <TabsTrigger value="location">
               <MapPin className="h-3.5 w-3.5 mr-1" />
               Локация
@@ -311,31 +310,11 @@ export function ConfectionerProfilePage() {
           </TabsContent>
 
           <TabsContent value="channel" className="mt-6">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {posts.map((post) => (
-                <Card key={post.id} className="overflow-hidden p-0">
-                  <div className="aspect-square">
-                    <img
-                      src={post.image}
-                      alt=""
-                      className="w-full h-full object-cover" loading="lazy" decoding="async" />
-                  </div>
-                  <div className="p-3">
-                    <p className="text-sm line-clamp-3 mb-2">{post.caption}</p>
-                    <div className="flex items-center gap-3 text-xs text-muted-foreground">
-                      <span className="flex items-center gap-1">
-                        <Heart className="h-3 w-3" />
-                        {post.likes}
-                      </span>
-                      <span className="flex items-center gap-1">
-                        <MessageCircle className="h-3 w-3" />
-                        {post.comments}
-                      </span>
-                    </div>
-                  </div>
-                </Card>
-              ))}
-            </div>
+            {/* 2026-12: живой API вместо store-моков (создание → согласование → лента) */}
+            <ConfectionerChannelTab
+              confectionerId={confectioner.id}
+              confectionerUserId={(confectioner as unknown as { userId?: string }).userId}
+            />
           </TabsContent>
 
           <TabsContent value="location" className="mt-6">
