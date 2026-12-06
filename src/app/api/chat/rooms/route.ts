@@ -193,8 +193,10 @@ async function buildRooms(
   const allMemberUserIds = [...new Set(memberRows.map((m) => m.user_id))];
   const profiles = await fetchProfiles(allMemberUserIds);
 
-  const rooms: ApiChatRoom[] = [];
-  for (const ch of channels) {
+  // Per-room last-message/unread независимы → параллелим (N+1 последовательно
+  // давал 1.5-3.5 с на список; параллельно ≈ одна медленная итерация).
+  const rooms = await Promise.all(
+    channels.map(async (ch) => {
     const myMember = memberByChannel.get(ch.id);
     const chMembers = memberRows.filter((m) => m.channel_id === ch.id && !m.left_at);
     let name = ch.name || "";
@@ -216,16 +218,17 @@ async function buildRooms(
       name = name || `Заказ ${(ch.order_id || "").slice(0, 8)}`;
     }
 
-    const last = myMember ? await fetchLastMessage(ch.id) : null;
-    let unread = 0;
-    if (myMember) {
-      unread = await fetchUnreadCount(ch.id, userId, myMember.last_read_at);
-    } else if (staffSupportUnread && ch.type === "support") {
-      // Оператор без membership: приближённый счётчик очереди
-      unread = await fetchStaffUnreadCount(ch.id, userId);
-    }
+    const [last, unread] = await Promise.all([
+      myMember ? fetchLastMessage(ch.id) : Promise.resolve(null),
+      myMember
+        ? fetchUnreadCount(ch.id, userId, myMember.last_read_at)
+        : staffSupportUnread && ch.type === "support"
+          ? // Оператор без membership: приближённый счётчик очереди
+            fetchStaffUnreadCount(ch.id, userId)
+          : Promise.resolve(0),
+    ]);
 
-    rooms.push({
+    return {
       id: ch.id,
       type: mapChannelType(ch),
       name: name || "Чат",
@@ -237,8 +240,9 @@ async function buildRooms(
       orderId: ch.order_id || undefined,
       supportTicketId: ch.support_ticket_id || undefined,
       createdAt: ch.created_at,
-    });
-  }
+    } satisfies ApiChatRoom;
+    })
+  );
   // Свежие сверху
   rooms.sort((a, b) =>
     (b.lastMessageAt || b.createdAt).localeCompare(a.lastMessageAt || a.createdAt)

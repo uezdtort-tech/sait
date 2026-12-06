@@ -53,7 +53,7 @@ interface ProductRow {
   images: string[] | null;
   rating_average: number | null;
   reviews_count: number | null;
-  category: string | null;
+  category_id: string | null; // pgrst-шим: snake_case колонка products.category_id
   tags: string[] | null;
   confectioner_id: string | null;
 }
@@ -177,12 +177,25 @@ export async function POST(request: NextRequest): Promise<Response> {
 
     let products: ProductRow[] = [];
 
+    // product_categories: id→slug для скоринга по категории (products.category_id
+    // — uuid; слаг для сравнения с analysis.category резолвим справочником).
+    const catSlugById: Record<string, string> = {};
+    try {
+      const { data: cats } = await supabaseAdmin
+        .from("product_categories")
+        .select("id, slug") as { data: { id: string; slug: string }[] | null };
+      for (const c of cats || []) catSlugById[c.id] = c.slug;
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      console.warn("[visual-search] categories load failed:", msg);
+    }
+
     try {
       // Supabase не поддерживает OR в одной цепочке — используем ilike на title
       // для первого ключевого слова, потом фильтруем на клиенте
       let query = supabaseAdmin
         .from("products")
-        .select("id, title, price, images, rating_average, reviews_count, category, tags, confectioner_id")
+        .select("id, title, price, images, rating_average, reviews_count, category_id, tags, confectioner_id")
         .order("rating_average", { ascending: false })
         .limit(limit * 3); // берём в 3 раза больше для последующего скоринга
 
@@ -204,7 +217,7 @@ export async function POST(request: NextRequest): Promise<Response> {
       try {
         const { data, error } = await supabaseAdmin
           .from("products")
-          .select("id, title, price, images, rating_average, reviews_count, category, tags, confectioner_id")
+          .select("id, title, price, images, rating_average, reviews_count, category_id, tags, confectioner_id")
           .order("rating_average", { ascending: false })
           .limit(limit) as { data: ProductRow[] | null; error: SupabaseError | null };
 
@@ -226,7 +239,7 @@ export async function POST(request: NextRequest): Promise<Response> {
         if (titleLower.includes(kw)) score += 30;
         if (tags.some((t) => t.toLowerCase().includes(kw))) score += 20;
       }
-      if (analysis.category !== "other" && (p.category || "").toLowerCase().includes(analysis.category)) {
+      if (analysis.category !== "other" && (catSlugById[p.category_id || ""] || "").toLowerCase().includes(analysis.category)) {
         score += 25;
       }
       return { ...p, searchScore: score };

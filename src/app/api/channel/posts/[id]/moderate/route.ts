@@ -109,21 +109,27 @@ export async function POST(request: NextRequest, { params }: RouteParams): Promi
 
       // Уведомляем кондитера: sendNotification ждёт profiles.id (userId),
       // а post.confectionerId — это confectioners.id; резолвим владельца.
+      // Без строки confectioners (удалён/демо-данные) — пропускаем отправку:
+      // fallback на confectionerId ломает запрос (не uuid).
       try {
         const { data: confRow } = await supabaseAdmin
           .from("confectioners")
           .select("userId")
           .eq("id", post.confectionerId)
           .maybeSingle() as { data: { userId: string } | null; error: SupabaseError | null };
-        const { sendNotification } = await import("@/lib/notifications");
-        await sendNotification({
-          userId: confRow?.userId || post.confectionerId,
-          template: "VERIFICATION_REJECTED",
-          vars: {
-            reason: body.rejectionReason || "Публикация не соответствует правилам платформы",
-          },
-          data: { postId, type: "post_rejected" },
-        });
+        if (confRow?.userId) {
+          const { sendNotification } = await import("@/lib/notifications");
+          await sendNotification({
+            userId: confRow.userId,
+            template: "VERIFICATION_REJECTED",
+            vars: {
+              reason: body.rejectionReason || "Публикация не соответствует правилам платформы",
+            },
+            data: { postId, type: "post_rejected" },
+          });
+        } else {
+          console.warn(`[moderate] skip rejection notification: owner of confectioner ${post.confectionerId} not found`);
+        }
       } catch (e) {
         console.warn("[moderate] notification failed:", e);
       }
@@ -193,15 +199,20 @@ export async function POST(request: NextRequest, { params }: RouteParams): Promi
       throw new HttpError(500, "Не удалось одобрить публикацию");
     }
 
-    // Уведомляем кондитера (profiles.id из confectioners.userId, см. выше)
+    // Уведомляем кондитера (profiles.id из confectioners.userId, см. выше).
+    // Без строки confectioners — пропускаем (fallback на confectionerId не uuid).
     try {
-      const { sendNotification } = await import("@/lib/notifications");
-      await sendNotification({
-        userId: conf?.userId || post.confectionerId,
-        template: "VERIFICATION_APPROVED",
-        vars: {},
-        data: { postId, type: "post_approved", telegramPosted: Boolean(telegramMessageId) },
-      });
+      if (conf?.userId) {
+        const { sendNotification } = await import("@/lib/notifications");
+        await sendNotification({
+          userId: conf.userId,
+          template: "VERIFICATION_APPROVED",
+          vars: {},
+          data: { postId, type: "post_approved", telegramPosted: Boolean(telegramMessageId) },
+        });
+      } else {
+        console.warn(`[moderate] skip approval notification: owner of confectioner ${post.confectionerId} not found`);
+      }
     } catch (e) {
       console.warn("[moderate] notification failed:", e);
     }

@@ -49,7 +49,7 @@ interface ProductRow {
   rating_average: number | null;
   reviews_count: number | null;
   servings: number | null;
-  category: string | null;
+  categoryId: string | null; // локальный pgrst-шим: snake_case колонка products.category_id
 }
 
 interface ConfectionerRow {
@@ -99,7 +99,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     try {
       const { data, error } = await supabaseAdmin
         .from("products")
-        .select("id, title, price, old_price, images, rating_average, reviews_count, servings, category")
+        .select("id, title, price, old_price, images, rating_average, reviews_count, servings, category_id")
         .eq("status", "published")
         .order("rating_average", { ascending: false })
         .limit(20) as { data: ProductRow[] | null; error: SupabaseError | null };
