@@ -222,6 +222,12 @@ check_optional "YOOKASSA_SHOP_ID" "Shop ID от YooKassa"
 check_optional "YOOKASSA_SECRET_KEY" "Secret Key от YooKassa"
 echo ""
 
+# ===== DaData =====
+echo -e "${BOLD}[DADATA — адресные подсказки, проверка ИНН (ИП/ООО/самозанятые)]${NC}"
+check_optional "DADATA_API_KEY" "API-ключ dadata.ru (Suggestions: адреса, организации). Без него подсказки адресов отключены, ИНН проверяется только контрольной суммой"
+check_optional "DADATA_SECRET_KEY" "X-Secret dadata.ru (для Standard-подписки Clean API; Suggestions работает и без него)"
+echo ""
+
 # ===== SMTP =====
 echo -e "${BOLD}[SMTP — почта]${NC}"
 check_required "SMTP_HOST" "SMTP-сервер"

@@ -8,7 +8,8 @@
  *  - Город: Select из избранных локаций пользователя (user_favorite_cities)
  *    + крупных городов справочника; префилл — основная локация профиля
  *    (profiles.city) или текущий город город-селектора;
- *  - Адрес: input + быстрые чипы сохранённых адресов (addresses, 0001) —
+ *  - Адрес: input с ПОДСКАЗКАМИ DaData (/api/dadata/address-suggest)
+ *    + быстрые чипы сохранённых адресов (addresses, 0001) —
  *    заказ можно оформить в своей локации и в любой выбранной.
  *
  * Данные: GET /api/profile/favorite-cities + GET /api/profile + GET /api/cities/major.
@@ -17,7 +18,6 @@
 
 import * as React from "react";
 import { Loader2, MapPin } from "lucide-react";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -27,6 +27,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
+import { AddressSuggestInput, type AddressSuggestion } from "@/components/marketplace/address-suggest-input";
 
 interface SavedAddress {
   id: string;
@@ -157,6 +158,20 @@ export function CheckoutLocationFields({
     return out;
   }, [favorites, majorCities, profileCity, fallbackCity, city]);
 
+  // Выбор подсказки DaData: подставляем полный адрес; если город подсказки
+  // есть в справочнике чекаута — синхронизируем Select города
+  const handleAddressPick = React.useCallback(
+    (s: AddressSuggestion) => {
+      if (s.city) {
+        const match = cityOptions.find(
+          (o) => o.name.toLowerCase() === s.city!.toLowerCase()
+        );
+        if (match && match.name !== city) onCityChange(match.name);
+      }
+    },
+    [cityOptions, city, onCityChange]
+  );
+
   return (
     <div className="space-y-3">
       <div>
@@ -201,15 +216,20 @@ export function CheckoutLocationFields({
       {deliveryType === "delivery" && (
         <div>
           <Label htmlFor="checkout-address">Адрес доставки *</Label>
-          <Input
+          <AddressSuggestInput
             id="checkout-address"
             value={address}
-            onChange={(e) => onAddressChange(e.target.value)}
-            placeholder="Улица, дом, квартира"
+            onChange={onAddressChange}
+            onPick={handleAddressPick}
+            placeholder="Улица, дом, квартира — начните вводить для подсказок"
             autoComplete="street-address"
             aria-required="true"
+            cityFilter={city || null}
             disabled={disabled}
           />
+          <p className="text-[11px] text-muted-foreground mt-1">
+            Точные адреса подсказывает DaData — выберите из списка, чтобы не ошибиться
+          </p>
           {savedAddresses.length > 0 && (
             <div className="flex flex-wrap gap-1.5 mt-2">
               {savedAddresses.map((a) => (

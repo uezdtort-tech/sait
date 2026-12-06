@@ -24,8 +24,10 @@ import {
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
-import { Loader2, KeyRound } from "lucide-react";
+import { Loader2, KeyRound, CheckCircle2 } from "lucide-react";
 import { getCsrfToken, setStoredAccessToken } from "@/lib/api-client";
+import { validateInnChecksum, innValidationHint } from "@/lib/inn";
+import { AddressSuggestInput } from "@/components/marketplace/address-suggest-input";
 import {
   Cake,
   User,
@@ -179,6 +181,81 @@ export function AuthModal() {
   const [ogrn, setOgrn] = useState("");
   const [legalAddress, setLegalAddress] = useState("");
   const [ceoName, setCeoName] = useState("");
+
+  // DaData: проверка ИНН на форме регистрации (самозанятые/ИП/ООО).
+  // После ввода полного ИНН: 1) контрольная сумма (src/lib/inn.ts);
+  // 2) автозаполнение реквизитов из ЕГРЮЛ/ЕГРИП через /api/dadata/party-suggest.
+  const [innStatus, setInnStatus] = useState<
+    "idle" | "checking" | "filled" | "invalid" | "npd" | "not-found"
+  >("idle");
+  const innLookupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (innLookupTimerRef.current) clearTimeout(innLookupTimerRef.current);
+    };
+  }, []);
+
+  const handleInnChange = (raw: string) => {
+    const needsKpp = LEGAL_TYPES[legalType]?.needsKpp ?? false;
+    const expectedInnLen = needsKpp ? 10 : 12;
+    const digits = raw.replace(/\D/g, "").slice(0, expectedInnLen);
+    setInn(digits);
+    setInnStatus("idle");
+    if (innLookupTimerRef.current) clearTimeout(innLookupTimerRef.current);
+
+    // Проверяем только ПОЛНЫЙ ИНН (10 или 12 цифр по типу формы)
+    if (digits.length !== expectedInnLen) return;
+
+    if (!validateInnChecksum(digits)) {
+      setInnStatus("invalid");
+      return;
+    }
+
+    // 12 цифр — ИП или самозанятый; контрольная сумма верна — DaData найдёт
+    // ИП в ЕГРИП, самозанятые в ЕГРИП отсутствуют (см. reason в lib/dadata.ts)
+    setInnStatus("checking");
+    innLookupTimerRef.current = setTimeout(async () => {
+      try {
+        const res = await fetch("/api/dadata/party-suggest", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ query: digits, count: 1 }),
+        });
+        if (!res.ok) {
+          setInnStatus("idle"); // мягкая деградация — поле остаётся обычным вводом
+          return;
+        }
+        const data = (await res.json()) as {
+          configured?: boolean;
+          suggestions?: Array<{
+            inn: string;
+            ogrn?: string;
+            kpp?: string;
+            name: string;
+            fullName?: string;
+            opfShort?: string;
+            managementName?: string;
+            legalAddress?: string;
+          }>;
+        };
+        const found = data.suggestions?.[0];
+        if (!found) {
+          setInnStatus(digits.length === 12 ? "npd" : "not-found");
+          return;
+        }
+        // Автозаполнение реквизитов из ЕГРЮЛ/ЕГРИП (DaData) — только пустые поля,
+        // чтобы не затирать то, что пользователь ввёл вручную
+        setCompanyName((prev) => prev || found.name || "");
+        setOgrn((prev) => prev || found.ogrn || "");
+        if (needsKpp) setKpp((prev) => prev || found.kpp || "");
+        setLegalAddress((prev) => prev || found.legalAddress || "");
+        setCeoName((prev) => prev || found.managementName || "");
+        setInnStatus("filled");
+      } catch {
+        setInnStatus("idle");
+      }
+    }, 500);
+  };
   // Восстановление пароля: диалог «Забыли пароль?» → POST /api/auth/forgot-password.
   // Ответ API всегда 200 (anti-enumeration) — пользователю показываем нейтральный текст;
   // в dev без SMTP сервер возвращает devResetLink — даём кнопку «Открыть ссылку».
@@ -962,10 +1039,45 @@ export function AuthModal() {
                       <Input
                         placeholder={legalTypeNeedsKpp ? "10 цифр" : "12 цифр"}
                         value={inn}
-                        onChange={(e) => setInn(e.target.value.replace(/\D/g, ""))}
+                        onChange={(e) => handleInnChange(e.target.value)}
                         maxLength={legalTypeNeedsKpp ? 10 : 12}
                         required
+                        aria-invalid={innStatus === "invalid"}
+                        aria-describedby="inn-status-hint"
                       />
+                      {/* DaData: live-статус проверки ИНН (самозанятые/ИП/ООО) */}
+                      <div id="inn-status-hint" aria-live="polite">
+                        {innStatus === "checking" && (
+                          <p className="text-[11px] text-muted-foreground mt-1 flex items-center gap-1">
+                            <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                            Проверяем ИНН в ЕГРЮЛ/ЕГРИП (DaData)…
+                          </p>
+                        )}
+                        {innStatus === "invalid" && (
+                          <p className="text-[11px] text-destructive mt-1 flex items-center gap-1">
+                            <AlertCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            {innValidationHint(inn) || "Неверная контрольная сумма ИНН — проверьте цифры"}
+                          </p>
+                        )}
+                        {innStatus === "filled" && (
+                          <p className="text-[11px] text-emerald-600 mt-1 flex items-center gap-1">
+                            <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            ИНН подтверждён, реквизиты заполнены из ЕГРЮЛ/ЕГРИП (DaData)
+                          </p>
+                        )}
+                        {innStatus === "npd" && (
+                          <p className="text-[11px] text-amber-600 mt-1 flex items-center gap-1">
+                            <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            ИНН корректен. Самозанятые (НПД) не регистрируются в ЕГРИП — статус подтверждается в ФНС «Мой налог»
+                          </p>
+                        )}
+                        {innStatus === "not-found" && (
+                          <p className="text-[11px] text-amber-600 mt-1 flex items-center gap-1">
+                            <AlertCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            Контрольная сумма верна, но организация не найдена в ЕГРЮЛ — проверьте ИНН
+                          </p>
+                        )}
+                      </div>
                     </div>
                     {legalTypeNeedsKpp && (
                       <div>
@@ -991,12 +1103,16 @@ export function AuthModal() {
 
                   <div>
                     <Label>Юридический адрес *</Label>
-                    <Input
-                      placeholder="125009, г. Москва, ул. Тверская, д. 16"
+                    <AddressSuggestInput
                       value={legalAddress}
-                      onChange={(e) => setLegalAddress(e.target.value)}
+                      onChange={setLegalAddress}
+                      placeholder="125009, г. Москва, ул. Тверская, д. 16 — начните вводить для подсказок"
                       required
+                      aria-required={true}
                     />
+                    <p className="text-[11px] text-muted-foreground mt-1">
+                      Адрес подставляется по справочнику DaData — точный юридический адрес из ФИАС
+                    </p>
                   </div>
 
                   <div>

@@ -11426,3 +11426,22 @@ notes: следующий тег по политике — v2.0.0-alpha.9 пос
 
 Регрессия: middleware+payment+pricing тесты 80/80; lint 0 errors (15 пред-ворнингов window.location в legacy); home/checkout/dashboard 200; errors/console чистые (Socket.IO auth-warn — известный dev-шум чата).
 Артефакты: /tmp/verify-*.png (home, ruby, honey-dark, mockpay, profile-cities, city-selector, ref-modal, mobile, cal).
+
+## 2026-12-06 | DaData.ru: адресные подсказки + проверка ИНН (самозанятые/ИП/ООО)
+Запрос владельца: применить сервис dadata.ru (API-ключ выдан, бесплатная подписка) — подтверждение ИНН у самозанятых/ИП/ООО, точные адреса доставки и прочие функции. Пуш по окончании.
+
+1. Конфигурация и секреты:
+   - DADATA_API_KEY/DADATA_SECRET_KEY внесены в .env.local (gitignored, проверено check-ignore); секция DADATA добавлена в .env.local.example и .env.production.example (плейсхолдеры, комментарии про квоту и «ключи только серверные»); scripts/env-check.sh — check_optional DADATA_*.
+2. Ядро lib/dadata.ts расширено:
+   - suggestAddresses() — Suggestions Address API (query/count/locations-фильтр городом), нормализация в {value, unrestrictedValue, postalCode, city, street, house, flat, lat, lng};
+   - TTL-кэш 10 мин / 300 записей (LRU) с negative-caching на ВСЕ suggest/find (party тоже) — защита бесплатной квоты 10k/день;
+   - verifyOrganization: 12-значный ИНН без записи в ЕГРИП → информативная причина про самозанятых (НПД не регистрируются в ЕГРИП, статус подтверждается в ФНС «Мой налог»);
+   - validateInnChecksum вынесен в клиентобезопасный src/lib/inn.ts (+innValidationHint для форм); DaData-ключ поля geo_lon (не geo_lng) — поправлен маппинг долготы.
+3. Новые прокси-роуты (ключи только серверные): POST /api/dadata/address-suggest (публичный, rate limit api 60/мин/IP, zod query/count/city, configured:false при отсутствии ключа) и POST /api/dadata/party-suggest (публичный для формы регистрации — auth-роут organization/suggest недоступен гостю, лимит 10/мин/IP, zod).
+4. UI-компонент address-suggest-input.tsx: debounce 350мс, клиентский кэш, клавиатура (↑↓/Enter/Esc), role=combobox/listbox, Loader, мягкая деградация в обычный input, csrfFetch (POST при активной cookie-сессии требует x-csrf-token — голый fetch давал 403).
+5. Интеграция:
+   - Чекаут (checkout-location-fields): адрес доставки — AddressSuggestInput + cityFilter из Select города; выбор подсказки синхронизирует город, если он есть в справочнике;
+   - Профиль (profile-settings, «Адреса доставки»): AddressSuggestInput, координаты выбранной подсказки → POST /api/profile/addresses {text, lat, lng} (CreateAddressInput расширен lat/lng);
+   - auth-modal юрлицо: поле ИНН — после ввода полного ИНН checksum + автозаполнение реквизитов из ЕГРЮЛ/ЕГРИП (name/ОГРН/КПП/юр.адрес/руководитель — только пустые поля), inline-статусы: checking/invalid (контрольная сумма)/filled/npd (самозанятый)/not-found; юр.адрес — AddressSuggestInput.
+6. Браузерная верификация (agent-browser): ИНН 7707083893 → СБЕРБАНК + КПП 773601001 + ОГРН 1027700132195 + Греф + юр.адрес; «Вавилова 19» → dropdown «г Москва, ул Вавилова, д 19» → подстановка полного значения; профиль: «Ленинградский проспект 34» → dropdown → добавление → в БД lat 44.602383/lng 33.493523; чекаут: «Тверская 16» → 3 подсказки → подстановка «125375, г Москва, Тверской р-н, ул Тверская, д 16», город Москва синхронизирован. Тестовые адреса из демо-профиля удалены (DELETE 200).
+Регрессия: lint 0 errors (15 пред-ворнингов legacy); dev.log dadata-роуты все 200; page errors пустые.

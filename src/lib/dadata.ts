@@ -1,18 +1,25 @@
 /**
- * DaData Party API integration — verification of Russian legal entities (ООО, ИП, ПАО, etc).
+ * DaData Party + Address Suggestions API integration.
  *
- * Docs: https://dadata.ru/api/suggest/party/
+ * Docs: https://dadata.ru/api/suggest/party/, https://dadata.ru/api/suggest/address/
  *
  * Use cases:
  *   1. Registration — verify the organization is ACTIVE before allowing a legal account
  *   2. Profile update — re-verify when confectioner changes INN
  *   3. Invoice/payout — verify before issuing a B2B invoice or processing a payout
  *   4. Cron (daily) — re-verify all active organizations to catch recent liquidations
+ *   5. Checkout/profile — precise delivery address autocomplete (Suggestions Address API)
+ *   6. Самозанятые (НПД) — отсутствуют в ЕГРЮЛ/ЕГРИП; для них доступна только
+ *      контрольная сумма ИНН (12 цифр) — причина возвращается в reason.
  *
  * If DADATA_API_KEY is not set, all checks return a soft "unknown" result
  * (we don't block registration in dev mode).
+ *
+ * Quota: free tier = 10 000 requests/day. All suggestions go through a TTL-cache
+ * (see withCache) to avoid burning the quota on repeated queries.
  */
 import { supabaseAdmin } from "./supabase/admin";
+import { validateInnChecksum } from "./inn";
 
 interface SupabaseError {
   message: string;
@@ -20,6 +27,42 @@ interface SupabaseError {
 
 const DADATA_SUGGEST_URL = "https://suggestions.dadata.ru/suggestions/api/4_1/rs/suggest/party";
 const DADATA_FIND_URL = "https://suggestions.dadata.ru/suggestions/api/4_1/rs/findById/party";
+const DADATA_ADDRESS_SUGGEST_URL =
+  "https://suggestions.dadata.ru/suggestions/api/4_1/rs/suggest/address";
+
+// ===== TTL-кэш (защита бесплатной квоты 10k/день от повторных запросов) =====
+const CACHE_TTL_MS = 10 * 60 * 1000; // 10 минут
+const CACHE_MAX_ENTRIES = 300;
+const cacheStore = new Map<string, { value: unknown; expiresAt: number }>();
+
+function cacheGet<T>(key: string): T | null {
+  const hit = cacheStore.get(key);
+  if (!hit) return null;
+  if (Date.now() > hit.expiresAt) {
+    cacheStore.delete(key);
+    return null;
+  }
+  return hit.value as T;
+}
+
+function cacheSet(key: string, value: unknown): void {
+  // LRU-эвикция: при переполнении удаляем самую старую запись
+  if (cacheStore.size >= CACHE_MAX_ENTRIES) {
+    const oldestKey = cacheStore.keys().next().value;
+    if (oldestKey !== undefined) cacheStore.delete(oldestKey);
+  }
+  cacheStore.set(key, { value, expiresAt: Date.now() + CACHE_TTL_MS });
+}
+
+async function withCache<T>(key: string, producer: () => Promise<T>): Promise<T> {
+  const hit = cacheGet<T>(key);
+  if (hit !== null) return hit;
+  const value = await producer();
+  // Кэшируем и пустые результаты (negative caching) — повторные пустые
+  // запросы тоже расходуют квоту.
+  cacheSet(key, value);
+  return value;
+}
 
 export interface DaDataParty {
   // Ключевые поля
@@ -93,9 +136,10 @@ export function isDaDataConfigured(): boolean {
 }
 
 /**
- * Low-level: call DaData suggest/party API by INN or query.
+ * Low-level: call DaData suggest/party API by INN or query (TTL-cached).
  */
 async function suggestParty(query: string): Promise<DaDataParty | null> {
+  return withCache(`party:suggest:${query.toLowerCase().trim()}`, async () => {
   const apiKey = process.env.DADATA_API_KEY;
   if (!apiKey) {
     console.warn("[dadata] DADATA_API_KEY not set — skipping verification");
@@ -133,12 +177,14 @@ async function suggestParty(query: string): Promise<DaDataParty | null> {
     console.error("[dadata] suggest error:", e);
     return null;
   }
+  });
 }
 
 /**
- * Low-level: call DaData findById/party API (more precise for INN lookup).
+ * Low-level: call DaData findById/party API (more precise for INN lookup, TTL-cached).
  */
 async function findByIdParty(inn: string): Promise<DaDataParty | null> {
+  return withCache(`party:find:${inn}`, async () => {
   const apiKey = process.env.DADATA_API_KEY;
   if (!apiKey) {
     return null;
@@ -175,47 +221,14 @@ async function findByIdParty(inn: string): Promise<DaDataParty | null> {
     console.error("[dadata] findById error:", e);
     return null;
   }
+  });
 }
 
 /**
- * Validate INN checksum (10 or 12 digits).
- * Returns true if checksum is valid.
+ * Validate INN checksum (10 or 12 digits) — re-export клиентобезопасной реализации
+ * из src/lib/inn.ts (там же используется на клиенте в формах регистрации).
  */
-export function validateInnChecksum(inn: string): boolean {
-  if (!/^\d{10}$|^\d{12}$/.test(inn)) return false;
-
-  // 10-digit INN (legal entities)
-  if (inn.length === 10) {
-    const weights = [2, 4, 10, 3, 5, 9, 4, 6, 8];
-    let sum = 0;
-    for (let i = 0; i < 9; i++) {
-      sum += parseInt(inn[i]) * weights[i];
-    }
-    const control = sum % 11 % 10;
-    return control === parseInt(inn[9]);
-  }
-
-  // 12-digit INN (individuals / ИП)
-  if (inn.length === 12) {
-    const weights1 = [7, 2, 4, 10, 3, 5, 9, 4, 6, 8];
-    let sum1 = 0;
-    for (let i = 0; i < 10; i++) {
-      sum1 += parseInt(inn[i]) * weights1[i];
-    }
-    const control1 = sum1 % 11 % 10;
-    if (control1 !== parseInt(inn[10])) return false;
-
-    const weights2 = [3, 7, 2, 4, 10, 3, 5, 9, 4, 6, 8];
-    let sum2 = 0;
-    for (let i = 0; i < 11; i++) {
-      sum2 += parseInt(inn[i]) * weights2[i];
-    }
-    const control2 = sum2 % 11 % 10;
-    return control2 === parseInt(inn[11]);
-  }
-
-  return false;
-}
+export { validateInnChecksum };
 
 /**
  * Main: verify an organization by INN.
@@ -246,6 +259,18 @@ export async function verifyOrganization(inn: string): Promise<VerificationResul
   // Step 3: query DaData
   const party = await findByIdParty(inn);
   if (!party) {
+    // Самозанятые (НПД) не регистрируются в ЕГРЮЛ/ЕГРИП — их нет в справочнике
+    // DaData. 12-значный ИНН с корректной контрольной суммой и без записи в
+    // ЕГРИП — вероятный самозанятый: сообщаем это вместо сухого «не найдена».
+    if (inn.length === 12) {
+      return {
+        success: false,
+        status: "UNKNOWN",
+        isAllowed: false,
+        reason:
+          "ИНН корректен (контрольная сумма верна), но не найден в ЕГРИП. Самозанятые (НПД) не регистрируются в ЕГРИП — подтверждение статуса плательщика НПД выполняется через личный кабинет ФНС «Мой налог»",
+      };
+    }
     return {
       success: false,
       status: "UNKNOWN",
@@ -584,4 +609,117 @@ export function verifyLegalInfoMatches(
   }
 
   return { matches: mismatches.length === 0, mismatches };
+}
+
+// ===== Адресные подсказки (Suggestions Address API) =====
+
+/** Структурированная часть подсказки DaData address (ключевые поля). */
+export interface DaDataAddressData {
+  postal_code?: string;
+  country?: string;
+  city?: string;
+  city_with_type?: string;
+  settlement?: string;
+  street?: string;
+  street_with_type?: string;
+  house?: string;
+  house_type?: string;
+  flat?: string;
+  flat_type?: string;
+  geo_lat?: string;
+  geo_lon?: string;
+  qc_complete?: string;
+}
+
+export interface DaDataAddressSuggestion {
+  /** Короткое значение («г. Москва, ул Тверская, д 16») */
+  value: string;
+  /** Полное значение с индексом и страной */
+  unrestrictedValue: string;
+  postalCode?: string;
+  city?: string;
+  street?: string;
+  house?: string;
+  flat?: string;
+  lat?: number;
+  lng?: number;
+}
+
+/**
+ * Address autocomplete via DaData Suggestions API (TTL-cached).
+ * Используется: чекаут (адрес доставки), профиль покупателя (адреса),
+ * юридический адрес при регистрации юрлица.
+ *
+ * Authorization: Token <API_KEY> (X-Secret не обязателен для Suggestions).
+ * Мягкая деградация: без ключа или при сетевой ошибке — пустой массив,
+ * UI продолжает работать обычным текстовым вводом.
+ */
+export async function suggestAddresses(
+  query: string,
+  count = 8,
+  locations?: Array<{ city?: string; city_type?: string }>
+): Promise<DaDataAddressSuggestion[]> {
+  if (!isDaDataConfigured() || query.trim().length < 2) {
+    return [];
+  }
+
+  const clampedCount = Math.min(Math.max(1, count), 10);
+  return withCache(
+    `addr:${query.toLowerCase().trim()}:${clampedCount}:${locations ? JSON.stringify(locations) : ""}`,
+    async () => {
+      const apiKey = process.env.DADATA_API_KEY;
+      if (!apiKey) return [];
+
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "Authorization": `Token ${apiKey}`,
+      };
+      if (process.env.DADATA_SECRET_KEY) {
+        headers["X-Secret"] = process.env.DADATA_SECRET_KEY;
+      }
+
+      try {
+        const body: Record<string, unknown> = { query, count: clampedCount };
+        if (locations && locations.length > 0) {
+          // Ограничение поиска городом (снимает мусор из других регионов)
+          body.locations = locations;
+        }
+
+        const resp = await fetch(DADATA_ADDRESS_SUGGEST_URL, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(8000),
+        });
+
+        if (!resp.ok) {
+          console.error(`[dadata] address suggest HTTP ${resp.status}: ${await resp.text()}`);
+          return [];
+        }
+
+        const data = (await resp.json()) as {
+          suggestions?: Array<{ value?: string; unrestricted_value?: string; data?: DaDataAddressData }>;
+        };
+
+        return (data.suggestions || [])
+          .filter((s) => !!s.value)
+          .map((s) => ({
+            value: s.value as string,
+            unrestrictedValue: s.unrestricted_value || (s.value as string),
+            postalCode: s.data?.postal_code,
+            city: s.data?.city || s.data?.settlement,
+            street: s.data?.street,
+            house: s.data?.house,
+            flat: s.data?.flat,
+            lat: s.data?.geo_lat ? parseFloat(s.data.geo_lat) : undefined,
+            // DaData отдаёт долготу в поле geo_lon (lon), не geo_lng
+            lng: s.data?.geo_lon ? parseFloat(s.data.geo_lon) : undefined,
+          }));
+      } catch (e) {
+        console.error("[dadata] address suggest error:", e);
+        return [];
+      }
+    }
+  );
 }

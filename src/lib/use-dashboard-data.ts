@@ -169,6 +169,9 @@ export interface UpdateProfileInput {
 
 export interface CreateAddressInput {
   text: string;
+  /** Координаты из подсказки DaData (опционально — точная доставка/карта) */
+  lat?: number;
+  lng?: number;
 }
 
 export interface ChangePasswordInput {

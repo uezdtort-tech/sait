@@ -208,6 +208,13 @@ Ollama (:11434) ← AI-роуты (fail-safe)      n8n (:5678) ← webhook-со�
 - **Auth:** JWT (jose) + bcrypt + 2FA TOTP + OAuth (Telegram/Google/Yandex/VK)
 - **Security:** anti-fraud rate-limiting, CSRF, CSP, security headers
 - **Geolocation:** 180+ городов РФ + DaData + Яндекс.Геокодер (fallback-цепочка)
+- **DaData (dadata.ru):** адресные подсказки (Suggestions Address API — чекаут, профиль,
+  юр.адрес при регистрации юрлица), проверка ИНН самозанятых/ИП/ООО (контрольная сумма
+  `src/lib/inn.ts` + ЕГРЮЛ/ЕГРИП через Party API, автозаполнение реквизитов на форме
+  регистрации). Прокси-роуты `/api/dadata/address-suggest` и `/api/dadata/party-suggest`
+  — ключи `DADATA_API_KEY`/`DADATA_SECRET_KEY` только серверные; бесплатная квота
+  10 000 запросов/день защищена TTL-кэшем (10 мин) + rate limit по IP + debounce.
+  Самозанятые (НПД) в ЕГРИП отсутствуют — для них checksum ИНН + пояснение в UI.
 - **PWA:** manifest, service worker, push-уведомления (VAPID)
 - **SimpleX Chat:** гибридная модель (Socket.IO + E2E для премиум-тарифов) — `mini-services/simplex-bridge`
 - **Mobile:** Expo React Native — АРХИВИРОВАНО (NOT MAINTAINED), см. `archive/mobile-app/README.md`

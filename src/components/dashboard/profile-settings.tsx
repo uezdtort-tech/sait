@@ -34,6 +34,7 @@ import {
   useChangePassword, useDeleteAccount, useUploadAvatar,
 } from "@/lib/use-dashboard-data";
 import { FavoriteCitiesCard } from "@/components/dashboard/favorite-cities-card";
+import { AddressSuggestInput, type AddressSuggestion } from "@/components/marketplace/address-suggest-input";
 
 // ==================== Types ====================
 interface AddressItem {
@@ -107,6 +108,8 @@ export function ProfileSettings({ user: userProp, onLogout, onOpenAuth }: Profil
     (user as { addresses?: AddressItem[] })?.addresses || []
   );
   const [newAddress, setNewAddress] = React.useState("");
+  // Координаты выбранной подсказки DaData (точная доставка — lat/lng в таблицу addresses)
+  const newAddressCoordsRef = React.useRef<{ lat?: number; lng?: number }>({});
 
   // Уведомления
   const [notifications, setNotifications] = React.useState<NotificationPrefs>({
@@ -238,12 +241,13 @@ export function ProfileSettings({ user: userProp, onLogout, onOpenAuth }: Profil
 
   const handleAddAddress = (): void => {
     if (!newAddress.trim()) return;
+    const coords = newAddressCoordsRef.current;
     // Optimistic add
     const tempId = Date.now().toString();
     setAddresses([...addresses, { id: tempId, text: newAddress }]);
-    // Real create
+    // Real create (с координатами DaData, если адрес выбран из подсказок)
     createAddress.mutate(
-      { text: newAddress },
+      { text: newAddress, ...(coords.lat !== undefined && coords.lng !== undefined ? { lat: coords.lat, lng: coords.lng } : {}) },
       {
         onSuccess: (data: { id?: string }) => {
           if (data.id) {
@@ -258,6 +262,7 @@ export function ProfileSettings({ user: userProp, onLogout, onOpenAuth }: Profil
       }
     );
     setNewAddress("");
+    newAddressCoordsRef.current = {};
   };
 
   const handleRemoveAddress = (id: string): void => {
@@ -393,11 +398,17 @@ export function ProfileSettings({ user: userProp, onLogout, onOpenAuth }: Profil
           )}
         </div>
         <div className="flex gap-2">
-          <Input
+          <AddressSuggestInput
             value={newAddress}
-            onChange={(e) => setNewAddress(e.target.value)}
-            placeholder="Введите новый адрес"
-            onKeyDown={(e) => e.key === "Enter" && handleAddAddress()}
+            onChange={(v) => {
+              setNewAddress(v);
+              newAddressCoordsRef.current = {}; // ручной ввод — сброс координат
+            }}
+            onPick={(s: AddressSuggestion) => {
+              newAddressCoordsRef.current = { lat: s.lat, lng: s.lng };
+            }}
+            placeholder="Введите новый адрес — DaData подскажет точный"
+            className="flex-1"
             disabled={createAddress.isPending}
           />
           <Button onClick={handleAddAddress} disabled={createAddress.isPending}>
