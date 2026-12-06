@@ -11385,3 +11385,9 @@ notes: следующий тег по политике — v2.0.0-alpha.9 пос
 - admin POST: заявка покупателя помечается 'approved' при исполнении (не висит requested навечно)
 - success-страница покупателя: блок «Возврат средств» (кнопка + причина + статусы заявок), доступен при succeeded/escrow/released и НЕ для direct-заказов
 Верификация: E2E API — заявка покупателя 201 (requested), админ-список 200 (2 строки с номерами), исполнение админом 201 (processed, payments.refund_amount=18500); браузер: блок возврата у покупателя виден со статусами; tsc/lint clean.
+
+## 2026-12-06T12:30+08 | Release v2.0.0-alpha.9 | Зелёная волна зафиксирована
+- CI: success (ad4dd701, 9 задач); E2E: success (4bef8c7c — последний функциональный SHA; ad4dd701 — только README)
+- Тег v2.0.0-alpha.9 (annotated → GitHub создал ref на ad4dd701), Release id 470850817 (prerelease), URL: github.com/uezdtort-tech/sait/releases/tag/v2.0.0-alpha.9
+- Состав: зачистка старых версий (39d1b53c), маршрут Б end-to-end (5b6e103b), выплаты+FIX RPC (e51563cb), возвраты (4bef8c7c), README (ad4dd701)
+- Блокеры до прода: боевые YooKassa-ключи, SMTP, VK-ID (ветка gate-20 удалена, нужна ре-реализация), DNS/секреты GitHub (docs/GITHUB_SECRETS.md), production-деплой (deploy.yml после секретов)
