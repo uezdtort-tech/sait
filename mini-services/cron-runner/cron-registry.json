@@ -1,0 +1,17 @@
+{
+  "$comment": "Реестр cron-задач Conditera. cron-runner (mini-services/cron-runner, порт 3031) читает этот файл при старте (--hot перезапускает сервис при правках). target.url — только внутренние адреса (127.0.0.1:3000 = Next). schedule.kind: interval | cron (5 полей: мин час дд мм дн, поддерживает * , - /). В production те же задачи допустимо вести через crontab: см. docs/TELEGRAM_SETUP.md и README секцию cron.",
+  "tasks": [
+    {
+      "name": "channel-auto-post",
+      "enabled": true,
+      "description": "Авто-публикация одобренных постов канала в Telegram-канал платформы (sendToChannel). Идемпотентно: повторный запуск пропускает уже опубликованные (telegram_message_id).",
+      "schedule": { "kind": "interval", "minutes": 30 },
+      "target": {
+        "method": "POST",
+        "url": "http://127.0.0.1:3000/api/channel/auto-post",
+        "headers": { "Content-Type": "application/json" }
+      },
+      "timeoutMs": 60000
+    }
+  ]
+}

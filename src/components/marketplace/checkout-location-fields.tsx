@@ -223,7 +223,7 @@ export function CheckoutLocationFields({
             onPick={handleAddressPick}
             placeholder="Улица, дом, квартира — начните вводить для подсказок"
             autoComplete="street-address"
-            aria-required="true"
+            aria-required={true}
             cityFilter={city || null}
             disabled={disabled}
           />

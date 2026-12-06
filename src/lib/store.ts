@@ -49,7 +49,6 @@ import type {
   NegotiationStatus,
   ChannelStory,
   ChannelFollower,
-  ChannelComment,
   TastingLocation,
   QuickReply,
   ConfectionerWork,
@@ -62,7 +61,6 @@ import {
   MOCK_ORDERS,
   MOCK_CHAT_ROOMS,
   MOCK_CHAT_MESSAGES,
-  MOCK_CHANNEL_POSTS,
   MOCK_CHANNEL_STORIES,
   MOCK_CHANNEL_FOLLOWERS,
   MOCK_CONSTRUCTOR_INQUIRIES,
@@ -199,7 +197,8 @@ interface AppState {
   // Recipe CRUD
   addRecipe: (recipe: Omit<Recipe, "id" | "createdAt" | "views" | "likes" | "comments">) => void;
   orders: typeof MOCK_ORDERS;
-  channelPosts: typeof MOCK_CHANNEL_POSTS;
+  // channelPosts: НЕ хранится в сторе — публикации канала идут через живой API
+  // (GET/POST /api/channel/posts, см. confectioner-channel-tab.tsx; 2026-12).
   channelStories: ChannelStory[];
   channelFollowers: ChannelFollower[];
   inquiries: typeof MOCK_CONSTRUCTOR_INQUIRIES;
@@ -424,10 +423,7 @@ interface AppState {
   updateConfectionerTariff: (confectionerId: string, tariff: "START" | "PROFI" | "PREMIUM") => void;
   // Кондитер: отзыв предложения
   withdrawNegotiation: (id: string) => void;
-  // Канал: лайки, комментарии, сторис, подписки
-  togglePostLike: (postId: string) => void;
-  addPostComment: (postId: string, text: string) => void;
-  toggleCommentLike: (commentId: string) => void;
+  // Канал: сторис/подписки (лайки/комментарии постов — через /api/channel/posts)
   viewStory: (storyId: string) => void;
   toggleFollow: (confectionerId: string) => void;
   isFollowing: (confectionerId: string) => boolean;
@@ -697,7 +693,8 @@ export const useAppStore = create<AppState>()(
       },
 
       orders: demoSeed(MOCK_ORDERS),
-      channelPosts: demoSeed(MOCK_CHANNEL_POSTS),
+      // channelPosts удалён из стора: публикации канала — через живой API
+      // (GET/POST /api/channel/posts → confectioner-channel-tab.tsx).
   channelStories: demoSeed(MOCK_CHANNEL_STORIES),
   channelFollowers: demoSeed(MOCK_CHANNEL_FOLLOWERS),
       inquiries: demoSeed(MOCK_CONSTRUCTOR_INQUIRIES),
@@ -2077,63 +2074,9 @@ export const useAppStore = create<AppState>()(
         });
       },
 
-      // ===== Канал: лайки, комментарии, сторис, подписки =====
-      togglePostLike: (postId) => {
-        set({
-          channelPosts: get().channelPosts.map((p) => {
-            if (p.id !== postId) return p;
-            const wasLiked = p.liked || false;
-            return {
-              ...p,
-              liked: !wasLiked,
-              likes: wasLiked ? p.likes - 1 : p.likes + 1,
-            };
-          }),
-        });
-      },
-
-      addPostComment: (postId, text) => {
-        const user = get().user;
-        if (!user || !text.trim()) return;
-        const newComment: ChannelComment = {
-          id: `cc${Date.now()}`,
-          postId,
-          userId: user.id,
-          userName: user.name,
-          userAvatar: user.avatar,
-          text: text.trim(),
-          createdAt: new Date().toISOString(),
-          likes: 0,
-        };
-        set({
-          channelPosts: get().channelPosts.map((p) =>
-            p.id === postId
-              ? {
-                  ...p,
-                  comments: p.comments + 1,
-                  postComments: [...(p.postComments || []), newComment],
-                }
-              : p
-          ),
-        });
-      },
-
-      toggleCommentLike: (commentId) => {
-        set({
-          channelPosts: get().channelPosts.map((p) => ({
-            ...p,
-            postComments: p.postComments?.map((c) => {
-              if (c.id !== commentId) return c;
-              const wasLiked = c.liked || false;
-              return {
-                ...c,
-                liked: !wasLiked,
-                likes: wasLiked ? c.likes - 1 : c.likes + 1,
-              };
-            }),
-          })),
-        });
-      },
+      // ===== Канал: сторис, подписки =====
+      // (лайки/комментарии постов канала переехали в живой API
+      // /api/channel/posts — см. confectioner-channel-tab.tsx, 2026-12)
 
       viewStory: (storyId) => {
         set({

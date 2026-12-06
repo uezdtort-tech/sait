@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { TfaSettings } from "@/components/dashboard/tfa-settings";
+import { TelegramLinkCard } from "@/components/dashboard/telegram-link-card";
 import {
   useUpdateProfile, useCreateAddress, useDeleteAddress,
   useChangePassword, useDeleteAccount, useUploadAvatar,
@@ -514,6 +515,10 @@ export function ProfileSettings({ user: userProp, onLogout, onOpenAuth }: Profil
           (POST /api/auth/2fa/setup|verify|disable) встроен прямо сюда —
           во всех кабинетах, где рендерится ProfileSettings. */}
       <TfaSettings />
+
+      {/* Привязка Telegram (миграция 0096): одноразовый код + /link в боте —
+          после привязки уведомления о заказах уходят в Telegram (deliverTelegram). */}
+      <TelegramLinkCard />
 
       {/* Уведомления */}
       <Card className="p-5 space-y-4">

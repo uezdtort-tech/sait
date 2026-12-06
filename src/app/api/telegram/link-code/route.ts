@@ -30,7 +30,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       linked: Boolean(link),
       chatId: link?.chatId ?? null,
       username: link?.username ?? null,
-      botUsername: "conditera_bot", // имя бота платформы; показывается в UI профиля
+      // Имя бота платформы (задаётся в BotFather; env →fallback, показывается в UI профиля)
+      botUsername: process.env.TELEGRAM_BOT_USERNAME?.trim() || "conditera_bot",
     });
   } catch (error) {
     return handleRouteError(error);

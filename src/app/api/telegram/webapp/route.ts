@@ -10,7 +10,11 @@
  * Query: ?initData=... (Telegram WebApp initData string)
  *
  * Безопасность:
- *   • Парсим Telegram user из initData (в проде — проверка подписи через HMAC).
+ *   • Telegram user из initData проверяется подписью HMAC-SHA256
+ *     (validateTelegramInitData, src/lib/telegram-webapp.ts — алгоритм
+ *     Telegram Bot API). Production: fail-closed — без TELEGRAM_BOT_TOKEN
+ *     или при невалидной подписи/истёкшей auth_date user=null (гость).
+ *     Dev без токена: мягкий разбор с warn (локальный Mini App без бота).
  *   • При сбое БД — возвращаем пустые массивы (не блокируем Mini App).
  *   • Type-safe interfaces для всех возвращаемых данных.
  */
@@ -18,6 +22,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { APP_URL } from "@/lib/app-url";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { handleRouteError } from "@/lib/http-helpers";
+import {
+  parseInitDataUnsafeDev,
+  validateTelegramInitData,
+} from "@/lib/telegram-webapp";
 
 export const runtime = "nodejs";
 
@@ -59,17 +67,30 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const sp = request.nextUrl.searchParams;
     const initData = sp.get("initData") || "";
 
-    // Парсим Telegram user из initData (в проде — проверка подписи через HMAC)
+    // Валидация initData: подпись HMAC-SHA256 по алгоритму Telegram.
+    // Production — fail-closed; dev без токена — мягкий разбор (warn).
+    const botToken = process.env.TELEGRAM_BOT_TOKEN?.trim() || "";
     let tgUser: TgUser | null = null;
     if (initData) {
-      const params = new URLSearchParams(initData);
-      const userParam = params.get("user");
-      if (userParam) {
-        try {
-          tgUser = JSON.parse(userParam) as TgUser;
-        } catch {
-          // Невалидный JSON — игнорируем
+      if (botToken) {
+        const validated = validateTelegramInitData(initData, botToken);
+        if (validated.ok) {
+          tgUser = validated.user;
+        } else {
+          // Спуфинг/старые данные — пользователь считается гостем, ответ не ломаем
+          console.warn(`[telegram/webapp] initData rejected: ${validated.reason}`);
         }
+      } else if (process.env.NODE_ENV !== "production") {
+        tgUser = parseInitDataUnsafeDev(initData);
+        if (tgUser) {
+          console.warn(
+            "[telegram/webapp] TELEGRAM_BOT_TOKEN не задан — initData принят БЕЗ проверки подписи (только dev)"
+          );
+        }
+      } else {
+        console.warn(
+          "[telegram/webapp] TELEGRAM_BOT_TOKEN отсутствует в production — initData отклонён (fail-closed)"
+        );
       }
     }
 

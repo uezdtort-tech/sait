@@ -29,6 +29,7 @@ import {
   Zap, Database, Cake, Building2, Navigation, AlertTriangle,
   Utensils, MapPin, Star, Store, UserX, Banknote, RotateCcw,
   Check, Pencil, Trash2, UserCog, Images, Gauge, BellRing, CreditCard, Megaphone,
+  BookOpen,
 } from "lucide-react";
 import { formatCurrency, ORDER_STATUS_LABELS } from "@/lib/finance";
 import { csrfFetch } from "@/lib/api-client";
@@ -55,6 +56,7 @@ import { AdminSupplierVerification } from "@/components/dashboard/admin-supplier
 import { AdminProductsManager } from "@/components/dashboard/admin-products-manager";
 import { AdminMediaModerationTab } from "@/components/dashboard/admin-media-moderation-tab";
 import { AdminChannelModerationTab } from "@/components/dashboard/admin-channel-moderation-tab";
+import { AdminKnowledgeBaseTab } from "@/components/dashboard/admin-knowledge-base-tab";
 import { AdminOrdersManager } from "@/components/dashboard/admin-orders-manager";
 import { AdminEventsManager } from "@/components/dashboard/admin-events-manager";
 import { AdminTicketsTab } from "@/components/dashboard/admin-crm-tickets";
@@ -91,6 +93,7 @@ const TAB_GROUPS = [
       { id: "supplier-verification", label: "Поставщики", icon: Building2 },
       { id: "media-moderation", label: "Медиа-модерация", icon: Images },
       { id: "channel-moderation", label: "Публикации", icon: Megaphone },
+      { id: "knowledge-base", label: "База знаний", icon: BookOpen },
       { id: "blacklist", label: "Чёрный список", icon: ShieldAlert },
       { id: "incidents", label: "Инциденты", icon: AlertTriangle },
       { id: "audit", label: "Аудит", icon: ScrollText },
@@ -459,6 +462,7 @@ export function AdminDashboard() {
       case "supplier-verification": return <AdminSupplierVerification />;
       case "media-moderation": return <AdminMediaModerationTab />;
       case "channel-moderation": return <AdminChannelModerationTab />;
+      case "knowledge-base": return <AdminKnowledgeBaseTab />;
       case "blacklist": return <BlacklistTab />;
       case "cms-home": return <AdminCmsHomeTab />;
       case "cms-banners": return <AdminBannersTab />;

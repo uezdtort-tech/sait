@@ -267,3 +267,46 @@ URL: https://conditera.ru/api/orders
 После настройки бот будет доступен по username, который вы указали в BotFather (например `@conditera_bot`).
 
 Ссылка для приглашения: `https://t.me/conditera_bot`
+
+---
+
+## 🔗 Привязка профиля пользователя к боту (per-user уведомления)
+
+Миграция 0096 (`telegram_user_links`, `telegram_link_codes`) связывает профиль
+сайта с chat_id бота. С 2026-12 уведомления о заказах (`deliverTelegram`,
+`src/lib/notifications.ts`) идут в личку Telegram привязанным пользователям.
+
+### Как пользователь привязывает аккаунт
+
+1. Сайт → Профиль → карточка **«Telegram»** («Привязать Telegram», компонент
+   `telegram-link-card.tsx`) → кнопка выдаёт одноразовый код (8 символов,
+   30 минут; старые коды инвалидируются).
+2. В боте: `/link КОД` → бот связывает chat_id с профилем (`redeemLinkCode`).
+3. Отвязка: `/unlink` в боте.
+4. Проверка статуса: `GET /api/telegram/link-code` (своя сессия).
+
+### Расписание публикаций канала (auto-post)
+
+`POST /api/channel/auto-post` (auth: X-Cron-Secret или админ) публикует
+одобренные посты в Telegram-канал. Расписание ведёт мини-сервис
+**cron-runner** (порт 3031):
+
+```
+bun run dev   # в mini-services/cron-runner (или bash scripts/start-network.sh)
+curl http://127.0.0.1:3031/health
+```
+
+- Реестр задач: `mini-services/cron-runner/cron-registry.json`
+  (`channel-auto-post` — каждые 30 минут; добавление задач — правкой реестра,
+  `bun --hot` подхватывает).
+- Production-эквивалент (host-crontab, тот же контракт):
+  `*/30 * * * * curl -fsS -X POST -H "X-Cron-Secret: $CRON_SECRET" https://conditera.ru/api/channel/auto-post`
+- Идемпотентно: уже опубликованные посты (telegram_message_id) повторно не
+  отправляются.
+
+### Mini App: подпись initData обязательна
+
+`/api/telegram/webapp` проверяет HMAC-подпись initData
+(`validateTelegramInitData`, `src/lib/telegram-webapp.ts`): в production без
+`TELEGRAM_BOT_TOKEN` или с битой подписью/старше 24 ч — пользователь считается
+гостем (fail-closed). В dev без токена — мягкий разбор с warn.

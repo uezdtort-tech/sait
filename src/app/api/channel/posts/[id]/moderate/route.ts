@@ -43,6 +43,7 @@ interface PostRow {
 interface ConfectionerRow {
   businessName: string;
   avatar: string | null;
+  userId: string;
 }
 
 interface ModerateBody {
@@ -106,11 +107,17 @@ export async function POST(request: NextRequest, { params }: RouteParams): Promi
         throw new HttpError(500, "Не удалось отклонить публикацию");
       }
 
-      // Уведомляем кондитера
+      // Уведомляем кондитера: sendNotification ждёт profiles.id (userId),
+      // а post.confectionerId — это confectioners.id; резолвим владельца.
       try {
+        const { data: confRow } = await supabaseAdmin
+          .from("confectioners")
+          .select("userId")
+          .eq("id", post.confectionerId)
+          .maybeSingle() as { data: { userId: string } | null; error: SupabaseError | null };
         const { sendNotification } = await import("@/lib/notifications");
         await sendNotification({
-          userId: post.confectionerId,
+          userId: confRow?.userId || post.confectionerId,
           template: "VERIFICATION_REJECTED",
           vars: {
             reason: body.rejectionReason || "Публикация не соответствует правилам платформы",
@@ -129,14 +136,14 @@ export async function POST(request: NextRequest, { params }: RouteParams): Promi
     let telegramMessageId: number | null = null;
     let telegramError: string | null = null;
 
-    if (shouldPostToTelegram) {
-      // Загружаем кондитера для имени
-      const { data: conf } = await supabaseAdmin
-        .from("confectioners")
-        .select("businessName, avatar")
-        .eq("id", post.confectionerId)
-        .maybeSingle() as { data: ConfectionerRow | null; error: SupabaseError | null };
+    // Резолв кондитера: имя для Telegram-поста + userId (profiles.id) для уведомления
+    const { data: conf } = await supabaseAdmin
+      .from("confectioners")
+      .select("businessName, avatar, userId")
+      .eq("id", post.confectionerId)
+      .maybeSingle() as { data: ConfectionerRow | null; error: SupabaseError | null };
 
+    if (shouldPostToTelegram) {
       const businessName = conf?.businessName || "Кондитер";
       const images = post.images || [];
 
@@ -186,11 +193,11 @@ export async function POST(request: NextRequest, { params }: RouteParams): Promi
       throw new HttpError(500, "Не удалось одобрить публикацию");
     }
 
-    // Уведомляем кондитера
+    // Уведомляем кондитера (profiles.id из confectioners.userId, см. выше)
     try {
       const { sendNotification } = await import("@/lib/notifications");
       await sendNotification({
-        userId: post.confectionerId,
+        userId: conf?.userId || post.confectionerId,
         template: "VERIFICATION_APPROVED",
         vars: {},
         data: { postId, type: "post_approved", telegramPosted: Boolean(telegramMessageId) },
