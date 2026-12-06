@@ -11465,3 +11465,42 @@ notes: следующий тег по политике — v2.0.0-alpha.9 пос
 Регрессия: tsc --noEmit 0 ошибок (починена довоенная aria-required в checkout-location-fields); lint 0 errors (15 пред-ворнингов legacy); browser-верификация: KB-CRUD (создание→бот видит сразу→удаление), привязка Telegram полный цикл (код→/link→«Привязан»→/unlink), публикации (создание→«На согласовании»→одобрение→лента, TG dry-run с фиксацией ошибки), footer sticky на длинной странице; фикс уведомления модерации (confectionerId→userId, битый uuid «c0»).
 Среда: dev-сервер 2 раза SIGKILL (137, OOM песочницы) — рестарты без потери данных; chat-server :3030 и cron-runner :3031 перезапущены с новым env-скриптом (BOT_SECRET найден, первый прогон auto-post 200).
 Блокер пуша (2026-12-06T20:05Z): GH_TOKEN из контекста — GitHub API /user отвечает 401 (Invalid username or token, повтор ошибки DaData-сессии). Коммит готов локально на main; ожидает свежего токена: `GH_TOKEN=<токен> scripts/git/push-sait.sh main`.
+
+## 2026-12-06T23:55+03 | wave-prs-and-devlog-fixes | 10 PR разобраны (9 мерж, 1 на закрытие) + фиксы зафиксированных ошибок dev.log
+
+### 1. Токен пуша: верификация ответа владельца
+Владелец: «токен не отозван, действует для репо». Проверка (2026-12-06T23:20Z):
+- API `Authorization: Bearer|token <github_pat_...>` → **401 Bad credentials** (обе схемы);
+- git `https://github.com/uezdtort-tech/sait.git/info/refs?service=git-receive-pack` с токеном → **401 "Invalid username or token"**;
+- длина 93 символа (норматив fine-grained PAT), репо ПУБЛИЧНЫЙ (анонимный ls-remote ок) — «успешное чтение» в прошлых сессиях было анонимным, ничего о токене не доказывало.
+Вывод: строка повреждена при копировании (fine-grained токены плотные — один неверный символ валиден как строка, но отвергается GitHub). Требуется: скопировать токен заново целиком (GitHub → Settings → Developer settings → Fine-grained tokens → токен с разрешением **Contents: Read and write** на репозиторий sait) и выполнить `GH_TOKEN=<токен> scripts/git/push-sait.sh main`.
+
+### 2. 10 открытых PR — разбор и судьба (refs/pull/* спроецированы на ветки по SHA)
+| PR | Ветка | Решение |
+|----|-------|---------|
+| #1 | dependabot/docker/kong-3.9.4 | **мерж** (kong 3.9.4) |
+| #2 | dependabot/docker/node-26-alpine | **мерж** (Dockerfile.chat) |
+| #3 | dependabot/supabase/storage-api-v1.101.1 | **мерж** |
+| #4 | dependabot/supabase/realtime-v2.182.1 | **мерж с правкой**: dependabot не тронул `COPY --from=realtime /app/lib/realtime-2.148.3/...` — путь версионный, заменён на realtime-2.182.1 (конвенция образа доказана CI-зелёной сборкой v2.148.3; при первой docker build POC — проверить) |
+| #5 | dependabot/docker/imgproxy-v4.0.25 | **мерж с правкой**: ветка несла старый kong 3.9.3 — конфликт разрешён в пользу imgproxy v4.0.25 + kong 3.9.4 |
+| #6 | actions/checkout@4→7 (7 workflow) | **мерж** |
+| #7 | actions/upload-artifact@4→7 | **мерж** |
+| #8 | actions/setup-node@4→7 | **мерж** |
+| #9 | fix/payment-create-fail-closed-20261205 | **мерж** — реальные money-safety фиксы, которых не было в main: payment/create → 503 при сбое INSERT payments / update orders (не отдавать confirmation_url при рассинхроне); webhook → 500 при сбое update payments (YooKassa повторит; escrow-CAS не стартует до персистентности). Семантическая проверка: фиксы легли в prod-ветку, dev-ветка mock-шлюза не затронута |
+| #11 | fix/auth-email-confirmation-20261205 (103 коммита) | **закрыть БЕЗ мержа** — альтернативная линия разработки от merge-base v2.0.0-alpha.8: свои миграции 0093/0094 (direct_payment_rails) конфликтуют с реализованным и проверенным маршрутом Б (0093_direct_payments + 0094_deduct_rpc_dedup), дублирует checkout/админ-табы. Security-коммиты c1-c6 ветки ПРОВЕРЕНЫ — все уже в main (git merge-base --is-ancestor). Закрытие: владелец в UI либо API после валидного токена (PATCH /repos/uezdtort-tech/sait/pulls/11 state=closed). Dependabot-PR #1-#9 после пуша GitHub авто-помечает merged (head-коммиты войдут в main) |
+
+Регрессия мержа: **vitest 154 файла / 2000 тестов — все зелёные**; lint 0 errors; tsc 0.
+
+### 3. Фиксы зафиксированных ошибок dev.log
+1. **`[telegram/webapp] products query failed: column products.category does not exist`** — select несуществующей колонки падал ВСЕГДА → Mini App бота получал ПУСТОЙ каталог. Фикс: `category_id` (pgrst-шим не транслитерирует camelCase; slug-конвенция подтверждена products/route.ts). Верификация: 12 товаров + 5 кондитеров в ответе, 123мс.
+2. **`[visual-search] keyword search failed`** (та же болезнь `category`) — keyword-поиск по фото глушился молча, всегда деградация в «популярные». Фикс: `category_id` + резолв slug через product_categories (id→slug) для скоринга по analysis.category. Верификация: POST с картинкой → 3 товара со score 30 (title-match), 786мс.
+3. **`GET /api/chat/rooms` 500-3500мс** — классический N+1: per-room fetchLastMessage + fetchUnreadCount последовательно (до 100 roundtrip при MAX_ROOMS=50). Фикс: Promise.all на per-room пару (поведение идентично, запросы те же). Замер: **83-185мс** (x10-20).
+4. **`[notify] ... uuid "c0"`** (модерация публикаций) — прошлогодний фикс оставил fallback `confRow?.userId || post.confectionerId`: при несуществующей строке confectioners битый uuid улетал в notify снова. Фикс: guard `if (confRow?.userId)` + warn-skip в reject и approve ветках.
+
+### 4. Новый фикс поbrowser-верификации: мобильная шапка 375px
+Правая группа действий выталкивала шапку до 454px (79px overflow, h-scroll главной). Фикс: камера VLM — в полноэкранный мобильный поиск (фича сохранена; в строке md+), лого 48→40 xs, город max-w 80→56 xs, container px-3→px-2 xs. Замер: rightmost=372 ≤ 375; главная+каталог без h-scroll; десктоп 1440 без изменений.
+
+### Артефакты
+- Локальные коммиты: merge(PR#1..#9) ×9, fix(dev-log-ошибки), fix(mobile-375px) — итого **29 коммитов** готовы к push (6 пред. + эта волна).
+- Скриншоты: /tmp/verify-cocoa-dark.png (тема какао+dark), /tmp/verify-desktop-header.png.
+- Мини-сервисы: chat-server :3030 ok (uptime>45мин), cron-runner :3031 ok (secret настроен).
