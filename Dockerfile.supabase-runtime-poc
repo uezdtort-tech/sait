@@ -3,7 +3,7 @@
 FROM supabase/postgres:17.12.0.006 AS postgres
 FROM supabase/gotrue:v2.197.0 AS gotrue
 FROM postgrest/postgrest:v14.18 AS postgrest
-FROM supabase/realtime:v2.148.3 AS realtime
+FROM supabase/realtime:v2.182.1 AS realtime
 FROM supabase/storage-api:v1.101.1 AS storage
 FROM supabase/postgres-meta:v0.100.0 AS meta
 FROM darthsim/imgproxy:v4.0.21 AS imgproxy
@@ -48,7 +48,7 @@ COPY supabase/init-scripts/02-realtime-schema.sql \
   /opt/supabase/services/postgres/docker-entrypoint-initdb.d/zz-conditera-realtime-schema.sql
 # Seed the exact tenant schema/migration state shipped with the pinned Realtime
 # image. The image release bundles this versioned dump under the app priv dir.
-COPY --from=realtime /app/lib/realtime-2.148.3/priv/repo/tenant_db_dump_17.sql \
+COPY --from=realtime /app/lib/realtime-2.182.1/priv/repo/tenant_db_dump_17.sql \
   /opt/supabase/services/postgres/docker-entrypoint-initdb.d/zz-conditera-realtime-tenant-db-dump.sql
 # Application migrations run once, inside this same runtime container, after
 # PostgreSQL and the Storage API have initialized their managed schemas.
