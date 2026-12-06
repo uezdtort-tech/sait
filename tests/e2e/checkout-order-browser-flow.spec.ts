@@ -8,7 +8,7 @@ const CONFECTIONER_ID = "11111111-1111-4111-8111-111111111101";
 const PRODUCT_ID = "aaaaaaaa-0000-4000-8000-000000000001";
 const BERRIES_ITEM_ID = "aaaaaaaa-0000-4000-8000-0000000009f1";
 
-async function signIn(page: Page, email: string): Promise<void> {
+async function signIn(page: Page, email: string, expectedRole: string): Promise<void> {
   await page.goto(`${BASE_URL}/login`);
   await page.locator("#login-email").fill(email);
   await page.locator("#login-password").fill(DEMO_PASSWORD);
@@ -21,6 +21,8 @@ async function signIn(page: Page, email: string): Promise<void> {
   });
   expect(session.status).toBe(200);
   expect(session.body.user?.email).toBe(email);
+  expect(session.body.user?.roles).toContain(expectedRole);
+  await expect(page.getByRole("dialog")).toBeHidden({ timeout: 5_000 });
 }
 
 test.describe("Сквозной заказ: покупатель → кабинет кондитера", () => {
@@ -68,7 +70,7 @@ test.describe("Сквозной заказ: покупатель → кабин�
     const context = await browser.newContext();
     const buyerPage = await context.newPage();
 
-    await signIn(buyerPage, "customer@demo.ru");
+    await signIn(buyerPage, "customer@demo.ru", "CUSTOMER");
 
     // Берём опубликованный товар именно тестового кондитера из реального API,
     // чтобы checkout и привязка заказа проверялись на данных текущего seed.
@@ -171,7 +173,7 @@ test.describe("Сквозной заказ: покупатель → кабин�
     // от покупателя; проверяем не API напрямую, а вкладку «Заказы» и действие.
     const sellerContext = await browser.newContext();
     const sellerPage = await sellerContext.newPage();
-    await signIn(sellerPage, "confectioner@demo.ru");
+    await signIn(sellerPage, "confectioner@demo.ru", "CONFECTIONER");
     await sellerPage.getByRole("button", { name: "Заказы", exact: true }).click();
 
     const orderCard = sellerPage.locator("div").filter({
