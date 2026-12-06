@@ -13,9 +13,9 @@ const Schema = z.object({
   directOtherEnabled: z.boolean(),
   bankRecipient: z.string().trim().max(160).optional().nullable(),
   bankName: z.string().trim().max(160).optional().nullable(),
-  bankAccount: z.string().trim().regex(/^\d{20,34}$/).optional().nullable(),
-  bankBik: z.string().trim().regex(/^\d{9}$/).optional().nullable(),
-  bankInn: z.string().trim().regex(/^\d{10,12}$/).optional().nullable(),
+  bankAccount: z.string().trim().regex(/^\d{20,34}$/).or(z.literal("")).optional().nullable(),
+  bankBik: z.string().trim().regex(/^\d{9}$/).or(z.literal("")).optional().nullable(),
+  bankInn: z.string().trim().regex(/^\d{10,12}$/).or(z.literal("")).optional().nullable(),
   paymentInstructions: z.string().trim().max(1500).optional().nullable(),
 }).strict();
 
