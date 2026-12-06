@@ -31,6 +31,8 @@ export function ConfectionerDirectPaymentSettings() {
   const [controls, setControls] = useState({ platform: true, bankTransfer: false, directOther: false });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [directPayments, setDirectPayments] = useState<Array<{ id: string; order_id: string; amount: number; method: string; status: string; created_at: string }>>([]);
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -59,6 +61,31 @@ export function ConfectionerDirectPaymentSettings() {
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    const load = () => fetch("/api/confectioner/direct-payments", { credentials: "include", cache: "no-store" })
+      .then(async (r) => { if (!r.ok) throw new Error("Не удалось загрузить прямые оплаты"); return r.json(); })
+      .then((data) => { if (active) setDirectPayments(data.payments ?? []); })
+      .catch(() => { if (active) setDirectPayments([]); });
+    void load();
+    return () => { active = false; };
+  }, []);
+
+  const confirmReceipt = async (id: string) => {
+    setConfirmingId(id);
+    try {
+      const response = await fetch(`/api/confectioner/direct-payments/${id}/confirm`, {
+        method: "POST", credentials: "include",
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Не удалось подтвердить получение");
+      setDirectPayments((items) => items.map((item) => item.id === id ? { ...item, status: "confirmed_by_confectioner" } : item));
+      toast.success("Получение оплаты зафиксировано");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Ошибка подтверждения");
+    } finally { setConfirmingId(null); }
+  };
 
   const set = <K extends keyof Preferences,>(key: K, next: Preferences[K]) =>
     setValue((v) => ({ ...v, [key]: next }));
@@ -107,6 +134,18 @@ export function ConfectionerDirectPaymentSettings() {
         <Checkbox checked={value.directOtherEnabled && controls.directOther} disabled={!controls.directOther || loading} onCheckedChange={(v) => set("directOtherEnabled", v === true)} />
         <span><span className="block text-sm font-medium">Другие прямые способы</span><span className="block text-xs text-muted-foreground">{controls.directOther ? "Настроенные вами способы расчёта" : "Способ отключён администратором площадки"}</span></span>
       </label>
+      <div className="space-y-3">
+        <h4 className="text-sm font-semibold">Прямые оплаты покупателей</h4>
+        {directPayments.length === 0 ? <p className="text-xs text-muted-foreground">Пока нет прямых оплат.</p> : directPayments.map((payment) => (
+          <div key={payment.id} className="flex flex-col gap-2 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="text-sm">
+              <p className="font-medium">Заказ {payment.order_id.slice(0, 8)} · {Number(payment.amount).toLocaleString("ru-RU")} ₽</p>
+              <p className="text-xs text-muted-foreground">{payment.method === "bank_transfer" ? "Банковский перевод" : "Прямой расчёт"} · {payment.status === "awaiting_confectioner" ? "Ожидает подтверждения" : "Получение подтверждено"}</p>
+            </div>
+            {payment.status === "awaiting_confectioner" && <Button size="sm" onClick={() => confirmReceipt(payment.id)} disabled={confirmingId === payment.id}>{confirmingId === payment.id ? "Подтверждение…" : "Подтвердить получение"}</Button>}
+          </div>
+        ))}
+      </div>
       <div className="rounded-md border border-amber-300/60 bg-amber-50/50 p-3 text-xs text-amber-900">Подтверждение получения денег в кабинете — ваше заявление, а не автоматическое подтверждение банка. Прямые платежи не удерживаются на эскроу Conditera.</div>
       <div className="flex justify-end"><Button onClick={save} disabled={loading || saving}>{saving ? "Сохранение…" : "Сохранить способы оплаты"}</Button></div>
     </Card>
