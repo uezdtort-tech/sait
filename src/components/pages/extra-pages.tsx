@@ -1454,7 +1454,8 @@ export function CheckoutPage() {
   // «Перейти к оформлению заказа» во вкладке «Предложения кондитеров»).
   const pendingNegotiationId = useAppStore((s) => s.pendingNegotiationId);
   const [step, setStep] = useState(1);
-  const [paymentMethod, setPaymentMethod] = useState<"card" | "cash" | "split">("card");
+  const [paymentMethod, setPaymentMethod] = useState<"card" | "cash" | "split" | "bank_transfer">("card");
+  const [bankTransferEnabled, setBankTransferEnabled] = useState(false);
   // Получение: доставка / самовывоз (уходит в POST /api/checkout как deliveryType)
   const [deliveryType, setDeliveryType] = useState<"delivery" | "pickup">("delivery");
   // Данные получателя (controlled — уходят в POST /api/checkout как customerName/customerPhone)
@@ -1474,7 +1475,19 @@ export function CheckoutPage() {
     paymentUrl: string;
     total: number;
     isStub: boolean;
+    paymentMethod?: string;
+    paymentInstructions?: { recipient?: string; bankName?: string; bankAccount?: string; bik?: string; inn?: string; instructions?: string | null } | null;
   } | null>(null);
+
+  // Доступность прямого перевода управляется администратором площадки.
+  useEffect(() => {
+    let active = true;
+    fetch("/api/payment/methods", { credentials: "include", cache: "no-store" })
+      .then((r) => r.ok ? r.json() : null)
+      .then((data) => { if (active) setBankTransferEnabled(Boolean(data?.methods?.bankTransfer)); })
+      .catch(() => { if (active) setBankTransferEnabled(false); });
+    return () => { active = false; };
+  }, []);
 
   // Получатель: префилл из профиля (controlled)
   useEffect(() => {
@@ -1601,9 +1614,11 @@ export function CheckoutPage() {
       const data = (await res.json().catch(() => null)) as {
         orderId?: string;
         orderNumber?: string;
-        paymentUrl?: string;
+        paymentUrl?: string | null;
         total?: number;
         isStub?: boolean;
+        paymentMethod?: string;
+        paymentInstructions?: { recipient?: string; bankName?: string; bankAccount?: string; bik?: string; inn?: string; instructions?: string | null } | null;
         error?: string;
         alternativeWindows?: Array<{ date: string; start: string; end: string }>;
       } | null;
@@ -1908,9 +1923,10 @@ export function CheckoutPage() {
               {/* ===== Способ оплаты ===== */}
               <div className="space-y-2">
                 {[
-                  { id: "card" as const, label: "Банковской картой онлайн", desc: "Visa, Mastercard, Мир — редирект на защищённую страницу" },
-                  { id: "split" as const, label: "СБП — Система быстрых платежей", desc: "Перевод по QR-коду" },
-                  { id: "cash" as const, label: "Наличными при получении", desc: "Доступно при доставке курьером" },
+                  { id: "card" as const, label: "Через Conditera", desc: "Безопасная онлайн-оплата через платёжный сервис" },
+                  { id: "split" as const, label: "СБП", desc: "Оплата через платёжную страницу Conditera" },
+                  { id: "cash" as const, label: "При получении", desc: "Доступность зависит от условий кондитера" },
+                  ...(bankTransferEnabled ? [{ id: "bank_transfer" as const, label: "Напрямую кондитеру — по банковским реквизитам", desc: "Перевод на счёт кондитера вне платёжного контура Conditera" }] : []),
                 ].map((m) => (
                   <button
                     key={m.id}
@@ -1972,10 +1988,20 @@ export function CheckoutPage() {
                     Номер заказа: <span className="font-semibold text-foreground">{orderResult.orderNumber}</span>
                     {" "}· Сумма: <span className="font-semibold text-foreground tnum">{formatCurrency(orderResult.total)}</span>
                   </p>
-                  {orderResult.isStub ? (
+                  {orderResult.paymentMethod === "bank_transfer" && orderResult.paymentInstructions ? (
+                    <div className="rounded-lg border p-4 space-y-2 text-sm">
+                      <p className="font-semibold">Реквизиты кондитера для прямого перевода</p>
+                      <p>Получатель: {orderResult.paymentInstructions.recipient}</p>
+                      <p>Банк: {orderResult.paymentInstructions.bankName}</p>
+                      <p>Расчётный счёт: <span className="font-mono">{orderResult.paymentInstructions.bankAccount}</span></p>
+                      <p>БИК: <span className="font-mono">{orderResult.paymentInstructions.bik}</span></p>
+                      <p>ИНН: <span className="font-mono">{orderResult.paymentInstructions.inn}</span></p>
+                      {orderResult.paymentInstructions.instructions && <p>{orderResult.paymentInstructions.instructions}</p>}
+                      <p className="text-xs text-muted-foreground">После перевода кондитер подтвердит получение в своём кабинете. Это подтверждение не является автоматической банковской сверкой.</p>
+                    </div>
+                  ) : orderResult.isStub ? (
                     <p className="text-xs text-muted-foreground">
-                      Платёж создан в демо-режиме (YooKassa не настроена в dev) — статус оплаты «ожидает оплаты».
-                      Оплатить можно позже из личного кабинета.
+                      Платёжный шлюз не настроен в dev — заказ ожидает оплаты. Оплатить можно позже из личного кабинета.
                     </p>
                   ) : (
                     <a
