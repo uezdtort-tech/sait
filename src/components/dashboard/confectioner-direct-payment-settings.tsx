@@ -60,7 +60,7 @@ export function ConfectionerDirectPaymentSettings() {
     return () => { active = false; };
   }, []);
 
-  const set = <K extends keyof Preferences>(key: K, next: Preferences[K]) =>
+  const set = <K extends keyof Preferences,>(key: K, next: Preferences[K]) =>
     setValue((v) => ({ ...v, [key]: next }));
 
   const save = async () => {
