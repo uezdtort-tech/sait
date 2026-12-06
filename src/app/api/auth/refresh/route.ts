@@ -14,7 +14,7 @@
  * Соответствует таблицам: profiles, user_roles
  */
 import { NextRequest, NextResponse } from "next/server";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { supabaseAdmin, isAdminConfigured } from "@/lib/supabase/admin";
 import { verifyRefreshToken, createAccessToken } from "@/lib/auth";
 import {
   REFRESH_COOKIE,
@@ -22,6 +22,7 @@ import {
 } from "@/lib/session-cookies";
 import { safeJsonBody } from "@/lib/http-helpers";
 import { enforceRateLimit, getClientIP } from "@/lib/rate-limit";
+import { isE2ETestAuthStubEnabled } from "@/lib/dev-auth";
 
 export const runtime = "nodejs";
 
@@ -75,6 +76,36 @@ export async function POST(request: NextRequest): Promise<Response> {
         { error: "Пользователь не найден" },
         { status: 403 }
       );
+    }
+
+    if (isE2ETestAuthStubEnabled()) {
+      // E2E-only: refresh is limited to previously issued demo test tokens.
+    } else if (!isAdminConfigured()) {
+      if (process.env.NODE_ENV === "production") {
+        const response = NextResponse.json(
+          { error: "Сервис авторизации временно недоступен." },
+          { status: 503 }
+        );
+        return clearSessionCookies(response);
+      }
+    } else {
+      const { data: authRecord, error: authRecordError } =
+        await supabaseAdmin.auth.admin.getUserById(user.id);
+      if (authRecordError || !authRecord?.user) {
+        console.error("[auth/refresh] GoTrue user lookup failed:", authRecordError?.message);
+        const response = NextResponse.json(
+          { error: "Не удалось проверить состояние аккаунта." },
+          { status: 503 }
+        );
+        return clearSessionCookies(response);
+      }
+      if (!authRecord.user.email_confirmed_at) {
+        const response = NextResponse.json(
+          { code: "EMAIL_NOT_CONFIRMED", error: "Подтвердите адрес электронной почты перед продолжением." },
+          { status: 403 }
+        );
+        return clearSessionCookies(response);
+      }
     }
 
     if (user.deleted_at) {

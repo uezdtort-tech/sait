@@ -162,7 +162,58 @@ async function main() {
   if (a1.json?.orderId) collectedOrderIds.push(a1.json.orderId);
   const dbA = await countOrdersByKey(`${RUN_TAG}-a`);
   assert("A: в БД ровно 1 заказ с этим ключом", dbA.n === 1, `n=${dbA.n}`);
-  console.log(`  ids: A orderId=${a1.json?.orderId}`);
+
+  // === PAYMENT: checkout → pending payment → provider webhook → escrow ===
+  // Изолированный mock-провайдер проверяет полный внутренний контракт оплаты:
+  // сумма, запись payments, переход в escrow и дедуп повторной доставки.
+  // Это НЕ тест реального списания денег в YooKassa.
+  section("A2. Платёжный цикл: pending → payment.succeeded → escrow → idempotent retry");
+  assert("A2: checkout вернул mock-режим", a1.json?.isStub === true, `isStub=${a1.json?.isStub}`);
+  const orderA = await client.query(
+    `SELECT total, payment_status FROM public.orders WHERE id = $1::uuid`,
+    [a1.json.orderId]
+  );
+  const paymentA = await client.query(
+    `SELECT id, yookassa_payment_id, amount, currency, status
+       FROM public.payments WHERE order_id = $1::uuid ORDER BY created_at DESC LIMIT 1`,
+    [a1.json.orderId]
+  );
+  assert("A2: заказ создан с payment_status=pending", orderA.rows[0]?.payment_status === "pending", orderA.rows[0]?.payment_status);
+  assert("A2: payment row создана в pending", paymentA.rows[0]?.status === "pending", paymentA.rows[0]?.status);
+  assert("A2: сумма payment совпадает с заказом (RUB)", Boolean(paymentA.rows[0]) &&
+    Number(paymentA.rows[0].amount) === Number(orderA.rows[0]?.total) &&
+    paymentA.rows[0].currency === "RUB",
+    JSON.stringify(paymentA.rows[0] || null));
+
+  const mockPaymentId = `mock_${RUN_TAG}`;
+  const webhookBody = {
+    event: "payment.succeeded",
+    object: {
+      id: mockPaymentId,
+      status: "succeeded",
+      amount: { value: Number(orderA.rows[0]?.total).toFixed(2), currency: "RUB" },
+      metadata: { orderId: a1.json.orderId },
+    },
+  };
+  const webhook1 = await api("POST", "/api/payment/webhook", { body: webhookBody });
+  assert("A2: payment.succeeded webhook → 200", webhook1.status === 200,
+    `got ${webhook1.status} ${JSON.stringify(webhook1.json).slice(0, 180)}`);
+  const paidState = await client.query(
+    `SELECT o.payment_status AS order_payment_status, p.status AS payment_row_status,
+            count(p.id)::int AS payment_rows
+       FROM public.orders o LEFT JOIN public.payments p ON p.order_id = o.id
+      WHERE o.id = $1::uuid GROUP BY o.payment_status, p.status`,
+    [a1.json.orderId]
+  );
+  assert("A2: webhook перевёл заказ в escrow", paidState.rows[0]?.order_payment_status === "escrow", paidState.rows[0]?.order_payment_status);
+  assert("A2: webhook перевёл payment в succeeded", paidState.rows[0]?.payment_row_status === "succeeded", paidState.rows[0]?.payment_row_status);
+  assert("A2: webhook не создал дубли payment rows", paidState.rows[0]?.payment_rows === 1, String(paidState.rows[0]?.payment_rows));
+
+  const webhook2 = await api("POST", "/api/payment/webhook", { body: webhookBody });
+  assert("A2: повторный webhook → 200 idempotent", webhook2.status === 200 && webhook2.json?.idempotent === true,
+    `got ${webhook2.status} ${JSON.stringify(webhook2.json).slice(0, 180)}`);
+
+  console.log(`  ids: A orderId=${a1.json?.orderId}; mock payment=${mockPaymentId}`);
 
   // === B. БЕЗ КЛЮЧА: документируем текущий opt-in контракт (finding #2 U-07) ===
   section("B. Без Idempotency-Key — текущий opt-in контракт (finding U-07 #2)");

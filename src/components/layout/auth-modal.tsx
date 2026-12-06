@@ -171,6 +171,8 @@ export function AuthModal() {
   // Ошибка/загрузка реального API регистрации (inline-ошибка из {error})
   const [registerError, setRegisterError] = useState<string | null>(null);
   const [registering, setRegistering] = useState(false);
+  const [emailConfirmationPending, setEmailConfirmationPending] = useState(false);
+  const [resendingConfirmation, setResendingConfirmation] = useState(false);
   // Юрлицо
   const [legalType, setLegalType] = useState<string>("OOO");
   const [companyName, setCompanyName] = useState("");
@@ -189,6 +191,17 @@ export function AuthModal() {
   const [forgotDone, setForgotDone] = useState(false);
 
   // Согласия не должны сохраняться между разными открытиями окна авторизации.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("confirmed") === "1") {
+      toast.success("Электронная почта подтверждена", {
+        description: "Теперь можно войти в аккаунт.",
+      });
+      url.searchParams.delete("confirmed");
+      window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+    }
+  }, []);
+
   useEffect(() => {
     if (!authModalOpen) {
       setOauthConsentPd(false);
@@ -216,9 +229,17 @@ export function AuthModal() {
         tfaRequired?: boolean;
         message?: string;
         error?: string;
+        code?: string;
       };
 
       if (!res.ok || data.error) {
+        if (data.code === "EMAIL_NOT_CONFIRMED") {
+          setEmailConfirmationPending(true);
+          toast.error("Подтвердите электронную почту", {
+            description: data.error || "Перейдите по ссылке из письма.",
+          });
+          return;
+        }
         toast.error("Ошибка входа", { description: data.error || "Неверный email или пароль" });
         return;
       }
@@ -243,6 +264,9 @@ export function AuthModal() {
       // Маппим API-ответ в store-модель User и ставим как единого пользователя
       const storeUser = mapApiUserToStoreUser(data.user);
       setSupabaseUser(storeUser);
+      // Успешный вход должен закрывать модальное окно: иначе оно остаётся
+      // поверх кабинета и блокирует действия после перехода на /dashboard.
+      setAuthModalOpen(false);
 
       toast.success("Добро пожаловать!", {
         description: `Вы вошли как ${storeUser.name}`,
@@ -254,6 +278,40 @@ export function AuthModal() {
       toast.error("Ошибка входа", {
         description: "Сервер недоступен. Попробуйте ещё раз.",
       });
+    }
+  };
+
+  const handleResendConfirmation = async () => {
+    const value = email.trim();
+    if (!value || !value.includes("@")) {
+      toast.error("Сначала укажите email, на который зарегистрирован аккаунт.");
+      return;
+    }
+    setResendingConfirmation(true);
+    try {
+      const response = await fetch("/api/auth/resend-confirmation", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: value }),
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        success?: boolean;
+        message?: string;
+        error?: string;
+      };
+      if (!response.ok) {
+        toast.error("Не удалось отправить письмо", {
+          description: data.error || "Попробуйте позже.",
+        });
+        return;
+      }
+      toast.success("Запрос на повторную отправку принят", {
+        description: data.message || "Проверьте почту и папку «Спам».",
+      });
+    } catch {
+      toast.error("Сервис временно недоступен. Попробуйте позже.");
+    } finally {
+      setResendingConfirmation(false);
     }
   };
 
@@ -413,6 +471,8 @@ export function AuthModal() {
         user?: ApiUser;
         accessToken?: string;
         refreshToken?: string;
+        confirmationRequired?: boolean;
+        email?: string;
         error?: string;
       };
 
@@ -422,49 +482,27 @@ export function AuthModal() {
         return;
       }
 
-      // Автовход: register не ставит cookie-сессию — логинимся теми же
-      // креденшелами через POST /api/auth/login (он выпускает cd_session/cd_refresh).
-      const loginRes = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: registerEmail.trim(), password: registerPassword }),
-      });
-      const loginData = (await loginRes.json().catch(() => ({}))) as {
-        user?: ApiUser;
-        accessToken?: string;
-        error?: string;
-      };
-
-      if (loginRes.ok && loginData.user && !loginData.error) {
-        setStoredAccessToken(loginData.accessToken);
-        const storeUser = mapApiUserToStoreUser(loginData.user, registerRole);
-        setSupabaseUser(storeUser); // также закрывает модалку (authModalOpen → false)
-        toast.success("Регистрация успешна!", {
-          description:
-            accountType === "legal"
-              ? `Организация ${companyName} зарегистрирована. Добро пожаловать, ${storeUser.name}!`
-              : `Добро пожаловать, ${storeUser.name}!`,
-        });
-      } else {
-        // Регистрация прошла, автовход не удался — не теряем успех,
-        // закрываем модалку и просим войти вручную.
+      if (data.confirmationRequired) {
         setAuthModalOpen(false);
-        toast.success("Регистрация успешна!", {
-          description: "Войдите под своим email и паролем.",
+        toast.success("Проверьте электронную почту", {
+          description: `Мы отправили ссылку подтверждения на ${data.email || registerEmail.trim()}. После подтверждения войдите в аккаунт.`,
+          duration: 9000,
         });
+        setRegisterName("");
+        setRegisterEmail("");
+        setRegisterPhone("");
+        setRegisterPassword("");
+        setCompanyName("");
+        setInn("");
+        setKpp("");
+        setOgrn("");
+        setLegalAddress("");
+        setCeoName("");
+        return;
       }
 
-      // Сброс формы
-      setRegisterName("");
-      setRegisterEmail("");
-      setRegisterPhone("");
-      setRegisterPassword("");
-      setCompanyName("");
-      setInn("");
-      setKpp("");
-      setOgrn("");
-      setLegalAddress("");
-      setCeoName("");
+      setRegisterError("Сервер не подтвердил отправку письма. Обратитесь в поддержку.");
+      return;
     } catch {
       setRegisterError("Сервер недоступен. Попробуйте ещё раз.");
     } finally {
@@ -566,7 +604,10 @@ export function AuthModal() {
                     type="email"
                     placeholder="your@email.ru"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      setEmailConfirmationPending(false);
+                    }}
                     required
                   />
                 </div>
@@ -597,6 +638,17 @@ export function AuthModal() {
               <Button type="submit" className="w-full">
                 Войти
               </Button>
+              {emailConfirmationPending && loginMethod === "email" && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  disabled={resendingConfirmation}
+                  onClick={handleResendConfirmation}
+                >
+                  {resendingConfirmation ? "Отправляем письмо..." : "Отправить письмо подтверждения повторно"}
+                </Button>
+              )}
               {/* Восстановление пароля — открывает отдельный диалог */}
               <button
                 type="button"

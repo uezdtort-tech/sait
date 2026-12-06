@@ -6,7 +6,7 @@
  *   2. Валидация: email и password обязательны
  *   3. Найти пользователя в profiles по email (lowercase)
  *   4. Проверка is_blocked — вернуть причину блокировки
- *   5. verifyPassword (bcrypt) — проверить пароль
+ *   5. GoTrue signInWithPassword — проверить пароль и подтверждение email
  *   6. 2FA GATE: если tfa_enabled и tfa_secret — НЕ выдаём access/refresh токены,
  *      возвращаем tfaRequired: true + tfaTempToken для второго шага (POST /api/auth/2fa/login-verify)
  *   7. Без 2FA — выдать access + refresh JWT токены
@@ -17,17 +17,18 @@
  * Соответствует таблице: profiles (поиск по email + is_blocked + tfa_enabled + tfa_secret)
  */
 import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
+import { resolveSupabaseServerUrl } from "@/lib/supabase/url";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { getSupabaseServer } from "@/lib/supabase/server";
 import {
-  verifyPassword,
   createAccessToken,
   createRefreshToken,
   createTfaLoginToken,
 } from "@/lib/auth";
 import { safeJsonBody } from "@/lib/http-helpers";
 import { setSessionCookies } from "@/lib/session-cookies";
-import { findDevFallbackUser } from "@/lib/dev-auth";
+import { findDevFallbackUser, isE2ETestDemoCredential } from "@/lib/dev-auth";
 import { isAdminConfigured } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
@@ -118,7 +119,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       .from("profiles")
       .select(
         `
-        id, email, name, phone, password_hash, is_blocked, blocked_reason,
+        id, email, name, phone, is_blocked, blocked_reason,
         account_type, city, bonus_balance, loyalty_level, is_verified, deleted_at,
         two_factor_enabled, two_factor_secret, last_login_at
       `
@@ -131,7 +132,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // Аутентифицируем по demo-списку и выпускаем НАСТОЯЩИЙ JWT (тот же
     // механизм, тот же секрет, те же роли). В production с настроенным
     // Supabase эта ветка недостижима (см. src/lib/dev-auth.ts).
-    if ((error || !user) && !isAdminConfigured()) {
+    if ((error || !user) && process.env.NODE_ENV !== "production" && !isAdminConfigured()) {
       const devUser = findDevFallbackUser(emailLower, password);
       if (devUser) {
         console.warn(
@@ -189,34 +190,60 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       );
     }
 
-    // 5. verifyPassword (bcryptjs cost 10 — src/lib/auth.ts, см. R4).
-    // Переходный период (двойная auth-система): у пользователей, зарегистрированных
-    // через SupabaseAuthModal (GoTrue signInWithSignUp), password_hash в profiles нет —
-    // для них доверяем GoTrue signInWithPassword как источнику истины по паролю.
-    let goTrueAuthed = false;
-    let isValid = false;
-    if (user.password_hash) {
-      isValid = await verifyPassword(password, user.password_hash);
-    } else {
+    // 5. В обычном режиме пароль и подтверждение проверяет GoTrue.
+    // Единственное исключение — явно включённый E2E-адаптер с allowlist демо-
+    // аккаунтов и тестовым паролем. Он активен только при явном E2E_AUTH_STUB
+    // внутри GitHub Actions CI; в production-развёртывании этот путь недостижим.
+    const e2eDemoLogin = isE2ETestDemoCredential(emailLower, password);
+    if (!e2eDemoLogin) {
+      let credentialError: Error | null = null;
       try {
-        const precheck = await getSupabaseServer();
-        const { error: gtPreErr } = await precheck.auth.signInWithPassword({
+        const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+        if (!anonKey) throw new Error("Supabase anon key is not configured");
+        const authVerifier = createClient(resolveSupabaseServerUrl(), anonKey, {
+          auth: {
+            autoRefreshToken: false,
+            persistSession: false,
+            detectSessionInUrl: false,
+          },
+        });
+        const result = await authVerifier.auth.signInWithPassword({
           email: emailLower,
           password,
         });
-        if (!gtPreErr) {
-          isValid = true;
-          goTrueAuthed = true;
-        }
-      } catch {
-        // GoTrue недоступен — считаем пароль неверным (как и раньше)
+        credentialError = result.error;
+      } catch (configError) {
+        console.error("[login] GoTrue verifier configuration failed:", configError);
+        return NextResponse.json(
+          { error: "Сервис авторизации временно недоступен. Попробуйте позже." },
+          { status: 503 }
+        );
       }
-    }
-    if (!isValid) {
-      return NextResponse.json(
-        { error: "Неверный email или пароль" },
-        { status: 401 }
-      );
+      if (credentialError) {
+        if (credentialError.message === "Email not confirmed") {
+          return NextResponse.json(
+            {
+              code: "EMAIL_NOT_CONFIRMED",
+              error: "Подтвердите адрес электронной почты по ссылке из письма.",
+            },
+            { status: 403 }
+          );
+        }
+        if (/invalid login credentials/i.test(credentialError.message) ||
+            /invalid credentials/i.test(credentialError.message)) {
+          return NextResponse.json(
+            { error: "Неверный email или пароль" },
+            { status: 401 }
+          );
+        }
+        console.error("[login] GoTrue credential verification failed:", credentialError.message);
+        return NextResponse.json(
+          { error: "Сервис авторизации временно недоступен. Попробуйте позже." },
+          { status: 503 }
+        );
+      }
+    } else {
+      console.info("[login] Explicit E2E demo auth adapter accepted allowlisted test account.");
     }
 
     // Получить роли пользователя
@@ -240,61 +267,27 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     // 7. Без 2FA — выдать токены
 
-    // 7.a GoTrue-сессия (best effort): Supabase SSR API (/api/confectioner/*, дашборды)
-    // читают sb-* cookies через getSession(). Пароли GoTrue и profiles.password_hash
-    // совпадают, т.к. register создаёт пользователя в обоих хранилищах.
-    // Для GoTrue-only пользователей сессия уже получена на шаге 5 (goTrueAuthed).
-    if (!goTrueAuthed) {
+    // Password and email confirmation were checked by GoTrue above.
+    // Only now, after the 2FA gate, persist the Supabase SSR session cookies.
+    if (!e2eDemoLogin) {
       try {
         const ssr = await getSupabaseServer();
-        const { error: gtErr } = await ssr.auth.signInWithPassword({
+        const { error: sessionError, data: sessionData } = await ssr.auth.signInWithPassword({
           email: emailLower,
           password,
         });
-        if (gtErr) {
-          // Email не подтверждён в GoTrue (register делает email_confirm: false для prod-флоу
-          // письма-подтверждения). Пароль уже проверен bcrypt по profiles выше — владелец
-          // учётных данных подтверждён, поэтому подтверждаем email через admin API и повторяем.
-          if (gtErr.message === "Email not confirmed") {
-            const { error: upErr } = await supabaseAdmin.auth.admin
-              .updateUserById(user.id, { email_confirm: true });
-            if (!upErr) {
-              await ssr.auth.signInWithPassword({ email: emailLower, password });
-            } else {
-              console.warn("[login] GoTrue email confirm update failed:", upErr.message);
-            }
-          } else if (
-            /invalid login credentials/i.test(gtErr.message) ||
-            /invalid credentials/i.test(gtErr.message)
-          ) {
-            // Пользователь зарегистрирован через fallback (cb42589): строка
-            // auth.users существует, но encrypted_password пуст — пароль канонично
-            // хранится в profiles.password_hash (bcrypt), который УЖЕ проверен выше.
-            // Лечим зеркало GoTrue: записываем проверенный пароль в GoTrue (admin API),
-            // после чего sb-* сессия (Supabase-SSR-роуты, Storage-аплоады) работает
-            // и для таких пользователей. Fail-safe: сбой — non-fatal, app-сессия
-            // выдаётся независимо.
-            const { error: healErr } = await supabaseAdmin.auth.admin
-              .updateUserById(user.id, { password });
-            if (healErr) {
-              console.warn(
-                "[login] GoTrue password sync failed (stub user):",
-                healErr.message,
-              );
-            } else {
-              await ssr.auth.signInWithPassword({ email: emailLower, password });
-            }
-          } else {
-            console.warn(
-              "[login] GoTrue signInWithPassword failed (legacy-only user?):",
-              gtErr.message,
-            );
-          }
+        if (sessionError || !sessionData.session) {
+          console.error("[login] GoTrue session creation failed:", sessionError?.message || "session missing");
+          return NextResponse.json(
+            { error: "Не удалось создать сессию. Попробуйте войти ещё раз." },
+            { status: 503 }
+          );
         }
-      } catch (gtEx) {
-        console.warn(
-          "[login] GoTrue session skipped:",
-          gtEx instanceof Error ? gtEx.message : gtEx,
+      } catch (sessionError) {
+        console.error("[login] GoTrue session creation failed:", sessionError);
+        return NextResponse.json(
+          { error: "Сервис авторизации временно недоступен. Попробуйте позже." },
+          { status: 503 }
         );
       }
     }

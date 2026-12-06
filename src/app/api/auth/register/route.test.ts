@@ -1,23 +1,15 @@
 /**
- * Регрессионные тесты POST /api/auth/register — единый fallback при недоступности GoTrue.
+ * Регрессионные тесты POST /api/auth/register — GoTrue confirmation gate.
  *
- * Контракт (после решения владельца: регистрация не должна падать после
- * развёртывания без реального Supabase — прежний fail-closed гейт
- * «Не удалось создать пользователя в Auth» снят):
- *   - NODE_ENV=production + ошибка GoTrue admin.createUser → fallback:
- *     auth.users стаб через pg-пул (FK profiles.id → auth.users.id)
- *     + profiles upsert + user_roles → 201 (пароль канонично хранит
- *     profiles.password_hash — логин от GoTrue не зависит);
- *   - NODE_ENV=development + ошибка GoTrue → тот же fallback → 201;
- *   - production + GoTrue здоров (createUser ok) → 201 штатно, pg-пул
- *     не используется: fallback ТОЛЬКО по факту authErr.
- *   - Fail-closed сохранён на уровне БД: сбой profiles/user_roles → 500
- *     с компенсацией (deleteUser / delete profile) — без частичного пользователя.
+ * Контракт:
+ *   - GoTrue недоступен → 503; прямые INSERT в auth.users и локальная сессия запрещены.
+ *   - GoTrue createUser успешен → создаются профиль/роль, отправляется signup confirmation.
+ *   - Успешная регистрация возвращает 202 confirmationRequired без access/refresh токенов.
+ *   - Ошибка доставки confirmation → компенсируются пользовательские записи, сессия не выдаётся.
+ *   - Дубликат email в GoTrue → 409.
  *
- * Моки: @/lib/anti-fraud, @/lib/supabase/admin, @/lib/auth, @/lib/postgrest/pool,
- * @/lib/yandex-metrika, @/lib/telegram-bot, @/lib/email — герметично, без сети/БД.
- * Конвенции — src/app/api/health/route.test.ts и src/app/api/upload/route.test.ts
- * (docblock-контекст, vi.mock, русские describe/it, без ослабления проверок).
+ * Моки изолируют GoTrue, БД, anti-fraud и необязательные уведомления; реальные
+ * браузерные/интеграционные сценарии проверяются отдельным CI workflow.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
@@ -31,6 +23,7 @@ vi.mock("@/lib/anti-fraud", () => ({
 
 const createUserMock = vi.fn();
 const deleteUserMock = vi.fn();
+const resendMock = vi.fn();
 const profilesMaybeSingleMock = vi.fn();
 const profileUpsertMock = vi.fn();
 const profileSingleMock = vi.fn();
@@ -64,7 +57,7 @@ vi.mock("@/lib/supabase/admin", () => ({
             }),
           };
         case "user_roles":
-          return { upsert: userRolesUpsertMock };
+          return { upsert: userRolesUpsertMock, delete: () => ({ eq: profileDeleteEqMock }) };
         case "referrals":
           return { insert: referralsInsertMock };
         case "user_consent_events":
@@ -80,6 +73,7 @@ vi.mock("@/lib/supabase/admin", () => ({
         createUser: (...args: unknown[]) => createUserMock(...args),
         deleteUser: (...args: unknown[]) => deleteUserMock(...args),
       },
+      resend: (...args: unknown[]) => resendMock(...args),
     },
   },
 }));
@@ -176,10 +170,11 @@ beforeEach(() => {
   hashPasswordMock.mockResolvedValue("bcrypt-hash-stub");
   createAccessTokenMock.mockResolvedValue("access-token-stub");
   createRefreshTokenMock.mockResolvedValue("refresh-token-stub");
+  resendMock.mockResolvedValue({ data: { user: null }, error: null });
 });
 
-describe("POST /api/auth/register — единый fallback при недоступности GoTrue", () => {
-  it("production + createUser fail → fallback: auth.users стаб через пул, profiles создан, 201 (гейт по факту authErr, а не NODE_ENV)", async () => {
+describe("POST /api/auth/register — GoTrue email confirmation", () => {
+  it("GoTrue недоступен → 503, никаких локальных auth.users и профилей", async () => {
     createUserMock.mockResolvedValue({
       data: { user: null },
       error: { message: "stub: GoTrue unavailable" },
@@ -187,23 +182,17 @@ describe("POST /api/auth/register — единый fallback при недост�
 
     const res = await withNodeEnv("production", () => POST(makePost(VALID_BODY)));
 
-    expect(res.status).toBe(201);
-    const json = await res.json();
-    expect(json.user.email).toBe("e2e-failclosed@example.com");
-    expect(json.accessToken).toBe("access-token-stub");
-    expect(json.refreshToken).toBe("refresh-token-stub");
-
-    // Fallback-стаб: прямая строка auth.users через pg-пул (FK для profiles)
-    expect(poolQueryMock).toHaveBeenCalledTimes(1);
-    expect(String(poolQueryMock.mock.calls[0][0])).toContain("INSERT INTO auth.users");
-    expect(profileUpsertMock).toHaveBeenCalledTimes(1);
-    expect(userRolesUpsertMock).toHaveBeenCalledTimes(1);
-    expect(referralsInsertMock).toHaveBeenCalledTimes(1);
-    // Компенсация (deleteUser) не нужна — GoTrue пользователя и не было
-    expect(deleteUserMock).not.toHaveBeenCalled();
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({
+      error: "Сервис регистрации временно недоступен. Попробуйте позже.",
+    });
+    expect(poolQueryMock).not.toHaveBeenCalled();
+    expect(profileUpsertMock).not.toHaveBeenCalled();
+    expect(userRolesUpsertMock).not.toHaveBeenCalled();
+    expect(resendMock).not.toHaveBeenCalled();
   });
 
-  it("development + createUser fail → тот же fallback: auth.users стаб, profiles создан, 201", async () => {
+  it("development тоже не создаёт локальную auth.users запись при отказе GoTrue", async () => {
     createUserMock.mockResolvedValue({
       data: { user: null },
       error: { message: "501 LOCAL_AUTH_DISABLED" },
@@ -211,20 +200,12 @@ describe("POST /api/auth/register — единый fallback при недост�
 
     const res = await withNodeEnv("development", () => POST(makePost(VALID_BODY)));
 
-    expect(res.status).toBe(201);
-    const json = await res.json();
-    expect(json.user.email).toBe("e2e-failclosed@example.com");
-    expect(json.accessToken).toBe("access-token-stub");
-    expect(json.refreshToken).toBe("refresh-token-stub");
-
-    // Fallback-стаб: прямая строка auth.users через pg-пул (FK для profiles)
-    expect(poolQueryMock).toHaveBeenCalledTimes(1);
-    expect(String(poolQueryMock.mock.calls[0][0])).toContain("INSERT INTO auth.users");
-    expect(profileUpsertMock).toHaveBeenCalledTimes(1);
-    expect(userRolesUpsertMock).toHaveBeenCalledTimes(1);
+    expect(res.status).toBe(503);
+    expect(poolQueryMock).not.toHaveBeenCalled();
+    expect(profileUpsertMock).not.toHaveBeenCalled();
   });
 
-  it("production + GoTrue здоров (createUser ok) → 201 штатно: fallback только по факту authErr, pg-пул не используется", async () => {
+  it("GoTrue создал пользователя → письмо отправлено, сессия не выдана", async () => {
     createUserMock.mockResolvedValue({
       data: { user: { id: "00000000-0000-4000-8000-00000000000a" } },
       error: null,
@@ -232,21 +213,23 @@ describe("POST /api/auth/register — единый fallback при недост�
 
     const res = await withNodeEnv("production", () => POST(makePost(VALID_BODY)));
 
-    expect(res.status).toBe(201);
-    const json = await res.json();
-    expect(json.user.id).toBe("00000000-0000-4000-8000-00000000000a");
-
-    // Прод-путь: dev-стаб недостижим даже мысленно, профиль создан штатно
-    expect(poolQueryMock).not.toHaveBeenCalled();
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({
+      confirmationRequired: true,
+      email: "e2e-failclosed@example.com",
+    });
+    expect(resendMock).toHaveBeenCalledWith(expect.objectContaining({
+      type: "signup",
+      email: "e2e-failclosed@example.com",
+    }));
     expect(profileUpsertMock).toHaveBeenCalledTimes(1);
-    expect(profileUpsertMock.mock.calls[0][1]).toEqual({ onConflict: "id" });
     expect(userRolesUpsertMock).toHaveBeenCalledTimes(1);
+    expect(createAccessTokenMock).not.toHaveBeenCalled();
+    expect(createRefreshTokenMock).not.toHaveBeenCalled();
+    expect(poolQueryMock).not.toHaveBeenCalled();
   });
 
-  it("GoTrue: «User already registered» (422) → 409, fallback НЕ выполняется (нет стаба и профиля)", async () => {
-    // Email есть в auth.users, но отсутствует в profiles (профиль удалён вручную).
-    // Раньше этот случай проваливался в fallback и давал бесполезный 500
-    // «Ошибка при создании профиля» (стаб бился по UNIQUE(email), upsert — по FK).
+  it("GoTrue: «User already registered» → 409, повторный профиль не создаётся", async () => {
     createUserMock.mockResolvedValue({
       data: { user: null },
       error: { message: "User already registered", status: 422 },
@@ -255,26 +238,26 @@ describe("POST /api/auth/register — единый fallback при недост�
     const res = await withNodeEnv("production", () => POST(makePost(VALID_BODY)));
 
     expect(res.status).toBe(409);
-    const json = await res.json();
-    expect(json.error).toBe("Email уже зарегистрирован");
-    // Fallback не выполняется: ни стаб auth.users, ни профиль, ни роль
+    expect(await res.json()).toMatchObject({ error: "Email уже зарегистрирован" });
     expect(poolQueryMock).not.toHaveBeenCalled();
     expect(profileUpsertMock).not.toHaveBeenCalled();
     expect(userRolesUpsertMock).not.toHaveBeenCalled();
-    expect(referralsInsertMock).not.toHaveBeenCalled();
+    expect(resendMock).not.toHaveBeenCalled();
   });
 
-  it("GoTrue: user_already_exists (code) → 409 и по коду ошибки, не только по 422", async () => {
+  it("ошибка SMTP/GoTrue resend → пользователь не получает app-сессию и созданные записи компенсируются", async () => {
     createUserMock.mockResolvedValue({
-      data: { user: null },
-      error: { message: "duplicate", code: "user_already_exists", status: 400 },
+      data: { user: { id: "00000000-0000-4000-8000-00000000000c" } },
+      error: null,
     });
+    resendMock.mockResolvedValue({ data: null, error: { message: "SMTP unavailable" } });
 
     const res = await withNodeEnv("production", () => POST(makePost(VALID_BODY)));
 
-    expect(res.status).toBe(409);
-    expect(poolQueryMock).not.toHaveBeenCalled();
-    expect(profileUpsertMock).not.toHaveBeenCalled();
+    expect(res.status).toBe(503);
+    expect(createAccessTokenMock).not.toHaveBeenCalled();
+    expect(createRefreshTokenMock).not.toHaveBeenCalled();
+    expect(deleteUserMock).toHaveBeenCalledWith("00000000-0000-4000-8000-00000000000c");
   });
 
   it("невалидный формат email → 400 до обращений к БД/GoTrue", async () => {
@@ -283,8 +266,6 @@ describe("POST /api/auth/register — единый fallback при недост�
     );
 
     expect(res.status).toBe(400);
-    const json = await res.json();
-    expect(json.error).toBe("Некорректный формат email");
     expect(createUserMock).not.toHaveBeenCalled();
     expect(poolQueryMock).not.toHaveBeenCalled();
     expect(profileUpsertMock).not.toHaveBeenCalled();
@@ -306,8 +287,7 @@ describe("POST /api/auth/register — единый fallback при недост�
     const ok = await withNodeEnv("production", () =>
       POST(makePost({ ...VALID_BODY, email: "  spaced@example.com " }))
     );
-    expect(ok.status).toBe(201);
-    // emailLower нормализован: trim + lowercase
+    expect(ok.status).toBe(202);
     const createUserArg = createUserMock.mock.calls[0][0] as { email: string };
     expect(createUserArg.email).toBe("spaced@example.com");
   });

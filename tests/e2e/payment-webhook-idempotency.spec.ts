@@ -1,17 +1,13 @@
 /**
- * E2E интеграционный тест — идемпотентность payment webhook.
+ * E2E guard-тесты production payment webhook без боевых credentials.
  *
- * Сценарий: YooKassa может присылать webhook повторно (retry-on-failure).
- * Каждый retry должен быть обработан идемпотентно — без двойных начислений
- * бонусов и без повторной отправки email-уведомлений.
+ * Этот Playwright-набор НЕ имитирует подтверждённую оплату и не должен
+ * выдавать 404/500 за успешный платёж. Он проверяет fail-closed поведение:
+ * валидный, но не подтверждённый у провайдера event отклоняется (500),
+ * некорректный payload — 400, неизвестный заказ — 404.
  *
- * Тестирует:
- *   1. Первый webhook payment.succeeded → заказ переходит в escrow,
- *      бонусы начисляются, notification отправляется.
- *   2. Повторный webhook с тем же orderId и status → idempotent (200 OK),
- *      без дублирования side-effects.
- *   3. Невалидный payload (нет orderId) → 400 Bad Request.
- *   4. Подделка IP в production-режиме → 401 Unauthorized.
+ * Полный внутренний цикл pending → mock payment.succeeded → escrow и
+ * повторная доставка проверяются отдельным DB integration verify-скриптом.
  *
  * Запуск:
  *   npx playwright test tests/e2e/payment-webhook-idempotency.spec.ts --project=chromium
@@ -50,9 +46,9 @@ function makeWebhook(
   };
 }
 
-test.describe.serial('Payment webhook idempotency', () => {
+test.describe.serial('Payment webhook — production fail-closed guard', () => {
 
-  test('1. Первый webhook payment.succeeded → 200, заказ в эскроу', async ({ request }: { request: APIRequestContext }) => {
+  test('1. Непроверенный payment.succeeded без provider credentials → 500 fail-closed', async ({ request }: { request: APIRequestContext }) => {
     const body = makeWebhook('payment.succeeded', TEST_ORDER_ID, TEST_PAYMENT_ID);
 
     const response = await request.post('/api/payment/webhook', {
@@ -64,20 +60,14 @@ test.describe.serial('Payment webhook idempotency', () => {
       },
     });
 
-    // Webhook должен ответить успешно (или 404, если order не существует в тестовой БД —
-    // это валидный сценарий: тест не создаёт order, только проверяет идемпотентность).
-    // 401 — production-деплой: verifyWebhook требует IP из YooKassa-allowlist (P0/PAY-1),
-    // вебхук с тестового IP корректно ОТКЛОНЯЕТСЯ (security-контракт, не дефект).
-    const status = response.status();
-    expect([200, 401, 404, 500]).toContain(status);
-
-    if (status === 200) {
-      const json = await response.json();
-      expect(json).toHaveProperty('success', true);
-    }
+    // В CI запущен production standalone без YOOKASSA credentials:
+    // поддельное/непроверяемое событие обязано остаться вне escrow.
+    expect(response.status()).toBe(500);
+    const json = await response.json();
+    expect(json).toHaveProperty('error', 'Provider verification failed');
   });
 
-  test('2. Повторный webhook с тем же orderId → idempotent (200 OK)', async ({ request }: { request: APIRequestContext }) => {
+  test('2. Повторный непроверенный webhook также отклоняется (500)', async ({ request }: { request: APIRequestContext }) => {
     const body = makeWebhook('payment.succeeded', TEST_ORDER_ID, TEST_PAYMENT_ID);
 
     const response1 = await request.post('/api/payment/webhook', {
@@ -89,24 +79,9 @@ test.describe.serial('Payment webhook idempotency', () => {
       headers: { 'content-type': 'application/json', 'x-real-ip': '185.71.76.13' },
     });
 
-    // Оба запроса должны возвращать одинаковый статус (200 или 404)
-    expect(response1.status()).toBe(response2.status());
-
-    // Если 200 — второй запрос должен пометить idempotent: true
-    if (response1.status() === 200 && response2.status() === 200) {
-      const json1 = await response1.json();
-      const json2 = await response2.json();
-
-      // Первый вызов может вернуть success: true (новая обработка)
-      expect(json1).toHaveProperty('success', true);
-
-      // Второй вызов — idempotent: true (повторно не обрабатывался)
-      expect(json2).toHaveProperty('success', true);
-      // idempotent флаг может присутствовать, если платёж уже был в финальном статусе
-      if (json2.idempotent !== undefined) {
-        expect(json2.idempotent).toBe(true);
-      }
-    }
+    // Повторная доставка непроверенного события не должна менять состояние.
+    expect(response1.status()).toBe(500);
+    expect(response2.status()).toBe(500);
   });
 
   test('3. Невалидный payload (нет orderId) → 400 Bad Request', async ({ request }: { request: APIRequestContext }) => {
@@ -157,10 +132,10 @@ test.describe.serial('Payment webhook idempotency', () => {
       headers: { 'content-type': 'application/json', 'x-real-ip': '185.71.76.13' },
     });
 
-    expect([400, 500]).toContain(response.status());
+    expect(response.status()).toBe(400);
   });
 
-  test('7. Webhook payment.canceled → 200 (обработан)', async ({ request }: { request: APIRequestContext }) => {
+  test('7. Непроверенный payment.canceled без credentials → 500', async ({ request }: { request: APIRequestContext }) => {
     const orderId = randomUUID();
     const paymentId = `e2e-cancel-p-${Date.now()}`;
 
@@ -171,13 +146,10 @@ test.describe.serial('Payment webhook idempotency', () => {
       headers: { 'content-type': 'application/json', 'x-real-ip': '185.71.76.13' },
     });
 
-    // 200 (OK) или 404 (если order не существует) — оба валидны. 500 —
-    // production-сервер (standalone, NODE_ENV=production) при ненастроенном
-    // YooKassa: fail-closed сверка (RELEASE-02 §5), YooKassa повторит доставку.
-    expect([200, 404, 500]).toContain(response.status());
+    expect(response.status()).toBe(500);
   });
 
-  test('8. Webhook refund.succeeded → 200 (обработан)', async ({ request }: { request: APIRequestContext }) => {
+  test('8. Непроверенный refund.succeeded без credentials → 500', async ({ request }: { request: APIRequestContext }) => {
     const orderId = randomUUID();
     const paymentId = `e2e-refund-p-${Date.now()}`;
 
@@ -188,13 +160,11 @@ test.describe.serial('Payment webhook idempotency', () => {
       headers: { 'content-type': 'application/json', 'x-real-ip': '185.71.76.13' },
     });
 
-    // 200 (OK) или 404 (если order не существует). 500 — production-сервер
-    // (standalone, NODE_ENV=production) при ненастроенном YooKassa:
-    // fail-closed сверка refund с провайдером (RELEASE-02 §5, CB-CI-11).
-    expect([200, 404, 500]).toContain(response.status());
+    // Refund не подтверждён у провайдера — fail-closed.
+    expect(response.status()).toBe(500);
   });
 
-  test('9. Unknown event → 200 OK (логируется, не падает)', async ({ request }: { request: APIRequestContext }) => {
+  test('9. Неизвестное событие для отсутствующего заказа → 404', async ({ request }: { request: APIRequestContext }) => {
     const orderId = randomUUID();
     const paymentId = `e2e-unknown-p-${Date.now()}`;
 
@@ -205,8 +175,7 @@ test.describe.serial('Payment webhook idempotency', () => {
       headers: { 'content-type': 'application/json', 'x-real-ip': '185.71.76.13' },
     });
 
-    // Unknown event должен просто логироваться — возвращаем 200 success.
-    expect([200, 404]).toContain(response.status());
+    expect(response.status()).toBe(404);
   });
 
   test('10. Повторные webhook для отсутствующего заказа отклоняются одинаково', async ({ request }: { request: APIRequestContext }) => {
@@ -223,14 +192,8 @@ test.describe.serial('Payment webhook idempotency', () => {
       statuses.push(response.status());
     }
 
-    // v4.9 (CB-CI-11): инвариант теста — повторные доставки для отсутствующего
-    // заказа ОТКЛОНЯЮТСЯ ОДИНАКОВО, без фиктивной обработки. Допустимые исходы
-    // (каждый консистентен по всем трём попыткам):
-    //   [404x3] — шлюз настроен, сверка прошла, заказ не найден;
-    //   [200x3] + skipped — dev-режим без кредов (сверка пропущена);
-    //   [500x3] — production fail-closed при ненастроенном шлюзе (RELEASE-02 §5).
-    expect(new Set(statuses).size, `повторные webhook должны отклоняться одинаково, получено: ${statuses.join(',')}`).toBe(1);
-    expect([404, 200, 500]).toContain(statuses[0]);
+    // Production без подтверждения провайдера отклоняет все три доставки.
+    expect(statuses).toEqual([500, 500, 500]);
   });
 
   test('11. GET /api/payment/webhook → 200 status ok', async ({ request }: { request: APIRequestContext }) => {
@@ -267,21 +230,11 @@ test.describe('Payment webhook — edge cases', () => {
       headers: { 'content-type': 'application/json', 'x-real-ip': '185.71.76.13' },
     });
 
-    // Все запросы должны завершиться успешно (или с 404 если order не существует).
-    // 401 — production-деплой: IP не из YooKassa-allowlist (см. verifyWebhook).
-    // 500 — production-сервер (standalone) при ненастроенном YooKassa:
-    // fail-closed сверка события с провайдером (RELEASE-02 §5).
-    const webhookOk = [200, 401, 404, 500];
-    expect(webhookOk).toContain(r1.status());
-    expect(webhookOk).toContain(r2.status());
-    expect(webhookOk).toContain(r3.status());
+    // В production без провайдера все три события должны быть отклонены.
+    expect(r1.status()).toBe(500);
+    expect(r2.status()).toBe(500);
+    expect(r3.status()).toBe(500);
 
-    // Если r2 вернул 200 и r3 тоже — r3 должен быть idempotent: true
-    if (r2.status() === 200 && r3.status() === 200) {
-      const j3 = await r3.json();
-      if (j3.idempotent !== undefined) {
-        expect(j3.idempotent).toBe(true);
-      }
-    }
+
   });
 });

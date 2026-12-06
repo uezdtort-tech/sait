@@ -46,20 +46,14 @@ export const testPhone = `+7999${randomUUID().replace(/\D/g, '').padEnd(7, '0').
 const testPassword = 'TestPassword123!'
 const testName = 'E2E Test User'
 
-test.describe('Integration: full auth flow (порядок: register → login → refresh)', () => {
-  // Решение владельца 2026-10-17: register-лимит возвращён к исходным 3/час,
-  // а реальная регистрация здесь жёстко падает на 429 (см. классификацию ниже).
-  // Выделен собственный симулированный клиентский IP — прогон детерминирован
-  // и не зависит от register-попыток других спеков. x-real-ip — доверенный
-  // канал reverse-proxy (extractIp, src/lib/anti-fraud.ts); в production
-  // значение перезаписывает Caddy, подделка исключена (docs/DNS_SETUP.md).
+test.describe('Integration: auth fail-closed when GoTrue is not provisioned', () => {
+  // CI uses embedded business PostgreSQL and the local /auth/v1 501 shim.
+  // This suite verifies that the application refuses local-only sessions.
+  // A separate staging acceptance run with the real Supabase stack must cover
+  // signup email delivery, link verification and successful sign-in.
   test.use({ extraHTTPHeaders: { 'x-real-ip': '10.20.0.22' } })
 
-  let accessToken: string | null = null
-  let refreshToken: string | null = null
-  let userId: string | null = null
-
-  test('1. Register → creates user + returns tokens', async ({ request }) => {
+  test('1. Register without GoTrue → 503 and no app session', async ({ request }) => {
     const response = await request.post('/api/auth/register', {
       data: {
         email: uniqueEmail,
@@ -73,141 +67,35 @@ test.describe('Integration: full auth flow (порядок: register → login �
         consentMarketing: false,
       },
     })
-    const body = await response.json().catch(() => null as { error?: string; details?: string; retryAfter?: number } | null)
-
-    if (response.status() !== 201) {
-      // Классификация ПО ТЕЛУ ОТВЕТА (не догадкой по «409 = email»):
-      //   409 + «Телефон…» → PHONE_TAKEN; 409 + «Email…» → EMAIL_TAKEN;
-      //   прочее — честная метка причины. Фикстуры прогона уникальны, поэтому
-      //   конфликт возможен только с данными ДРУГОГО прогона/источника —
-      //   это дефект изоляции: тест ПАДАЕТ (skip запрещён, TZ §8.2).
-      const reason = (body && (body.error || body.details)) || '(тело ответа без поля error)'
-      const kind =
-        response.status() === 409
-          ? /телефон/i.test(reason)
-            ? 'PHONE_TAKEN'
-            : /email/i.test(reason)
-              ? 'EMAIL_TAKEN'
-              : 'CONFLICT_UNKNOWN_REASON'
-          : response.status() === 429
-            ? 'RATE_LIMITED(anti-fraud)'
-            : response.status() === 500
-              ? 'SERVER_ERROR(dev-режим регистрация должна работать — см. TALLY.md «Режимы»)'
-              : 'UNEXPECTED_STATUS'
-      throw new Error(
-        `Register → ${response.status()} (${kind}): ${reason} | run=${E2E_RUN_ID}. ` +
-          `Фикстуры этого прогона уникальны; конфликт означает коллизию с чужими данными, ` +
-          `выжженное окно антифрода или отказ БД — прогон падает, а не пропускается.`,
-      )
-    }
-
-    expect(body?.user).toBeDefined()
-    expect(body?.accessToken).toBeDefined()
-    expect(body?.refreshToken).toBeDefined()
-    accessToken = body!.accessToken
-    refreshToken = body!.refreshToken
-    userId = body!.user.id
+    expect(response.status(), 'registration must fail closed when GoTrue is unavailable').toBe(503)
+    const body = await response.json()
+    expect(body.confirmationRequired).not.toBe(true)
+    expect(body.accessToken).toBeUndefined()
+    expect(body.refreshToken).toBeUndefined()
   })
 
-  test('2. Login → returns tokens', async ({ request }) => {
-    // v4.9 (CB-CI-9): в CI fullyParallel=true × 4 воркера — порядок 1→2 не
-    // гарантирован: login мог дойти до сервера ДО коммита register шага 1
-    // (гонка давала 401 при рабочем контракте). Тест самодостаточен:
-    // регистрирует СВОЕГО пользователя (уникальные email/phone + собственный
-    // симулированный IP 10.20.0.24 — register-лимит 3/час на x-real-ip) и
-    // логинится им. Порядок исполнения больше не влияет на результат.
-    const loginEmail = `e2e-login-${E2E_RUN_ID}@e2e.test`
-    const loginPhone = `+7999${randomUUID().replace(/\D/g, '').padEnd(7, '0').slice(0, 7)}`
-
-    const reg = await request.post('/api/auth/register', {
-      data: {
-        email: loginEmail,
-        password: testPassword,
-        name: testName,
-        phone: loginPhone,
-        role: 'CUSTOMER',
-        consentPd: true,
-        consentTerms: true,
-        consentOffer: true,
-        consentMarketing: false,
-      },
-      headers: { 'x-real-ip': '10.20.0.24' },
-    })
-    expect(
-      reg.status(),
-      `register для login-шага обязан вернуть 201 (got ${reg.status()})`,
-    ).toBe(201)
-
+  test('2. Login without valid E2E demo credential → no app session without GoTrue', async ({ request }) => {
+    // The E2E demo adapter intentionally accepts the allowlisted demo password
+    // in this CI job. A non-allowlisted credential must still fail closed when
+    // GoTrue is unavailable; this verifies the adapter does not widen access.
     const response = await request.post('/api/auth/login', {
-      data: { email: loginEmail, password: testPassword },
+      data: { email: 'admin@demo.ru', password: 'NotTheDemoPassword123!' },
     })
-    // Контракт: сразу после успешной регистрации теми же учётными данными
-    // логин ОБЯЗАН вернуть 200. 401 здесь — провал регистрации (шаг 1) или
-    // потеря записи между шагами — честное падение, не skip.
-    expect(response.status(), 'login после успешной register обязан вернуть 200').toBe(200)
-    const json = await response.json()
-    expect(json.user).toBeDefined()
-    expect(json.accessToken).toBeDefined()
-    accessToken = json.accessToken
-    refreshToken = json.refreshToken
-    userId = json.user.id
+    expect([401, 403, 503]).toContain(response.status())
+    const body = await response.json()
+    expect(body.accessToken).toBeUndefined()
+    expect(body.refreshToken).toBeUndefined()
+    expect(body.user).toBeUndefined()
   })
 
-  test('3. Refresh token → new access token', async ({ request }) => {
-    // v4.9 (CB-CI-9): в CI playwright.config полностью параллелен
-    // (fullyParallel=true, workers=4) — порядок 1→2→3 НЕ гарантирован, и тест 3
-    // стартовал раньше шагов 1–2 (гонка давала ложный фейл guard'а «refresh
-    // отсутствует» при полностью рабочем контракте). Тест самодостаточен:
-    // собственные уникальные фикстуры (E2E_RUN_ID + суффикс), register+login,
-    // и только затем проверка refresh-контракта. Порядок исполнения больше не
-    // влияет на результат (изоляция прогонов, TZ v4.0 §8.2).
-    const refreshEmail = `e2e-refresh-${E2E_RUN_ID}@e2e.test`
-    const refreshPhone = `+7999${randomUUID().replace(/\D/g, '').padEnd(7, '0').slice(0, 7)}`
-
-    // v4.9 (CB-CI-9): собственный симулированный IP — антифрод-register-лимит
-    // 3/час действует на x-real-ip (extractIp); общий с шагом 1 IP при параллельных
-    // прогонах/ретраях выжигает окно (429) и ломает независимость теста.
-    const reg = await request.post('/api/auth/register', {
-      data: {
-        email: refreshEmail,
-        password: testPassword,
-        name: testName,
-        phone: refreshPhone,
-        role: 'CUSTOMER',
-        consentPd: true,
-        consentTerms: true,
-        consentOffer: true,
-        consentMarketing: false,
-      },
-      headers: { 'x-real-ip': '10.20.0.23' },
-    })
-    expect(reg.status(), 'register для refresh-шага обязан вернуть 201').toBe(201)
-    const regBody = await reg.json().catch(() => null)
-
-    const login = await request.post('/api/auth/login', {
-      data: { email: refreshEmail, password: testPassword },
-    })
-    // Контракт: сразу после успешной регистрации теми же учётными данными
-    // логин ОБЯЗАН вернуть 200 (см. шаг 2).
-    expect(login.status(), 'login после успешной register обязан вернуть 200').toBe(200)
-    const loginBody = await login.json().catch(() => null)
-
-    // Гард от каскадного skip: нет refresh-токена = register/login не выдали
-    // токены — это ПРОВАЛ контракта, падаем с точной диагностикой.
-    const freshRefresh = loginBody?.refreshToken ?? regBody?.refreshToken
-    expect(freshRefresh, 'refresh-токен отсутствует: register/login не выдали refresh').toBeTruthy()
-
-    const response = await request.post('/api/auth/refresh', {
-      data: { refreshToken: freshRefresh },
-    })
-    // Свежевыпущенный refresh-токен обязан приниматься: ровно 200.
-    expect(response.status(), 'свежий refresh-токен обязан давать 200').toBe(200)
-    const json = await response.json()
-    expect(json.accessToken).toBeDefined()
-    accessToken = json.accessToken
+  test('3. Refresh without a GoTrue-backed session → rejected', async ({ request }) => {
+    const response = await request.post('/api/auth/refresh', { data: {} })
+    expect([400, 401]).toContain(response.status())
+    const body = await response.json()
+    expect(body.accessToken).toBeUndefined()
   })
 
-  test('4. 2FA setup → returns QR code', async ({ request }) => {
+  test('4. 2FA setup without a session → rejected', async ({ request }) => {
     // Этот шаг — негативный CSRF-тест: он НЕ зависит от успеха регистрации
     // (проверяется гейт middleware, а не сессия), поэтому каскадная
     // предпосылка «есть access token» удалена — раньше она давала

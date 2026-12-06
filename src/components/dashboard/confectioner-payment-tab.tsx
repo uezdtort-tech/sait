@@ -40,6 +40,7 @@ import {
 } from "@/lib/finance";
 import type { InstallmentPlan } from "@/lib/types";
 import { toast } from "sonner";
+import { ConfectionerDirectPaymentSettings } from "@/components/dashboard/confectioner-direct-payment-settings";
 
 export function ConfectionerPaymentTab({
   confectionerId,
@@ -52,13 +53,14 @@ export function ConfectionerPaymentTab({
 
   if (!confectioner?.paymentSettings) {
     return (
-      <Card className="p-8 text-center">
-        <CreditCard className="h-10 w-10 mx-auto mb-3 text-muted-foreground" />
-        <h3 className="font-semibold mb-1">Настройки оплаты не найдены</h3>
-        <p className="text-sm text-muted-foreground">
-          Обратитесь в поддержку для активации платёжного модуля
-        </p>
-      </Card>
+      <div className="space-y-4">
+        <ConfectionerDirectPaymentSettings />
+        <Card className="p-8 text-center">
+          <CreditCard className="h-10 w-10 mx-auto mb-3 text-muted-foreground" />
+          <h3 className="font-semibold mb-1">Настройки рассрочки не найдены</h3>
+          <p className="text-sm text-muted-foreground">Прямые способы оплаты можно настроить выше.</p>
+        </Card>
+      </div>
     );
   }
 
@@ -67,6 +69,7 @@ export function ConfectionerPaymentTab({
 
   return (
     <div className="space-y-4">
+      <ConfectionerDirectPaymentSettings />
       <div className="flex items-center justify-between">
         <div>
           <h1 className="font-display text-2xl font-bold flex items-center gap-2">
