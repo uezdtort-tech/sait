@@ -74,6 +74,11 @@ export default function DashboardPage(): React.JSX.Element {
       setAuthModalOpen(true);
       return;
     }
+    // SupabaseAuthSync восстанавливает httpOnly app-сессию асинхронно.
+    // Если первый рендер успел открыть login modal до завершения sync,
+    // закрываем его при появлении авторизованного пользователя, иначе
+    // модалка повторно перекрывает уже открытый кабинет.
+    if (authModalOpen) setAuthModalOpen(false);
     const userChanged = lastUserIdRef.current !== user.id;
     lastUserIdRef.current = user.id;
     // Если view не дашборд ИЛИ пользователь сменился — выставляем по роли.
