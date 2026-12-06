@@ -26,48 +26,18 @@ export async function POST(
     return NextResponse.json({ error: "Эта оплата уже обработана" }, { status: 409 });
   }
 
-  // Действие кондитера фиксирует его заявление о получении денег.
-  // Оно намеренно НЕ переводит платёж в escrow и не считается банковской сверкой.
-  const now = new Date().toISOString();
-  const { data: updated, error: updateError } = await supabaseAdmin
-    .from("direct_payment_confirmations")
-    .update({ status: "confirmed_by_confectioner", confirmed_at: now })
-    .eq("id", id)
-    .eq("confectioner_id", user.id)
-    .eq("status", "awaiting_confectioner")
-    .select("id")
-    .maybeSingle();
-  if (updateError || !updated) return NextResponse.json({ error: "Не удалось подтвердить получение оплаты" }, { status: 409 });
-
-  const { error: paymentError } = await supabaseAdmin
-    .from("payments")
-    .update({
-      status: "succeeded",
-      metadata: {
-        direct_method: "confectioner_confirmed",
-        confirmation_source: "confectioner_statement",
-        confirmed_at: now,
-        bank_transaction_verified: false,
-      },
-    })
-    .eq("id", record.payment_id)
-    .eq("status", "pending");
-  if (paymentError) {
-    await supabaseAdmin.from("direct_payment_confirmations")
-      .update({ status: "awaiting_confectioner", confirmed_at: null }).eq("id", id);
-    return NextResponse.json({ error: "Не удалось обновить платёжную запись" }, { status: 503 });
-  }
-
-  const { error: orderError } = await supabaseAdmin
-    .from("orders")
-    .update({ payment_status: "succeeded" })
-    .eq("id", record.order_id);
-  if (orderError) return NextResponse.json({ error: "Оплата зафиксирована, но статус заказа требует сверки" }, { status: 503 });
-
-  return NextResponse.json({
-    ok: true,
-    paymentStatus: "succeeded",
-    confirmation: "confirmed_by_confectioner",
-    bankTransactionVerified: false,
+  // RPC выполняет все переходы в одной транзакции и блокирует повторное подтверждение.
+  const { data: result, error } = await supabaseAdmin.rpc("confirm_direct_payment", {
+    p_confirmation_id: id,
+    p_confectioner_id: user.id,
   });
+  if (error) {
+    console.error("[direct-payment/confirm] atomic confirmation failed:", error.message);
+    return NextResponse.json({ error: "Не удалось подтвердить получение оплаты" }, { status: 503 });
+  }
+  if (!result?.ok) {
+    const status = result?.reason === "forbidden" ? 403 : result?.reason === "not_found" ? 404 : 409;
+    return NextResponse.json({ error: "Оплата уже обработана или недоступна", reason: result?.reason }, { status });
+  }
+  return NextResponse.json(result);
 }
