@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef } from "react";
 import { useAppStore } from "@/lib/store";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,8 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Loader2 } from "lucide-react";
+import { csrfFetch } from "@/lib/api-client";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
 } from "@/components/ui/dialog";
@@ -51,6 +53,40 @@ export function ConfectionerPortfolioTab({ confectionerId, confectionerName, cit
   const [showForm, setShowForm] = useState(false);
   const [editingWork, setEditingWork] = useState<ConfectionerWork | null>(null);
   const [filter, setFilter] = useState<"all" | "published" | "draft" | "featured">("all");
+
+  // Загрузка фото работы в Supabase Storage (POST /api/upload → bucket media,
+  // файл пишется в проект upload/storage/media/portfolio/)
+  const uploadInputRef = useRef<HTMLInputElement>(null);
+  const [uploadTargetIdx, setUploadTargetIdx] = useState<number | null>(null);
+  const [uploadingIdx, setUploadingIdx] = useState<number | null>(null);
+  async function uploadWorkImage(file: File, idx: number) {
+    if (file.size > 10 * 1024 * 1024) {
+      toast.error("Файл больше 10 МБ");
+      return;
+    }
+    setUploadingIdx(idx);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("category", "portfolio");
+      fd.append("ownerType", "confectioner");
+      const res = await csrfFetch("/api/upload", { method: "POST", body: fd });
+      const data = (await res.json().catch(() => null)) as { url?: string; message?: string } | null;
+      if (!res.ok || !data?.url) {
+        toast.error(data?.message || "Не удалось загрузить изображение");
+        return;
+      }
+      const images = [...form.images];
+      images[idx] = data.url;
+      setForm((f) => ({ ...f, images }));
+      toast.success("Фото загружено в Supabase Storage");
+    } catch {
+      toast.error("Ошибка сети — попробуйте ещё раз");
+    } finally {
+      setUploadingIdx(null);
+      setUploadTargetIdx(null);
+    }
+  }
 
   // Форма
   const [form, setForm] = useState({
@@ -379,9 +415,22 @@ export function ConfectionerPortfolioTab({ confectionerId, confectionerName, cit
               />
             </div>
 
-            {/* Изображения */}
+            {/* Изображения: загрузка в проект через Supabase Storage (/api/upload,
+                bucket media → upload/storage/, файлы хранятся в проекте) + URL */}
             <div>
-              <Label>Изображения (URL) *</Label>
+              <Label>Изображения *</Label>
+              <input
+                ref={uploadInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="hidden"
+                aria-label="Загрузить изображение работы"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (f && uploadTargetIdx !== null) void uploadWorkImage(f, uploadTargetIdx);
+                }}
+              />
               <div className="space-y-1.5">
                 {form.images.map((img, i) => (
                   <div key={i} className="flex gap-2">
@@ -392,9 +441,26 @@ export function ConfectionerPortfolioTab({ confectionerId, confectionerName, cit
                         images[i] = e.target.value;
                         setForm({ ...form, images });
                       }}
-                      placeholder="https://..."
+                      placeholder="https://… или загрузите файл"
                       className="flex-1"
                     />
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="outline"
+                      disabled={uploadingIdx !== null}
+                      title="Загрузить фото в Supabase Storage"
+                      onClick={() => {
+                        setUploadTargetIdx(i);
+                        uploadInputRef.current?.click();
+                      }}
+                    >
+                      {uploadingIdx === i ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Upload className="h-3.5 w-3.5" />
+                      )}
+                    </Button>
                     {form.images.length > 1 && (
                       <Button
                         type="button"
@@ -417,7 +483,9 @@ export function ConfectionerPortfolioTab({ confectionerId, confectionerName, cit
                 </Button>
               </div>
               <p className="text-xs text-muted-foreground mt-1">
-                Первое изображение будет главным. Максимум 8 фото.
+                Загрузите файл (JPEG/PNG/WebP до 10 МБ) — он сохранится в хранилище
+                Supabase Storage проекта, или вставьте внешний URL. Первое изображение —
+                главное. Максимум 8 фото.
               </p>
             </div>
 

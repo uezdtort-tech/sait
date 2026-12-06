@@ -402,6 +402,333 @@
   --shadow-pop: 0 4px 8px oklch(0 0 0 / 0.40), 0 20px 44px oklch(0 0 0 / 0.50);
 }
 
+/* ============================================================================
+   MULTI-THEME — 5 дополнительных цветовых схем (указание владельца, 2026-12)
+   ============================================================================
+   Режимы (light/dark/system) переключает next-themes (.dark-класс).
+   Схемы — атрибут data-theme на <html>: default (вишня) | ruby | honey |
+   mint | lavender | cocoa. Каждая схема переопределяет палитру, радиусы,
+   тени и шрифт заголовков. Блок идёт ПОСЛЕ :root и .dark, чтобы побеждать
+   по каскаду (одинаковая специфичность — поздний выигрывает).
+
+   Карта схем:
+     ruby     — гранатово-рубиновый акцент, розовый крем, строгая антиква (italic), чёткие грани
+     honey    — янтарно-медовый акцент, тёплый беж, рукописные заголовки (Neucha), крупные радиусы
+     mint     — мятно-зелёный акцент, свежий светлый фон, гротеск-заголовки (Geist), плоские тени
+     lavender — сливово-лавандовый акцент, розовый крем, антиква normal, округлые формы
+     cocoa    — шоколадно-какаовый акцент, латте-фон, антиква italic, плотные тёплые тени */
+
+/* ---------- РУБИН ---------- */
+html[data-theme="ruby"] {
+  --radius: 0.625rem;
+  --background: oklch(0.982 0.012 30);
+  --foreground: oklch(0.235 0.02 30);
+  --card: oklch(0.995 0.004 30);
+  --card-foreground: oklch(0.235 0.02 30);
+  --popover: oklch(0.995 0.004 30);
+  --popover-foreground: oklch(0.235 0.02 30);
+  --primary: oklch(0.45 0.19 22);
+  --primary-foreground: oklch(0.99 0.005 30);
+  --secondary: oklch(0.945 0.02 30);
+  --secondary-foreground: oklch(0.30 0.05 30);
+  --muted: oklch(0.95 0.014 30);
+  --muted-foreground: oklch(0.47 0.03 40);
+  --accent: oklch(0.93 0.035 30);
+  --accent-foreground: oklch(0.32 0.08 30);
+  --border: oklch(0.895 0.02 30);
+  --input: oklch(0.915 0.02 30);
+  --ring: oklch(0.50 0.16 22);
+  --chart-1: oklch(0.48 0.19 22);
+  --chart-2: oklch(0.62 0.17 45);
+  --chart-3: oklch(0.60 0.10 145);
+  --chart-4: oklch(0.76 0.13 60);
+  --chart-5: oklch(0.52 0.12 305);
+  --sidebar: oklch(0.965 0.014 30);
+  --sidebar-foreground: oklch(0.235 0.02 30);
+  --sidebar-primary: oklch(0.45 0.19 22);
+  --sidebar-primary-foreground: oklch(0.99 0.005 30);
+  --sidebar-accent: oklch(0.93 0.035 30);
+  --sidebar-accent-foreground: oklch(0.32 0.08 30);
+  --sidebar-border: oklch(0.895 0.02 30);
+  --sidebar-ring: oklch(0.50 0.16 22);
+  --heading-style: italic;
+  --shadow-soft: 0 1px 2px oklch(0.28 0.08 22 / 0.08), 0 4px 12px oklch(0.28 0.08 22 / 0.06);
+  --shadow-lift: 0 2px 4px oklch(0.28 0.08 22 / 0.10), 0 12px 28px oklch(0.28 0.08 22 / 0.12);
+  --shadow-pop: 0 4px 8px oklch(0.28 0.08 22 / 0.11), 0 20px 44px oklch(0.28 0.08 22 / 0.16);
+}
+html[data-theme="ruby"].dark {
+  --background: oklch(0.15 0.02 25);
+  --foreground: oklch(0.955 0.012 40);
+  --card: oklch(0.20 0.025 25);
+  --card-foreground: oklch(0.955 0.012 40);
+  --popover: oklch(0.21 0.025 25);
+  --popover-foreground: oklch(0.955 0.012 40);
+  --primary: oklch(0.67 0.19 22);
+  --primary-foreground: oklch(0.14 0.02 25);
+  --secondary: oklch(0.27 0.03 25);
+  --secondary-foreground: oklch(0.955 0.012 40);
+  --muted: oklch(0.25 0.022 25);
+  --muted-foreground: oklch(0.70 0.02 45);
+  --accent: oklch(0.35 0.05 25);
+  --accent-foreground: oklch(0.95 0.02 40);
+  --border: oklch(1 0 0 / 12%);
+  --input: oklch(1 0 0 / 16%);
+  --ring: oklch(0.62 0.17 22);
+  --sidebar: oklch(0.19 0.025 25);
+  --sidebar-primary: oklch(0.64 0.19 22);
+  --sidebar-ring: oklch(0.62 0.17 22);
+}
+
+/* ---------- МЁД ---------- */
+html[data-theme="honey"] {
+  --radius: 1.25rem;
+  --background: oklch(0.983 0.016 85);
+  --foreground: oklch(0.25 0.025 60);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.25 0.025 60);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.25 0.025 60);
+  --primary: oklch(0.62 0.14 70);
+  --primary-foreground: oklch(0.20 0.03 60);
+  --secondary: oklch(0.95 0.03 80);
+  --secondary-foreground: oklch(0.32 0.05 60);
+  --muted: oklch(0.955 0.018 80);
+  --muted-foreground: oklch(0.48 0.03 65);
+  --accent: oklch(0.935 0.045 85);
+  --accent-foreground: oklch(0.34 0.07 65);
+  --border: oklch(0.895 0.025 80);
+  --input: oklch(0.915 0.025 80);
+  --ring: oklch(0.66 0.13 70);
+  --chart-1: oklch(0.62 0.14 70);
+  --chart-2: oklch(0.70 0.14 45);
+  --chart-3: oklch(0.64 0.11 145);
+  --chart-4: oklch(0.78 0.14 85);
+  --chart-5: oklch(0.56 0.12 305);
+  --sidebar: oklch(0.965 0.02 85);
+  --sidebar-foreground: oklch(0.25 0.025 60);
+  --sidebar-primary: oklch(0.62 0.14 70);
+  --sidebar-primary-foreground: oklch(0.20 0.03 60);
+  --sidebar-accent: oklch(0.935 0.045 85);
+  --sidebar-accent-foreground: oklch(0.34 0.07 65);
+  --sidebar-border: oklch(0.895 0.025 80);
+  --sidebar-ring: oklch(0.66 0.13 70);
+  --shadow-soft: 0 1px 2px oklch(0.35 0.06 70 / 0.07), 0 6px 16px oklch(0.35 0.06 70 / 0.06);
+  --shadow-lift: 0 2px 5px oklch(0.35 0.06 70 / 0.08), 0 14px 32px oklch(0.35 0.06 70 / 0.11);
+  --shadow-pop: 0 4px 9px oklch(0.35 0.06 70 / 0.09), 0 22px 48px oklch(0.35 0.06 70 / 0.15);
+}
+/* Мёд — рукописные заголовки (Neucha вместо антиквы) */
+html[data-theme="honey"] body {
+  --font-display: var(--font-script);
+}
+html[data-theme="honey"].dark {
+  --background: oklch(0.17 0.02 65);
+  --foreground: oklch(0.955 0.014 80);
+  --card: oklch(0.22 0.025 65);
+  --card-foreground: oklch(0.955 0.014 80);
+  --popover: oklch(0.23 0.025 65);
+  --popover-foreground: oklch(0.955 0.014 80);
+  --primary: oklch(0.76 0.13 75);
+  --primary-foreground: oklch(0.17 0.02 65);
+  --secondary: oklch(0.29 0.03 65);
+  --secondary-foreground: oklch(0.955 0.014 80);
+  --muted: oklch(0.27 0.022 65);
+  --muted-foreground: oklch(0.71 0.02 70);
+  --accent: oklch(0.42 0.06 70);
+  --accent-foreground: oklch(0.96 0.02 80);
+  --border: oklch(1 0 0 / 12%);
+  --input: oklch(1 0 0 / 16%);
+  --ring: oklch(0.72 0.12 75);
+  --sidebar: oklch(0.21 0.025 65);
+  --sidebar-primary: oklch(0.73 0.13 75);
+  --sidebar-ring: oklch(0.72 0.12 75);
+}
+
+/* ---------- МЯТА ---------- */
+html[data-theme="mint"] {
+  --radius: 0.75rem;
+  --background: oklch(0.981 0.010 150);
+  --foreground: oklch(0.24 0.02 150);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.24 0.02 150);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.24 0.02 150);
+  --primary: oklch(0.50 0.12 155);
+  --primary-foreground: oklch(0.985 0.005 150);
+  --secondary: oklch(0.945 0.018 150);
+  --secondary-foreground: oklch(0.29 0.04 150);
+  --muted: oklch(0.95 0.012 150);
+  --muted-foreground: oklch(0.47 0.02 150);
+  --accent: oklch(0.925 0.03 150);
+  --accent-foreground: oklch(0.31 0.06 155);
+  --border: oklch(0.895 0.015 150);
+  --input: oklch(0.915 0.015 150);
+  --ring: oklch(0.55 0.11 155);
+  --chart-1: oklch(0.50 0.12 155);
+  --chart-2: oklch(0.68 0.12 100);
+  --chart-3: oklch(0.62 0.12 190);
+  --chart-4: oklch(0.76 0.14 150);
+  --chart-5: oklch(0.54 0.12 305);
+  --sidebar: oklch(0.962 0.012 150);
+  --sidebar-foreground: oklch(0.24 0.02 150);
+  --sidebar-primary: oklch(0.50 0.12 155);
+  --sidebar-primary-foreground: oklch(0.985 0.005 150);
+  --sidebar-accent: oklch(0.925 0.03 150);
+  --sidebar-accent-foreground: oklch(0.31 0.06 155);
+  --sidebar-border: oklch(0.895 0.015 150);
+  --sidebar-ring: oklch(0.55 0.11 155);
+  /* Мята — плоские тени (минимальная элевация) */
+  --shadow-soft: 0 1px 2px oklch(0.30 0.03 150 / 0.05);
+  --shadow-lift: 0 2px 5px oklch(0.30 0.03 150 / 0.07);
+  --shadow-pop: 0 3px 8px oklch(0.30 0.03 150 / 0.10);
+}
+/* Мята — гротеск-заголовки (Geist Sans вместо антиквы) */
+html[data-theme="mint"] body {
+  --font-display: var(--font-geist-sans);
+}
+html[data-theme="mint"].dark {
+  --background: oklch(0.155 0.015 150);
+  --foreground: oklch(0.955 0.010 150);
+  --card: oklch(0.21 0.02 150);
+  --card-foreground: oklch(0.955 0.010 150);
+  --popover: oklch(0.22 0.02 150);
+  --popover-foreground: oklch(0.955 0.010 150);
+  --primary: oklch(0.72 0.13 155);
+  --primary-foreground: oklch(0.16 0.02 150);
+  --secondary: oklch(0.28 0.02 150);
+  --secondary-foreground: oklch(0.955 0.010 150);
+  --muted: oklch(0.26 0.018 150);
+  --muted-foreground: oklch(0.70 0.015 150);
+  --accent: oklch(0.36 0.05 155);
+  --accent-foreground: oklch(0.95 0.02 150);
+  --border: oklch(1 0 0 / 12%);
+  --input: oklch(1 0 0 / 16%);
+  --ring: oklch(0.66 0.12 155);
+  --sidebar: oklch(0.20 0.02 150);
+  --sidebar-primary: oklch(0.68 0.13 155);
+  --sidebar-ring: oklch(0.66 0.12 155);
+}
+
+/* ---------- ЛАВАНДА ---------- */
+html[data-theme="lavender"] {
+  --radius: 1rem;
+  --background: oklch(0.985 0.010 330);
+  --foreground: oklch(0.24 0.02 330);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.24 0.02 330);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.24 0.02 330);
+  --primary: oklch(0.50 0.13 320);
+  --primary-foreground: oklch(0.985 0.005 330);
+  --secondary: oklch(0.945 0.02 330);
+  --secondary-foreground: oklch(0.30 0.04 330);
+  --muted: oklch(0.95 0.014 330);
+  --muted-foreground: oklch(0.48 0.02 335);
+  --accent: oklch(0.925 0.035 330);
+  --accent-foreground: oklch(0.33 0.07 320);
+  --border: oklch(0.895 0.018 330);
+  --input: oklch(0.915 0.018 330);
+  --ring: oklch(0.55 0.12 320);
+  --chart-1: oklch(0.50 0.13 320);
+  --chart-2: oklch(0.66 0.12 350);
+  --chart-3: oklch(0.63 0.10 200);
+  --chart-4: oklch(0.77 0.13 85);
+  --chart-5: oklch(0.56 0.13 270);
+  --sidebar: oklch(0.968 0.012 330);
+  --sidebar-foreground: oklch(0.24 0.02 330);
+  --sidebar-primary: oklch(0.50 0.13 320);
+  --sidebar-primary-foreground: oklch(0.985 0.005 330);
+  --sidebar-accent: oklch(0.925 0.035 330);
+  --sidebar-accent-foreground: oklch(0.33 0.07 320);
+  --sidebar-border: oklch(0.895 0.018 330);
+  --sidebar-ring: oklch(0.55 0.12 320);
+}
+html[data-theme="lavender"].dark {
+  --background: oklch(0.155 0.02 320);
+  --foreground: oklch(0.955 0.010 330);
+  --card: oklch(0.21 0.025 320);
+  --card-foreground: oklch(0.955 0.010 330);
+  --popover: oklch(0.22 0.025 320);
+  --popover-foreground: oklch(0.955 0.010 330);
+  --primary: oklch(0.70 0.13 320);
+  --primary-foreground: oklch(0.15 0.02 320);
+  --secondary: oklch(0.28 0.025 320);
+  --secondary-foreground: oklch(0.955 0.010 330);
+  --muted: oklch(0.26 0.02 320);
+  --muted-foreground: oklch(0.71 0.015 330);
+  --accent: oklch(0.36 0.05 320);
+  --accent-foreground: oklch(0.95 0.02 330);
+  --border: oklch(1 0 0 / 12%);
+  --input: oklch(1 0 0 / 16%);
+  --ring: oklch(0.64 0.12 320);
+  --sidebar: oklch(0.20 0.025 320);
+  --sidebar-primary: oklch(0.66 0.13 320);
+  --sidebar-ring: oklch(0.64 0.12 320);
+}
+
+/* ---------- КАКАО ---------- */
+html[data-theme="cocoa"] {
+  --radius: 1rem;
+  --background: oklch(0.972 0.014 60);
+  --foreground: oklch(0.24 0.02 50);
+  --card: oklch(0.995 0.006 60);
+  --card-foreground: oklch(0.24 0.02 50);
+  --popover: oklch(0.995 0.006 60);
+  --popover-foreground: oklch(0.24 0.02 50);
+  --primary: oklch(0.42 0.08 45);
+  --primary-foreground: oklch(0.97 0.008 60);
+  --secondary: oklch(0.94 0.02 60);
+  --secondary-foreground: oklch(0.31 0.04 50);
+  --muted: oklch(0.945 0.014 60);
+  --muted-foreground: oklch(0.48 0.02 55);
+  --accent: oklch(0.915 0.028 60);
+  --accent-foreground: oklch(0.33 0.05 50);
+  --border: oklch(0.88 0.018 60);
+  --input: oklch(0.90 0.018 60);
+  --ring: oklch(0.48 0.08 45);
+  --chart-1: oklch(0.42 0.08 45);
+  --chart-2: oklch(0.62 0.10 70);
+  --chart-3: oklch(0.62 0.10 145);
+  --chart-4: oklch(0.76 0.12 85);
+  --chart-5: oklch(0.52 0.10 305);
+  --sidebar: oklch(0.955 0.016 60);
+  --sidebar-foreground: oklch(0.24 0.02 50);
+  --sidebar-primary: oklch(0.42 0.08 45);
+  --sidebar-primary-foreground: oklch(0.97 0.008 60);
+  --sidebar-accent: oklch(0.915 0.028 60);
+  --sidebar-accent-foreground: oklch(0.33 0.05 50);
+  --sidebar-border: oklch(0.88 0.018 60);
+  --sidebar-ring: oklch(0.48 0.08 45);
+  --heading-style: italic;
+  --shadow-soft: 0 1px 2px oklch(0.30 0.03 50 / 0.09), 0 4px 14px oklch(0.30 0.03 50 / 0.07);
+  --shadow-lift: 0 2px 5px oklch(0.30 0.03 50 / 0.11), 0 14px 30px oklch(0.30 0.03 50 / 0.13);
+  --shadow-pop: 0 4px 9px oklch(0.30 0.03 50 / 0.12), 0 22px 46px oklch(0.30 0.03 50 / 0.18);
+}
+html[data-theme="cocoa"].dark {
+  --background: oklch(0.145 0.015 55);
+  --foreground: oklch(0.955 0.010 70);
+  --card: oklch(0.20 0.018 55);
+  --card-foreground: oklch(0.955 0.010 70);
+  --popover: oklch(0.21 0.018 55);
+  --popover-foreground: oklch(0.955 0.010 70);
+  --primary: oklch(0.73 0.09 60);
+  --primary-foreground: oklch(0.14 0.015 55);
+  --secondary: oklch(0.27 0.02 55);
+  --secondary-foreground: oklch(0.955 0.010 70);
+  --muted: oklch(0.25 0.016 55);
+  --muted-foreground: oklch(0.70 0.015 60);
+  --accent: oklch(0.34 0.04 55);
+  --accent-foreground: oklch(0.95 0.02 70);
+  --border: oklch(1 0 0 / 12%);
+  --input: oklch(1 0 0 / 16%);
+  --ring: oklch(0.68 0.09 60);
+  --sidebar: oklch(0.19 0.018 55);
+  --sidebar-primary: oklch(0.70 0.09 60);
+  --sidebar-ring: oklch(0.68 0.09 60);
+}
+
+/* Тема-зависимые утилиты: hover-рамка карточек берёт акцент активной схемы
+   (правило интегрировано в .card-hover ниже) */
+
 /* Hover-lift для интерактивных карточек: приподнять + тень + подсветить рамку */
 .card-hover {
   transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.35s;
@@ -410,10 +737,12 @@
 .card-hover:hover {
   transform: translateY(-3px);
   box-shadow: var(--shadow-lift);
-  border-color: oklch(0.47 0.17 14 / 0.30);
+  /* MULTI-THEME: рамка берёт акцент активной схемы (color-mix) вместо
+     захардкоженного вишнёвого oklch */
+  border-color: color-mix(in oklch, var(--primary) 30%, transparent);
 }
 .dark .card-hover:hover {
-  border-color: oklch(0.68 0.16 14 / 0.45);
+  border-color: color-mix(in oklch, var(--primary) 45%, transparent);
 }
 @media (prefers-reduced-motion: reduce) {
   .card-hover:hover {

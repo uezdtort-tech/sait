@@ -17,6 +17,7 @@
 
 import { useAppStore } from "@/lib/store";
 import { useCakeBuilderHistory } from "@/lib/use-cake-builder-history";
+import { ReferencePhotoUploader } from "@/components/cake-builder/reference-photo-uploader";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -338,6 +339,7 @@ export function CakeBuilderPage() {
         shape: cakeBuilder.shape,
         inscription: cakeBuilder.inscription,
         comment: cakeBuilder.comment,
+        reference_photo: cakeBuilder.referencePhotoUrl,
         city: cakeBuilder.city || "",
         delivery_date: cakeBuilder.deliveryDate,
         delivery_type: cakeBuilder.deliveryType || "delivery",
@@ -508,6 +510,7 @@ export function CakeBuilderPage() {
         quantity: cakeBuilder.quantity,
         inscription: cakeBuilder.inscription,
         comment: cakeBuilder.comment,
+        referencePhotoUrl: cakeBuilder.referencePhotoUrl,
       },
     });
     toast.success("Торт добавлен в корзину", {
@@ -1472,6 +1475,8 @@ export function CakeBuilderPage() {
         onInscriptionChange={(v) => updateCakeBuilder({ inscription: v })}
         comment={cakeBuilder.comment || ""}
         onCommentChange={(v) => updateCakeBuilder({ comment: v })}
+        referencePhotoUrl={cakeBuilder.referencePhotoUrl}
+        onReferencePhotoChange={(v) => updateCakeBuilder({ referencePhotoUrl: v ?? undefined })}
         requestDiscount={requestDiscount}
         onRequestDiscountChange={setRequestDiscount}
         discountPercent={discountPercent}
@@ -1633,6 +1638,8 @@ function AdditionalConditionsModal({
   onInscriptionChange,
   comment,
   onCommentChange,
+  referencePhotoUrl,
+  onReferencePhotoChange,
   requestDiscount,
   onRequestDiscountChange,
   discountPercent,
@@ -1647,6 +1654,8 @@ function AdditionalConditionsModal({
   onInscriptionChange: (v: string) => void;
   comment: string;
   onCommentChange: (v: string) => void;
+  referencePhotoUrl?: string | null;
+  onReferencePhotoChange: (v: string | null) => void;
   requestDiscount: boolean;
   onRequestDiscountChange: (v: boolean) => void;
   discountPercent: number;
@@ -1664,11 +1673,20 @@ function AdditionalConditionsModal({
             Дополнительные условия
           </DialogTitle>
           <DialogDescription>
-            Надпись на торте, комментарий кондитеру, запрос скидки
+            Надпись, референс-фото, комментарий кондитеру, запрос скидки
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">
+          {/* CB-REF: референс-фото (Supabase Storage, загрузка в проект) */}
+          <div className="space-y-1.5">
+            <Label className="text-sm font-medium">Референс-фото (опционально)</Label>
+            <ReferencePhotoUploader
+              value={referencePhotoUrl}
+              onChange={onReferencePhotoChange}
+            />
+          </div>
+
           {/* Inscription */}
           <div className="space-y-1.5">
             <Label className="text-sm font-medium">Надпись на торте (опционально)</Label>

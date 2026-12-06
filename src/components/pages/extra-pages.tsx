@@ -20,6 +20,7 @@ import { Card } from "@/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { ProductCard } from "@/components/marketplace/product-card";
 import { MarketplaceCtaCard } from "@/components/marketplace/marketplace-cta-card";
+import { CheckoutLocationFields } from "@/components/marketplace/checkout-location-fields";
 import {
   Accordion,
   AccordionContent,
@@ -1450,6 +1451,7 @@ export function CheckoutPage() {
   const promoCode = useAppStore((s) => s.promoCode);
   const promoDiscount = useAppStore((s) => s.promoDiscount);
   const user = useAppStore((s) => s.user);
+  const userCity = useAppStore((s) => s.userCity);
   // ZV33-4 §B10: привязка индивидуального предложения (ставится кнопкой
   // «Перейти к оформлению заказа» во вкладке «Предложения кондитеров»).
   const pendingNegotiationId = useAppStore((s) => s.pendingNegotiationId);
@@ -1787,42 +1789,25 @@ export function CheckoutPage() {
                   />
                 </div>
               </div>
-              {deliveryType === "delivery" && (
-                <div>
-                  <Label htmlFor="checkout-address">Адрес доставки *</Label>
-                  <Input
-                    id="checkout-address"
-                    value={address}
-                    onChange={(e) => setAddress(e.target.value)}
-                    placeholder="Улица, дом, квартира"
-                    autoComplete="street-address"
-                    aria-required="true"
-                  />
-                </div>
-              )}
-              <div className="grid sm:grid-cols-2 gap-3">
-                <div>
-                  <Label htmlFor="checkout-city">Город *</Label>
-                  <Input
-                    id="checkout-city"
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    placeholder="Москва"
-                    aria-required="true"
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="checkout-delivery-date">Дата получения</Label>
-                  <Input
-                    id="checkout-delivery-date"
-                    type="date"
-                    value={deliveryDate}
-                    onChange={(e) => {
-                      setDeliveryDate(e.target.value);
-                      setBlockedNotice(null);
-                    }}
-                  />
-                </div>
+              <CheckoutLocationFields
+                city={city}
+                onCityChange={setCity}
+                address={address}
+                onAddressChange={setAddress}
+                deliveryType={deliveryType}
+                fallbackCity={userCity}
+              />
+              <div>
+                <Label htmlFor="checkout-delivery-date">Дата получения</Label>
+                <Input
+                  id="checkout-delivery-date"
+                  type="date"
+                  value={deliveryDate}
+                  onChange={(e) => {
+                    setDeliveryDate(e.target.value);
+                    setBlockedNotice(null);
+                  }}
+                />
               </div>
               {/* Живая проверка выполнимости заказа (ТЗ P0.5 §29) — только товарные позиции */}
               <CheckoutAvailabilityBanner

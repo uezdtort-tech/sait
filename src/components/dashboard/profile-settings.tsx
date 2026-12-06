@@ -33,6 +33,7 @@ import {
   useUpdateProfile, useCreateAddress, useDeleteAddress,
   useChangePassword, useDeleteAccount, useUploadAvatar,
 } from "@/lib/use-dashboard-data";
+import { FavoriteCitiesCard } from "@/components/dashboard/favorite-cities-card";
 
 // ==================== Types ====================
 interface AddressItem {
@@ -71,6 +72,8 @@ export function ProfileSettings({ user: userProp, onLogout, onOpenAuth }: Profil
   const storeUser = useAppStore((s) => s.user);
   const storeLogout = useAppStore((s) => s.logout);
   const storeSetAuthModalOpen = useAppStore((s) => s.setAuthModalOpen);
+  const storeUserCity = useAppStore((s) => s.userCity);
+  const storeSetUserCity = useAppStore((s) => s.setUserCity);
 
   const user = userProp || (storeUser as unknown as ProfileSettingsProps["user"]);
   const setAuthModalOpen = onOpenAuth || storeSetAuthModalOpen;
@@ -344,6 +347,20 @@ export function ProfileSettings({ user: userProp, onLogout, onOpenAuth }: Profil
           {isSaving ? "Сохранение..." : "Сохранить"}
         </Button>
       </Card>
+
+      {/* Мои локации (для CUSTOMER): избранные города — заказ в своей и
+          выбранных локациях (указание владельца, 2026-12) */}
+      {user && (
+        <FavoriteCitiesCard
+          primaryCity={(user as { city?: string })?.city ?? storeUserCity}
+          onPrimaryCityChange={(city) => {
+            storeSetUserCity(city);
+            if (user) {
+              (user as { city?: string }).city = city;
+            }
+          }}
+        />
+      )}
 
       {/* Адреса доставки (для CUSTOMER) */}
       <Card className="p-5 space-y-4">

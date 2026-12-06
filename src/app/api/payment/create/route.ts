@@ -104,14 +104,62 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const appUrl = APP_URL;
 
     if (!isYookassaConfigured()) {
-      // P1: повторная оплата из кабинета/success. Вне production, как и
-      // /api/checkout (STUB_PAYMENT_URL), отдаём stub-редирект на success,
-      // а не 503 — иначе «оплатить позже» из кабинета в dev невозможна.
+      // P1: повторная оплата из кабинета/success. Вне production отдаём
+      // MOCK-ШЛЮЗ /checkout/pay/{orderId} вместо 503 — иначе «оплатить позже»
+      // из кабинета в dev невозможна. Мок-платёж получает реальную строку в
+      // payments (yookassa_payment_id = mock_*) и проводится через НАСТОЯЩИЙ
+      // webhook-конвейер (/api/payment/mock-confirm → /api/payment/webhook):
+      // escrow, financial_ledger, уведомления работают так же, как в бою.
       // В production жёсткий 503: без шлюза деньги не имитируем.
       if (process.env.NODE_ENV !== "production") {
+        const mockPaymentId = `mock_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+        // Идемпотентность мок-попытки: переиспользуем последний pending-платёж
+        // заказа (перезаписываем его mock-id), иначе создаём новую строку.
+        const { data: latestPayment } = await supabaseAdmin
+          .from("payments")
+          .select("id, status")
+          .eq("order_id", orderId)
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+        if (latestPayment && latestPayment.status === "pending") {
+          const { error: mockUpdErr } = await supabaseAdmin
+            .from("payments")
+            .update({
+              yookassa_payment_id: mockPaymentId,
+              amount: Number(order.total),
+              metadata: {
+                confirmation_url: `/checkout/pay/${orderId}`,
+                route: "mock_gateway",
+              },
+            })
+            .eq("id", latestPayment.id);
+          if (mockUpdErr) {
+            console.error("[payment/create] mock payments update failed:", mockUpdErr.message);
+          }
+        } else {
+          const { error: mockInsErr } = await supabaseAdmin.from("payments").insert({
+            order_id: orderId,
+            yookassa_payment_id: mockPaymentId,
+            amount: Number(order.total),
+            currency: "RUB",
+            status: "pending",
+            method: "yookassa",
+            metadata: {
+              confirmation_url: `/checkout/pay/${orderId}`,
+              route: "mock_gateway",
+            },
+          });
+          if (mockInsErr) {
+            console.error("[payment/create] mock payments insert failed:", mockInsErr.message);
+          }
+        }
+
         return NextResponse.json({
-          paymentUrl: `/checkout/success?orderId=${orderId}&demo=true`,
-          paymentId: `stub_${Date.now()}`,
+          paymentUrl: `/checkout/pay/${orderId}`,
+          paymentId: mockPaymentId,
           isStub: true,
         });
       }

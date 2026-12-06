@@ -471,6 +471,15 @@ function CheckoutSuccessContent() {
           <h2 className="text-sm font-semibold">Состав заказа</h2>
           {(order.items || []).map((item, idx) => {
             const params = itemParams(item);
+            // CB-REF: референс-фото из снимка конфига конструктора (Supabase Storage)
+            const refPhoto =
+              item.selected_attributes &&
+              typeof item.selected_attributes === "object" &&
+              typeof (item.selected_attributes as Record<string, unknown>).referencePhotoUrl ===
+                "string"
+                ? ((item.selected_attributes as Record<string, unknown>)
+                    .referencePhotoUrl as string)
+                : null;
             return (
               <div key={`${item.product_title}-${idx}`} className="flex gap-2 text-sm">
                 <div className="flex-1 min-w-0">
@@ -483,6 +492,18 @@ function CheckoutSuccessContent() {
                       </span>
                     )}
                   </div>
+                  {refPhoto && (
+                    <div className="mt-2 max-w-[180px] rounded-md border border-border overflow-hidden">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={refPhoto}
+                        alt={`Референс-фото: ${item.product_title}`}
+                        className="w-full h-auto object-cover"
+                        loading="lazy"
+                        decoding="async"
+                      />
+                    </div>
+                  )}
                 </div>
                 <div className="font-medium shrink-0 tnum">{formatCurrency(item.total)}</div>
               </div>

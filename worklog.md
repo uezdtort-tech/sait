@@ -11391,3 +11391,38 @@ notes: следующий тег по политике — v2.0.0-alpha.9 пос
 - Тег v2.0.0-alpha.9 (annotated → GitHub создал ref на ad4dd701), Release id 470850817 (prerelease), URL: github.com/uezdtort-tech/sait/releases/tag/v2.0.0-alpha.9
 - Состав: зачистка старых версий (39d1b53c), маршрут Б end-to-end (5b6e103b), выплаты+FIX RPC (e51563cb), возвраты (4bef8c7c), README (ad4dd701)
 - Блокеры до прода: боевые YooKassa-ключи, SMTP, VK-ID (ветка gate-20 удалена, нужна ре-реализация), DNS/секреты GitHub (docs/GITHUB_SECRETS.md), production-деплой (deploy.yml после секретов)
+
+## 2026-12-06T13:05+08 | wave-4tracks | YooKassa-мок-шлюз + 6 цветовых схем + избранные локации + загрузки в Supabase Storage
+
+Указание владельца (2026-12-06): «YooKassa — сайт должен быть работающим, ставь скрипты под заглушку; цветовые схемы светлая/тёмная/системная + 5 дополнительных; локации — заказ в своей и нескольких выбранных (избранное/профиль поиска); карточки заказа в конструкторе и карточки товаров/кондитеров — загрузка в проект + Supabase Storage».
+
+1. YooKassa под заглушку (режим обновления, боевая модель не тронута):
+   - /api/payment/create (dev-ветка): mock-платёж получает строку в payments (yookassa_payment_id=mock_*, идемпотентный реюз последнего pending) и paymentUrl=/checkout/pay/{orderId}; prod — прежний fail-closed 503.
+   - НОВЫЙ мок-шлюз /checkout/pay/[orderId]: баннер тест-режима, сумма/номер заказа, форма карты, кнопки «Оплатить N ₽» / «Отказаться».
+   - НОВЫЙ POST /api/payment/mock-confirm (dev-only, 404 в prod, auth+ownership, rate-limit 5/мин): собирает СОБЫТИЕ провайдера (payment.succeeded/payment.canceled в формате YooKassa v3) и отправляет в НАСТОЯЩИЙ /api/payment/webhook — escrow, financial_ledger, уведомления идентичны боевым.
+   - /api/checkout: dev-stub paymentUrl → мок-шлюз; prod — прежний success+demo.
+   - Браузерная верификация: заказ UK-2026-207917 → мок-шлюз → «Оплатить 4172₽» → redirect success → «Оплачено (деньги на защищённом счёте)» (escrow); cancel-ветка через API → payment_status=cancelled, status=CANCELLED; повтор mock-confirm по оплаченному — 409. Тесты payment-prod-guard+webhook 20/20 зелёные.
+
+2. MULTI-THEME (light/dark/system + 5 схем):
+   - globals.css: секция MULTI-THEME — html[data-theme=ruby|honey|mint|lavender|cocoa] (+.dark-варианты каждой): палитры oklch, --radius, тени, --heading-style; honey→--font-display=Neucha (рукописные), mint→Geist Sans; ruby/cocoa→курсивная антиква. card-hover:hover border-color → color-mix(var(--primary)) вместо хардкода.
+   - next-themes подключён в layout (attribute=class, defaultTheme=system, enableSystem, disableTransitionOnChange) — раньше был только zustand-toggle без FOUC-защиты; sonner теперь реально синхронизирован.
+   - Инлайн beforeInteractive-скрипт: миграция conditera-storage.theme → next-themes + применение data-theme до гидрации (без вспышки).
+   - НОВЫЙ theme-scheme.ts (реестр схем, setThemeScheme, subscribe) + переписанный theme-toggle.tsx: поповер «Режим: Светлая/Тёмная/Системная» + «Цветовая схема: Вишня/Рубин/Мёд/Мята/Лаванда/Какао» со свотчами.
+   - Браузер: рубин (italic+гранат), мёд+dark (Neucha+янтарь+тёмный тёплый), какао персист после F5 (data-theme + --primary меняются) — без ошибок гидратации.
+
+3. Избранные локации покупателя:
+   - Миграция 0095_user_favorite_cities.sql (camelCase, UNIQUE(userId,cityId), RLS select/insert/delete по auth.uid) — применена, ledger 102.
+   - НОВЫЙ /api/profile/favorite-cities GET/POST/DELETE (cityId или cityName, идемпотентный POST — unique violation → duplicate:true, удаление по id/cityId только своих). Нюанс: pgrst-шим не снимает кавычки в select → имена колонок без кавычек.
+   - НОВЫЙ favorite-cities-card.tsx в profile-settings («Мои локации»: поиск по справочнику с дебаунсом, add/remove optimistic, «Сделать основной» → PATCH /api/profile city → store.setUserCity).
+   - CheckoutLocationFields в чекауте: Select города (избранное с меткой + крупные + текущие), префилл profile.city → userCity; адрес — input + чипы сохранённых addresses; pickup скрывает адрес.
+   - city-selector-content: секция «ИЗБРАННЫЕ» (ТанStack query, 401 → секция скрыта, дедуп с крупными).
+   - Браузер: добавление Тулы из профиля, Кудрово в «ИЗБРАННЫЕ» селектора, чекаут-select с городами; CRUD через curl: add/dup/add-by-name/list/delete — все 200.
+
+4. Изображения: загрузка в проект + Supabase Storage:
+   - Пайплайн /api/upload → bucket media (storage-шим) → файл в upload/storage/media/<category>/ → публичный /storage/v1/object/public/... (curl 201 → GET 200 69 байт, файл на диске).
+   - CB-REF: referencePhotoUploader в «Дополнительных условиях» конструктора (POST /api/upload, category=cake-references; превью/удаление); CakeBuilderState.referencePhotoUrl (types.ts) + CakeBuilderConfig.referencePhotoUrl (pricing); в заявку (reference_photo) и корзину (referencePhotoUrl); builderConfigParams → «Референс: фото приложено»; карточка заказа на /checkout/success рендерит фото из selected_attributes.
+   - Портфолио кондитера (confectioner-portfolio-tab): кнопка загрузки на каждый слот изображений → /api/upload category=portfolio (URL подставляется в поле); ранее были только URL-инпуты.
+   - Браузер: canvas-PNG загружен из страницы (201, Storage URL), в чеке заказа UK-2026-683020 фото отображается (img complete, naturalWidth>0); мобильный 375px — без горизонтального скролла.
+
+Регрессия: middleware+payment+pricing тесты 80/80; lint 0 errors (15 пред-ворнингов window.location в legacy); home/checkout/dashboard 200; errors/console чистые (Socket.IO auth-warn — известный dev-шум чата).
+Артефакты: /tmp/verify-*.png (home, ruby, honey-dark, mockpay, profile-cities, city-selector, ref-modal, mobile, cal).

@@ -8,7 +8,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { MapPin, Navigation, Search, Check, Loader2, SearchX } from "lucide-react";
+import { MapPin, Navigation, Search, Check, Loader2, SearchX, Star } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -56,8 +56,31 @@ export function CitySelectorContent({ onSelect }: { onSelect?: () => void }) {
     staleTime: 5 * 60_000,
   });
 
+  // Избранные локации покупателя (указание владельца 2026-12): 401/пусто —
+  // секция просто не показывается
+  const favoritesQuery = useQuery({
+    queryKey: ["cities", "favorites"],
+    queryFn: () =>
+      fetchJson<{ favorites: Array<{ city: { id: string; name: string; slug: string; region: string | null; latitude: number | null; longitude: number | null } | null }> }>(
+        "/api/profile/favorite-cities"
+      ),
+    staleTime: 60_000,
+    retry: false,
+  });
+
   const searchResults = useMemo<City[]>(() => searchQuery.data?.data ?? [], [searchQuery.data]);
   const majorCities = useMemo<CityWithCount[]>(() => majorQuery.data?.data ?? [], [majorQuery.data]);
+  // Избранные: к форме City (для renderCityRow), без дублей крупных
+  const favoriteCities = useMemo<City[]>(() => {
+    const rows = favoritesQuery.data?.favorites ?? [];
+    const list: City[] = [];
+    for (const row of rows) {
+      if (!row.city) continue;
+      if (majorCities.some((m) => m.id === row.city!.id)) continue;
+      list.push({ ...row.city, isMajor: false });
+    }
+    return list.slice(0, 5);
+  }, [favoritesQuery.data, majorCities]);
 
   // Недавние: исключаем дубли из «крупных»
   const recentOnly = useMemo(
@@ -169,6 +192,17 @@ export function CitySelectorContent({ onSelect }: { onSelect?: () => void }) {
 
         {!showSearchResults && (
           <>
+            {/* Избранные локации покупателя (Мои локации из профиля) */}
+            {favoriteCities.length > 0 && (
+              <div className="space-y-0.5 mb-2" role="presentation">
+                <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground px-2.5 pt-1 pb-1">
+                  <Star className="h-3 w-3 text-primary" aria-hidden="true" />
+                  Избранные
+                </div>
+                {favoriteCities.map((c) => renderCityRow(c))}
+              </div>
+            )}
+
             {/* Недавно выбранные */}
             {recentOnly.length > 0 && (
               <div className="space-y-0.5 mb-2" role="presentation">

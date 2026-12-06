@@ -40,6 +40,8 @@ export interface CakeBuilderConfig {
   quantity?: number;
   inscription?: string;
   comment?: string;
+  /** CB-REF (указание владельца 2026-12): URL референс-фото из Supabase Storage */
+  referencePhotoUrl?: string;
 }
 
 /** Опция начинки (id конструктора, человекочитаемая метка, надбавка в рублях). */
@@ -330,5 +332,7 @@ export function builderConfigParams(
   if (config.servings) params.push({ label: "Порций", value: String(config.servings) });
   if (config.quantity && pt?.unit === "шт") params.push({ label: "Количество", value: String(config.quantity) });
   if (config.inscription) params.push({ label: "Надпись", value: config.inscription });
+  // CB-REF: наличие референс-фото (сам URL показывается картинкой в карточке заказа)
+  if (config.referencePhotoUrl) params.push({ label: "Референс", value: "фото приложено" });
   return params;
 }

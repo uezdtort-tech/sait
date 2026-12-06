@@ -910,10 +910,15 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     // 6. Платёж через lib — детерминированный Idempotence-Key внутри lib.
     // Маршрут Б: YooKassa НЕ вызывается — деньги пойдут напрямую кондитеру.
+    // Dev без ключей: мок-шлюз /checkout/pay/{orderId} (полный webhook-конвейер
+    // под заглушку, указание владельца). Prod без ключей — прежний success+demo
+    // (fail-closed: в проде мок-оплату не имитируем).
     let paymentUrl =
       paymentMethod === "direct"
         ? `/checkout/success?orderId=${order.id}&direct=1`
-        : `/checkout/success?orderId=${order.id}&demo=true`;
+        : process.env.NODE_ENV === "production"
+          ? `/checkout/success?orderId=${order.id}&demo=true`
+          : `/checkout/pay/${order.id}`;
     let yookassaPaymentId: string | null = null;
 
     if (paymentMethod !== "direct") {

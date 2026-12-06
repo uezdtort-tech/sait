@@ -1350,6 +1350,9 @@ export interface CakeBuilderState {
   quantity?: number;
   inscription?: string;
   comment?: string;
+  // CB-REF (указание владельца 2026-12): референс-фото заказа из конструктора
+  // (URL в Supabase Storage — загрузка в проект через /api/upload)
+  referencePhotoUrl?: string;
 }
 
 // ===== КАЛЕНДАРЬ ПРАЗДНИКОВ ПОЛЬЗОВАТЕЛЯ =====

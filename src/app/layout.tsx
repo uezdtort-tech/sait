@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono, Neucha } from "next/font/google";
 import localFont from "next/font/local";
 import Script from "next/script";
+import { ThemeProvider } from "next-themes";
 import "./globals.css";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as SonnerToaster } from "@/components/ui/sonner";
@@ -145,6 +146,30 @@ export default function RootLayout({
       <body
         className={`${brokgauz.variable} ${triod.variable} ${neucha.variable} ${geistSans.variable} ${geistMono.variable} antialiased bg-background text-foreground`}
       >
+        {/* MULTI-THEME (указание владельца, 2026-12): миграция старого
+            zustand-ключа conditera-storage.theme → next-themes (localStorage
+            «theme») + применение сохранённой цветовой схемы (data-theme) ДО
+            гидрации — без вспышки светлой темы (FOUC). Первый ребёнок body:
+            выполняется раньше скрипта next-themes ниже по дереву. */}
+        <Script id="theme-migration" strategy="beforeInteractive">
+          {`
+            (function(){
+              try {
+                if (!localStorage.getItem('theme')) {
+                  var raw = localStorage.getItem('conditera-storage');
+                  if (raw) {
+                    var t = (JSON.parse(raw).state || {}).theme;
+                    if (t === 'dark' || t === 'light') localStorage.setItem('theme', t);
+                  }
+                }
+                var s = localStorage.getItem('conditera-theme-scheme');
+                if (s && ['ruby','honey','mint','lavender','cocoa'].indexOf(s) !== -1) {
+                  document.documentElement.setAttribute('data-theme', s);
+                }
+              } catch (e) {}
+            })();
+          `}
+        </Script>
         {/* П.24: Schema.org Organization + WebSite — на каждой странице,
             чтобы Google показывал лого, контакты и sitelinks search box в выдаче */}
         <JsonLd data={[organizationJsonLd(), websiteJsonLd()]} />
@@ -240,24 +265,29 @@ export default function RootLayout({
           </>
         )}
 
-        <QueryProvider>
-          <SupabaseAuthSync />
-          <ServiceWorkerRegister />
-          <PushNotificationManager />
-          {children}
-          <Toaster />
-          <SonnerToaster position="top-right" richColors />
-          {/* NEW v2.0 — глобальный AI-помощник для авторизованных пользователей */}
-          <AIAssistantWidget />
-          {/* Z-2026-11-16 (auth-recovery): сверка сессии с сервером на КАЖДОЙ
-              странице, не только /dashboard. Раньше persist-пользователь zustand
-              («conditera-storage») выживал после logout в другой вкладке,
-              server-side блокировки или истечения JWT — шапка показывала
-              аватар без сессии, а первая мутация падала 401.
-              SupabaseAuthSync на boot вызывает /api/auth/session и
-              setSupabaseUser(null) при отсутствии сессии. */}
-          <SupabaseAuthSync />
-        </QueryProvider>
+        {/* next-themes: режим light/dark/system (класс .dark на <html>,
+            инлайн-анти-FOUC скрипт, выбор персистится в localStorage «theme»).
+            Схемы (data-theme) переключаются независимо в theme-scheme.ts. */}
+        <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+          <QueryProvider>
+            <SupabaseAuthSync />
+            <ServiceWorkerRegister />
+            <PushNotificationManager />
+            {children}
+            <Toaster />
+            <SonnerToaster position="top-right" richColors />
+            {/* NEW v2.0 — глобальный AI-помощник для авторизованных пользователей */}
+            <AIAssistantWidget />
+            {/* Z-2026-11-16 (auth-recovery): сверка сессии с сервером на КАЖДОЙ
+                странице, не только /dashboard. Раньше persist-пользователь zustand
+                («conditera-storage») выживал после logout в другой вкладке,
+                server-side блокировки или истечения JWT — шапка показывала
+                аватар без сессии, а первая мутация падала 401.
+                SupabaseAuthSync на boot вызывает /api/auth/session и
+                setSupabaseUser(null) при отсутствии сессии. */}
+            <SupabaseAuthSync />
+          </QueryProvider>
+        </ThemeProvider>
       </body>
     </html>
   );
