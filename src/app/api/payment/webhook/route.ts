@@ -478,13 +478,17 @@ export async function POST(request: NextRequest) {
           console.warn("[webhook] n8n emitEvent failed (non-blocking):", e);
         }
 
-        // ops: event log (append-only, fail-safe)
+        // ops: event log (append-only, fail-safe). Уникальность события —
+        // по ID операции провайдера (а не только по текущему статусу
+        // платежа): повторная доставка другого события по тому же платежу
+        // не создаёт вторую строку таймлайна (UNIQUE dedup_key 0060).
         try {
           const { recordEvent } = await import("@/lib/ops/events");
           void recordEvent("order.paid", {
             entityType: "order",
             entityId: orderId,
-            payload: { provider: "yookassa" },
+            dedupKey: `order-paid:pay:${providerPaymentId}`,
+            payload: { provider: "yookassa", provider_payment_id: providerPaymentId },
           });
         } catch (e) {
           console.warn("[webhook] ops recordEvent failed (non-blocking):", e);
@@ -657,12 +661,23 @@ export async function POST(request: NextRequest) {
             })
           );
         }
-        // P0: отмена ≠ возврат — раньше писалось payment_status="refunded"
-        if (order.payment_status !== "cancelled" && order.status !== "CANCELLED") {
-          await supabaseAdmin
-            .from("orders")
-            .update({ payment_status: "cancelled", status: "CANCELLED" })
-            .eq("id", orderId);
+        // P0: отмена ≠ возврат — раньше писалось payment_status="refunded".
+        // Устойчивость к КОНКУРЕНТНЫМ webhook: CAS-переход (update … where
+        // статус ещё не отменён + RETURNING). Побочные эффекты — только у
+        // победителя CAS: повторная/параллельная доставка не дублирует
+        // order_status_history, освобождение привязки и события.
+        const { data: cancelWinner, error: cancelCasErr } = await supabaseAdmin
+          .from("orders")
+          .update({ payment_status: "cancelled", status: "CANCELLED" })
+          .eq("id", orderId)
+          .neq("payment_status", "cancelled")
+          .neq("status", "CANCELLED")
+          .select("id");
+        if (cancelCasErr) {
+          console.error("[webhook] cancel CAS failed:", cancelCasErr.message);
+          return NextResponse.json({ error: "DB error" }, { status: 500 });
+        }
+        if (cancelWinner && cancelWinner.length > 0) {
           // История перехода (системная отмена): актёра-пользователя нет —
           // changed_by NULL, причина в comment.
           // FIX-TL: раньше строку писал триггер orders_log_status (0006,
@@ -681,7 +696,8 @@ export async function POST(request: NextRequest) {
 
           // Освобождение привязки предложения: авто-отмена заказа делает
           // предложение снова доступным (иначе 409 навсегда). Fail-safe.
-          // Timeline: событие «Заказ отменён» (системная отмена).
+          // Timeline: событие «Заказ отменён» — уникальность по ID операции
+          // провайдера (UNIQUE dedup_key 0060 выдерживает гонку webhook).
           try {
             const { error: negReleaseErr } = await supabaseAdmin
               .from("negotiations")
@@ -694,15 +710,13 @@ export async function POST(request: NextRequest) {
             void recordEvent("order.cancelled", {
               entityType: "order",
               entityId: orderId,
-              dedupKey: `order-cancelled-auto:${orderId}`,
-              payload: { from: order.status, reason: "payment_canceled_by_provider" },
+              dedupKey: `order-cancelled-auto:pay:${providerPaymentId}`,
+              payload: { from: order.status, reason: "payment_canceled_by_provider", provider_payment_id: providerPaymentId },
             });
           } catch {}
-        }
-        // P1: клиенту — платёж не прошёл (ТЗ §10; metadata.orderId, fail-safe).
-        // P1.1: гейт тем же условием, что и обновление заказа выше — повторный
-        // payment.canceled webhook не спамит PAYMENT_FAILED при уже отменённом заказе.
-        if (order.payment_status !== "cancelled" && order.status !== "CANCELLED") {
+
+          // P1: клиенту — платёж не прошёл (ТЗ §10; metadata.orderId, fail-safe).
+          // У победителя CAS — повторная доставка не спамит PAYMENT_FAILED.
           try {
             const canceledUserId = order.user_id || order.customer_id;
             if (canceledUserId) {
@@ -718,6 +732,10 @@ export async function POST(request: NextRequest) {
           } catch (e) {
             console.warn("[webhook] cancel notification failed (non-blocking):", e);
           }
+        } else {
+          console.info(
+            `[webhook] Order ${orderId} already cancelled (CAS), skipping side-effects.`
+          );
         }
         break;
       }
@@ -767,20 +785,64 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: "Refund processing failed" }, { status: 500 });
           }
 
-          if (refundRes.fully_refunded && order.payment_status !== "refunded") {
-            const { error: ordUpdErr } = await supabaseAdmin
-              .from("orders")
-              .update({ payment_status: "refunded" })
-              .eq("id", orderId);
-            if (ordUpdErr) console.error("[webhook] refund order update failed:", ordUpdErr.message);
-            // Timeline: «Возврат» (fail-safe; полный возврат — один на платёж).
+          if (refundRes.fully_refunded) {
+            if (order.payment_status !== "refunded") {
+              const { error: ordUpdErr } = await supabaseAdmin
+                .from("orders")
+                .update({ payment_status: "refunded" })
+                .eq("id", orderId);
+              if (ordUpdErr) console.error("[webhook] refund order update failed:", ordUpdErr.message);
+            }
+            // Timeline: «Возврат» — ПОДТВЕРЖДЁННЫЙ полный возврат. Уникальность
+            // по ID возврата провайдера (а не по статусу заказа): повторная
+            // доставка и конкурентные webhook не задвоят событие (0060).
             try {
               const { recordEvent } = await import("@/lib/ops/events");
               void recordEvent("order.refunded", {
                 entityType: "order",
                 entityId: orderId,
-                dedupKey: `order-refunded:${orderId}`,
-                payload: { refundId: object.id, amountKopecks: wireKop, provider: "yookassa" },
+                dedupKey: `order-refunded:refund:${object.id}`,
+                payload: {
+                  kind: "full",
+                  refundId: object.id,
+                  refundAmountKopecks: wireKop,
+                  totalRefundedKopecks: refundRes.total_refunded_kopecks,
+                  paymentAmountKopecks: payment ? Math.round(Number(payment.amount) * 100) : null,
+                  provider: "yookassa",
+                },
+              });
+            } catch {}
+            // ПОДТВЕРЖДЁННЫЙ полный возврат освобождает позицию Personal Moments:
+            // предложение снова доступно для оформления (частичный возврат — НЕ
+            // освобождает: позиция остаётся активной). Условный update — гонка
+            // конкурентных webhook безопасна; fail-safe.
+            try {
+              const { error: negReleaseErr } = await supabaseAdmin
+                .from("negotiations")
+                .update({ order_id: null })
+                .eq("order_id", orderId);
+              if (negReleaseErr) {
+                console.warn("[webhook] refund negotiation release failed:", negReleaseErr.message);
+              }
+            } catch {}
+          } else {
+            // Частичный возврат: позиция АКТИВНА (is_active остаётся true),
+            // заказ не помечается refunded. Событие таймлайна — уникальность
+            // по ID возврата провайдера: конкретная сумма возврата + накопленная.
+            try {
+              const { recordEvent } = await import("@/lib/ops/events");
+              void recordEvent("order.partially_refunded", {
+                entityType: "order",
+                entityId: orderId,
+                dedupKey: `order-partial-refund:${object.id}`,
+                payload: {
+                  kind: "partial",
+                  refundId: object.id,
+                  refundAmountKopecks: wireKop,
+                  totalRefundedKopecks: refundRes.total_refunded_kopecks,
+                  paymentAmountKopecks: payment ? Math.round(Number(payment.amount) * 100) : null,
+                  provider: "yookassa",
+                },
               });
             } catch {}
           }

@@ -178,15 +178,28 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<N
               .from("orders")
               .update({ payment_status: "refunded" })
               .eq("id", orderId);
-            // Timeline: «Возврат» в таймлайне заказа (fail-safe).
+            // Timeline: «Возврат» в таймлайне заказа (fail-safe). Уникальность
+            // по ID возврата ПРОВАЙДЕРА — webhook refund.succeeded, пришедший
+            // следом за этим возвратом, пишет ТОТ ЖЕ дедуп-ключ
+            // (order-refunded:refund:<id>), поэтому таймлайн не задваивается.
+            // Без ID от провайдера (legacy/mock) — прежний ключ на заказ.
+            const providerRefundId =
+              (result.refund as { id?: string } | undefined)?.id ?? null;
             try {
               const { recordEvent } = await import("@/lib/ops/events");
               void recordEvent("order.refunded", {
                 entityType: "order",
                 entityId: orderId,
                 actorId: user.id,
-                dedupKey: `order-refunded:${orderId}`,
-                payload: { amount: Number(payment.amount), provider: "yookassa", via: "cancel" },
+                dedupKey: providerRefundId
+                  ? `order-refunded:refund:${providerRefundId}`
+                  : `order-refunded:${orderId}`,
+                payload: {
+                  amount: Number(payment.amount),
+                  ...(providerRefundId ? { refundId: providerRefundId } : {}),
+                  provider: "yookassa",
+                  via: "cancel",
+                },
               });
             } catch {}
           } else {

@@ -1,6 +1,7 @@
 /**
  * checkout-idempotency.ts — стабильный Idempotency-Key на ЛОГИЧЕСКУЮ отправку
- * checkout (U-07 fix, Release Gate v4.1; client-only, сервер не менялся).
+ * checkout (U-07 fix, Release Gate v4.1; U-07b — восстановление потерянного
+ * ответа checkout; client-only).
  *
  * Контракт сервера (см. src/app/api/checkout/route.ts):
  *   - заголовок `Idempotency-Key` (валидация extractIdempotencyKey в
@@ -9,19 +10,24 @@
  *     orderId, idempotentReplay:true), ключ хранится в orders.metadata
  *     .idempotency_key, гонка закрыта уникальным индексом 0060
  *     (supabase/migrations/0060_p11_hardening_integrity.sql:50-53);
- *   - ключ НЕ передан → создаётся новый заказ (opt-in контракт).
+ *   - ключ НЕ передан → создаётся новый заказ (opt-in контракт);
+ *   - ПОТЕРЯННЫЙ ответ checkout: POST /api/checkout/recover находит заказ
+ *     по ключу (окно 30 дней) или по активной позиции Personal Moments и
+ *     возвращает существующий заказ + актуальную ссылку на оплату.
  *
  * Гарантия клиента («повтор той же логической отправки не создаёт дубль»):
  *   - ключ привязан к СИГНАТУРЕ ТЕЛА запроса (канонический stringify + FNV-1a),
  *     а не к монтированию компонента: retry после сетевого сбоя/таймаута
- *     (в т.ч. после remount/перезагрузки страницы — ключ живёт в
- *     sessionStorage) переиспользует ТОТ ЖЕ ключ → сервер вернёт replay;
+ *     переиспользует ТОТ ЖЕ ключ → сервер вернёт replay;
+ *   - ключ живёт в localStorage (U-07b: sessionStorage терялся при закрытии
+ *     вкладки) — попытка ПЕРЕЖИВАЕТ перезагрузку и повторное открытие вкладки;
  *   - исход УСТАНОВЛЕН (2xx — заказ создан; 4xx — сервер точно не создавал
- *     заказ: валидация/401/422/429) → ключ закрывается, следующая отправка
- *     (в т.ч. повторный заказ с той же корзиной) получает НОВЫЙ ключ —
+ *     заказ) → ключ закрывается, следующая отправка получает НОВЫЙ ключ —
  *     ложного replay второго заказа не бывает;
- *   - исход НЕИЗВЕСТЕН (сетевой сбой, 5xx/502 — заказ МОГ создаться) →
- *     ключ сохраняется до replay-подтверждения.
+ *   - исход НЕИЗВЕСТЕН (сетевой сбой, 5xx/502, закрытие вкладки — заказ МОГ
+ *     создаться) → ключ сохраняется; при следующем монтировании checkout
+ *     readUnresolvedCheckoutAttempt() + POST /api/checkout/recover
+ *     возвращают существующий заказ — новая покупка не запускается.
  */
 
 const STORAGE_KEY = "checkout_idempotency_attempt_v1";
@@ -34,16 +40,16 @@ interface StoredAttempt {
   signature: string;
 }
 
-/** Фолбэк, когда sessionStorage недоступен (SSR/приватный режим). */
+/** Фолбэк, когда localStorage недоступен (SSR/приватный режим). */
 let memoryFallback: StoredAttempt | null = null;
 
-function safeSessionStorage(): Storage | null {
+function safePersistentStorage(): Storage | null {
   try {
-    if (typeof sessionStorage !== "undefined") {
+    if (typeof localStorage !== "undefined") {
       const probe = "__checkout_idem_probe__";
-      sessionStorage.setItem(probe, "1");
-      sessionStorage.removeItem(probe);
-      return sessionStorage;
+      localStorage.setItem(probe, "1");
+      localStorage.removeItem(probe);
+      return localStorage;
     }
   } catch {
     // приватный режим/отключённое хранилище — используем фолбэк в памяти
@@ -86,7 +92,7 @@ function canonicalize(value: unknown): unknown {
 /**
  * Сигнатура тела запроса: канонический JSON + FNV-1a (32 бита, hex) + длина.
  * Хеш вместо полного тела — чтобы не дублировать контактные PII в
- * sessionStorage; коллизия FNV-1a + длины для практических тел невозможна,
+ * localStorage; коллизия FNV-1a + длины для практических тел невозможна,
  * а её цена — лишь ложный replay в пределах одной неразрешённой попытки.
  */
 export function computeCheckoutSubmissionSignature(body: unknown): string {
@@ -117,6 +123,20 @@ function readStoredAttempt(storage: Storage | null): StoredAttempt | null {
 }
 
 /**
+ * U-07b: НЕЗАКРЫТАЯ попытка отправки (если есть). Запись в хранилище живёт
+ * ТОЛЬКО пока исход неизвестен — resolve(…, "success"|"rejected") удаляет её.
+ * Поэтому любое непустое значение = «ответ checkout мог не дойти»: страница
+ * checkout вызывает POST /api/checkout/recover с этим ключом (+ активной
+ * позицией Personal Moments) ДО новой отправки — восстановление вернёт
+ * существующий заказ и актуальную ссылку на оплату, не запуская новую
+ * покупку. Переживает перезагрузку и повторное открытие вкладки (localStorage).
+ */
+export function readUnresolvedCheckoutAttempt(): { key: string } | null {
+  const stored = readStoredAttempt(safePersistentStorage());
+  return stored ? { key: stored.key } : null;
+}
+
+/**
  * Начать/продолжить логическую отправку checkout.
  *   - та же сигнатура тела при НЕзакрытой прошлой попытке → ТОТ ЖЕ ключ
  *     (reused:true) — retry/timeout-retry вернёт replay того же заказа;
@@ -125,7 +145,7 @@ function readStoredAttempt(storage: Storage | null): StoredAttempt | null {
  */
 export function beginCheckoutIdempotencyAttempt(body: unknown): { key: string; reused: boolean } {
   const signature = computeCheckoutSubmissionSignature(body);
-  const storage = safeSessionStorage();
+  const storage = safePersistentStorage();
   const stored = readStoredAttempt(storage);
 
   if (stored && stored.signature === signature) {
@@ -157,7 +177,7 @@ export function beginCheckoutIdempotencyAttempt(body: unknown): { key: string; r
  */
 export function resolveCheckoutIdempotencyAttempt(key: string, outcome: CheckoutAttemptOutcome): void {
   if (outcome === "unknown") return;
-  const storage = safeSessionStorage();
+  const storage = safePersistentStorage();
   if (storage) {
     const raw = storage.getItem(STORAGE_KEY);
     if (!raw) return;

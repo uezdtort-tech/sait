@@ -68,6 +68,9 @@ function sentKeys(fetchMock: ReturnType<typeof vi.fn>): string[] {
 }
 
 beforeEach(() => {
+  // U-07b: попытка живёт в localStorage (переживает перезагрузку вкладки) —
+  // sessionStorage оставлен для обратной совместимости legacy-записей.
+  localStorage.clear();
   sessionStorage.clear();
 });
 afterEach(() => {

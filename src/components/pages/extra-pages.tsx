@@ -61,11 +61,12 @@ import {
 import { builderConfigParams } from "@/lib/cake-builder-pricing";
 import { cartItemDisplayUnitPrice } from "@/lib/offer-format"; // ZV33-4b D4: честная цена при binding
 import type { CartItem } from "@/lib/types";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { getSessionAuthHeaders, getCsrfToken } from "@/lib/api-client";
 import {
   beginCheckoutIdempotencyAttempt,
+  readUnresolvedCheckoutAttempt,
   resolveCheckoutIdempotencyAttempt,
 } from "@/lib/checkout-idempotency";
 import {
@@ -1498,6 +1499,73 @@ export function CheckoutPage() {
     };
   }, []);
 
+  // U-07b: восстановление ПОТЕРЯННОГО ответа checkout. Незакрытая попытка
+  // (ключ живёт в localStorage) или активная позиция Personal Moments →
+  // сервер находит СУЩЕСТВУЮЩИЙ заказ и возвращает актуальную ссылку на
+  // оплату: показываем шаг 3 «заказ оформлен», НЕ запуская новую покупку.
+  // Read-only: recover не создаёт заказ/платёж; сбой — молча пропускаем.
+  const recoveryRunRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!user) return;
+    const attempt = readUnresolvedCheckoutAttempt();
+    const negotiationId = useAppStore.getState().pendingNegotiationId;
+    if (!attempt && !negotiationId) return;
+    const runKey = `${user.id}:${attempt?.key ?? "-"}:${negotiationId ?? "-"}`;
+    if (recoveryRunRef.current === runKey) return;
+    recoveryRunRef.current = runKey;
+    let cancelled = false;
+    (async () => {
+      try {
+        const csrf = await getCsrfToken();
+        const headers = await getSessionAuthHeaders(csrf);
+        const res = await fetch("/api/checkout/recover", {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({
+            idempotencyKey: attempt?.key,
+            negotiationId: negotiationId || undefined,
+          }),
+        });
+        if (cancelled) return;
+        if (!res.ok) return;
+        const data = (await res.json().catch(() => null)) as {
+          found?: boolean;
+          orderId?: string;
+          orderNumber?: string;
+          paymentUrl?: string;
+          total?: number;
+          isStub?: boolean;
+          paymentRoute?: "platform" | "direct";
+          paymentStatus?: string;
+        } | null;
+        if (!data?.found || !data.orderId) return;
+        // Попытка закрыта: найденный заказ — результат той самой отправки.
+        if (attempt?.key) resolveCheckoutIdempotencyAttempt(attempt.key, "success");
+        // Связка израсходована этим заказом — чистим активную позицию.
+        useAppStore.getState().setPendingNegotiationId(null);
+        setOrderResult({
+          orderId: data.orderId,
+          orderNumber: data.orderNumber || "",
+          paymentUrl: data.paymentUrl || "",
+          total: data.total ?? 0,
+          isStub: !!data.isStub,
+          paymentRoute: data.paymentRoute,
+        });
+        clearCart();
+        setStep(3);
+        toast.info("Заказ уже оформлен", {
+          description: `Заказ №${data.orderNumber || data.orderId} ожидает оплаты — продолжите оплату по сохранённой ссылке.`,
+        });
+      } catch {
+        // сеть недоступна — пользователь продолжит обычный флоу; ключ остался
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
+
   // Получатель: префилл из профиля (controlled)
   useEffect(() => {
     if (user) {
@@ -1628,6 +1696,16 @@ export function CheckoutPage() {
         isStub?: boolean;
         paymentRoute?: "platform" | "direct";
         error?: string;
+        existingOrder?: {
+          orderId: string;
+          orderNumber?: string;
+          paymentUrl?: string;
+          total?: number;
+          isStub?: boolean;
+          paymentRoute?: "platform" | "direct";
+          orderStatus?: string;
+          paymentStatus?: string;
+        };
         alternativeWindows?: Array<{ date: string; start: string; end: string }>;
       } | null;
 
@@ -1652,6 +1730,30 @@ export function CheckoutPage() {
       }
 
       if (!res.ok || !data?.orderId) {
+        // 409 OFFER_ALREADY_ORDERED + existingOrder: заказ по этой позиции
+        // Personal Moments УЖЕ оформлен — не новая покупка, а восстановление:
+        // показываем существующий заказ с актуальной ссылкой на оплату.
+        if (
+          res.status === 409 &&
+          data?.existingOrder?.orderId &&
+          (data.existingOrder.paymentStatus ?? "") !== "cancelled"
+        ) {
+          const ex = data.existingOrder;
+          setOrderResult({
+            orderId: ex.orderId,
+            orderNumber: ex.orderNumber || "",
+            paymentUrl: ex.paymentUrl || "",
+            total: ex.total ?? total,
+            isStub: !!ex.isStub,
+            paymentRoute: ex.paymentRoute,
+          });
+          clearCart();
+          setStep(3);
+          toast.info("Заказ по этому предложению уже оформлен", {
+            description: "Продолжите оплату существующего заказа — новая покупка не создана.",
+          });
+          return;
+        }
         // 422: слот недоступен — постоянный баннер + подсказка ближайшего окна
         if (
           res.status === 422 &&

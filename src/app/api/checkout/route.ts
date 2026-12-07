@@ -76,6 +76,9 @@ import {
   type NegotiationRecord,
   type OfferBindingMeta,
 } from "@/lib/negotiation-binding";
+// Personal Moments: неизменяемый серверный снимок связки «предложение ↔ заказ»
+// (восстановление после сбоя между INSERT заказа и записью связи; 0099).
+import { buildPersonalMomentMeta } from "@/lib/personal-moments";
 
 /** Разрешённые ключи кастомизации товара (product-page: filling/coating/decoration/inscription). */
 const ALLOWED_ATTR_KEYS = new Set(["filling", "coating", "decoration", "inscription"]);
@@ -269,6 +272,28 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         user.id
       );
       if (!decision.ok) {
+        // Восстановление потерянного ответа checkout (позиция Personal Moments):
+        // предложение уже израсходовано заказом — сервер указывает на
+        // СУЩЕСТВУЮЩИЙ заказ с актуальной ссылкой на оплату, чтобы клиент
+        // продолжил его оплату, а не запускал новую покупку.
+        if (decision.code === "OFFER_ALREADY_ORDERED") {
+          const existingOrder = await findOrderForNegotiationBinding(negotiationId, user.id);
+          if (existingOrder) {
+            const recovery = await buildReplayResponse(existingOrder);
+            return NextResponse.json(
+              {
+                error: decision.code,
+                message: decision.message,
+                existingOrder: {
+                  ...recovery,
+                  orderStatus: existingOrder.status,
+                  paymentStatus: existingOrder.payment_status,
+                },
+              },
+              { status: 409 }
+            );
+          }
+        }
         return NextResponse.json(
           {
             error: decision.code,
@@ -768,6 +793,21 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           // Z-v32 (PR-5): аудит согласования индивидуальной цены
           // (аддитивный ключ; negotiationId/revisionId/quotedPrice/validUntil)
           ...(offerBindingMeta ? { offerBinding: offerBindingMeta } : {}),
+          // Personal Moments: СЕРВЕРНЫЙ снимок связки для сверки/восстановления
+          // (0099). Пишется ОДИН раз здесь; снимок позиций — тот же массив
+          // orderItems, что идёт в order_items (после оверрайда quoted_price).
+          ...(negotiationBinding && offerBindingMeta
+            ? {
+                personal_moment: buildPersonalMomentMeta({
+                  negotiation: negotiationBinding,
+                  revisionId: offerBindingMeta.revisionId,
+                  buyerId: user.id,
+                  orderItems,
+                  totalRub: total,
+                  boundAt: new Date(),
+                }),
+              }
+            : {}),
           // Z-v29: снимок производственной потребности на момент оформления
           // (неизменяем после INSERT — ни один код-путь не обновляет orders.metadata).
           ...(acceptanceSnapshot ? { acceptance_snapshot: acceptanceSnapshot } : {}),
@@ -1070,6 +1110,46 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       { status: 500 }
     );
   }
+}
+
+/**
+ * Заказ, уже оформленный по принятым переговорам (для 409-recovery):
+ * владелец проверяется — чужие заказы не раскрываются (→ null).
+ */
+async function findOrderForNegotiationBinding(
+  negotiationId: string,
+  userId: string
+): Promise<{
+  id: string;
+  number: string;
+  total: number;
+  subtotal: number | null;
+  delivery_cost: number | null;
+  discount: number | null;
+  status: string;
+  payment_status: string;
+} | null> {
+  const { data: neg } = await supabaseAdmin
+    .from("negotiations")
+    .select("order_id, user_id")
+    .eq("id", negotiationId)
+    .maybeSingle();
+  if (!neg || !neg.order_id || neg.user_id !== userId) return null;
+  const { data: order } = await supabaseAdmin
+    .from("orders")
+    .select("id, number, total, subtotal, delivery_cost, discount, status, payment_status")
+    .eq("id", neg.order_id)
+    .maybeSingle();
+  return (order as {
+    id: string;
+    number: string;
+    total: number;
+    subtotal: number | null;
+    delivery_cost: number | null;
+    discount: number | null;
+    status: string;
+    payment_status: string;
+  } | null) ?? null;
 }
 
 /**
