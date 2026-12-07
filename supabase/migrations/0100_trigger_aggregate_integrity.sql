@@ -269,15 +269,26 @@ WHERE i.negotiations_count IS DISTINCT FROM (
 --    depth). Idempotent no-op там, где 0077 уже применён. Удаление dead-code
 --    функции — отдельное решение владельца (клиентских вызовов нет: src/ grep
 --    auto_assign_confectioner → 0; проверено 2026-12-07).
+--    ВНИМАНИЕ (0101): функция может быть УДАЛЕНА (dead code dropped) —
+--    REVOKE без IF EXISTS в PG не существует, поэтому каждый оператор
+--    обёрнут в проверку существования. Без гарда повторный прогон harness'ом
+--    (db:setup/db:seed пересобирают все файлы) падал 42883.
 -- ============================================================================
-REVOKE ALL ON FUNCTION public.auto_assign_confectioner(uuid, text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.auto_assign_confectioner(uuid, text) FROM anon;
-REVOKE ALL ON FUNCTION public.auto_assign_confectioner(uuid, text) FROM authenticated;
-
 DO $$
 BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
-    EXECUTE 'GRANT EXECUTE ON FUNCTION public.auto_assign_confectioner(uuid, text) TO service_role';
+  IF EXISTS (
+    SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public' AND p.proname = 'auto_assign_confectioner'
+  ) THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.auto_assign_confectioner(uuid, text) FROM PUBLIC';
+    EXECUTE 'REVOKE ALL ON FUNCTION public.auto_assign_confectioner(uuid, text) FROM anon';
+    EXECUTE 'REVOKE ALL ON FUNCTION public.auto_assign_confectioner(uuid, text) FROM authenticated';
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+      EXECUTE 'GRANT EXECUTE ON FUNCTION public.auto_assign_confectioner(uuid, text) TO service_role';
+    END IF;
+    RAISE NOTICE '0100: auto_assign_confectioner — grants re-asserted';
+  ELSE
+    RAISE NOTICE '0100: auto_assign_confectioner отсутствует (удалена 0101) — закрытие не требуется';
   END IF;
 END $$;
 

@@ -1,0 +1,474 @@
+=== A1: ROW-триггеры с событием DELETE ===
+  всего ROW-триггеров с DELETE-событием: 4
+  -- без NEW в теле (безопасно): 0
+  -- с TG_OP-гардом ('DELETE'): 4
+     guarded: update_inquiry_negotiations_count() @ negotiations.negotiations_update_inquiry_count
+     guarded: update_product_rating() @ product_reviews.product_reviews_update_rating
+     guarded: update_tasting_participants() @ tasting_bookings.tasting_bookings_update_count
+     guarded: update_tender_offers_count() @ tender_offers.tender_offers_update_count
+  -- КАНДИДАТЫ НА ДЕФЕКТ (NEW без DELETE-гарда): 0
+
+=== A2: EXECUTE-доступ к функциям public (PostgREST RPC) ===
+  функций public, доступных anon/authenticated/PUBLIC: 341
+  из них SECURITY DEFINER: 46
+     SECDEF: add_bonus_balance(p_user_id text, p_points integer) → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: add_confectioner_balance(p_confectioner_id text, p_amount integer) → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: add_confectioner_balance(p_confectioner_id text, p_amount integer, p_type text, p_order_id text, p_metadata jsonb) → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: app_is_admin() → anon(EXECUTE), authenticated(EXECUTE), postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: app_is_staff() → anon(EXECUTE), authenticated(EXECUTE), postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: apply_yookassa_refund(p_payment_id uuid, p_refund_id text, p_amount_kopecks integer) → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: auto_assign_confectioner(p_order_id uuid, p_city text) → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: can_manage_product_slices(p_product_id text) → anon(EXECUTE), authenticated(EXECUTE), postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: can_read_product_slices(p_product_id text) → anon(EXECUTE), authenticated(EXECUTE), postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: consume_tfa_backup_code(p_user_id uuid, p_code_hash text) → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: consume_tfa_backup_code_v2(p_user_id uuid, p_code_hash text) → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: decrement_comment_likes(p_comment_id text) → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: decrement_followers_count(p_confectioner_id text) → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: decrement_live_viewers(p_stream_id text) → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: decrement_post_likes(p_post_id text) → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: decrement_promo_used_count(p_promo_id text) → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: decrement_story_likes(p_story_id text) → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: deduct_bonus_balance(p_user_id text, p_points integer) → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: deduct_confectioner_balance(p_confectioner_id text, p_amount integer, p_type text, p_order_id text, p_metadata jsonb) → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: handle_new_user() → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: increment_comment_likes(p_comment_id text) → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: increment_followers_count(p_confectioner_id text) → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: increment_lesson_enrolled_count(p_lesson_id text) → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: increment_live_likes(p_stream_id text) → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: increment_live_viewers(p_stream_id text) → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: increment_live_viewers_full(p_stream_id text) → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: increment_moderation_rule_hits(p_rule_id text) → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: increment_post_likes(p_post_id text) → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: increment_promo_used_count(p_promo_id text) → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: increment_story_likes(p_story_id text) → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: increment_story_replies(p_story_id text) → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: increment_story_views(p_story_id text) → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: is_platform_admin() → anon(EXECUTE), authenticated(EXECUTE), postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: record_financial_entry(p_entry_type text, p_amount numeric, p_currency text, p_payment_id uuid, p_order_id uuid, p_refund_id uuid, p_actor_id uuid, p_idempotency_key text, p_metadata jsonb) → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: register_unique_story_view(p_story_id text, p_user_id text) → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: release_escrow_after_delivery() → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: release_escrow_order(p_order_id uuid, p_conf_id text, p_payout integer) → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: reserve_refund(p_payment_id uuid, p_amount numeric) → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: revenue_month() → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: revenue_today() → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: save_page_version() → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: search_products(search_query text, result_limit integer) → anon(EXECUTE), authenticated(EXECUTE), postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: sum_succeeded_payments(p_from_ts timestamp with time zone, p_to_ts timestamp with time zone) → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: toggle_follow_channel(p_confectioner_id text, p_user_id text) → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: toggle_story_like(p_story_id text, p_user_id text) → postgres(EXECUTE), service_role(EXECUTE)
+     SECDEF: update_settings_updated_by() → postgres(EXECUTE), service_role(EXECUTE)
+  SECURITY INVOKER (нормальный класс): 295
+     invoker: apply_inventory_movement_atomic(p_item_id uuid, p_type text, p_quantity numeric, p_actor uuid, p_reason text, p_order_id uuid) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: apply_inventory_write_off_batch(p_owner_id uuid, p_items jsonb, p_order_id uuid, p_batch_id uuid, p_idempotency_key text, p_signature text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: apply_order_write_off_atomic(p_owner_id uuid, p_order_id uuid, p_items jsonb, p_signature text, p_reason text, p_allow_overage boolean, p_actor_is_admin boolean) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: armor(bytea) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: armor(bytea, text[], text[]) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: cash_dist(money, money) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: cleanup_expired_typing() → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: close_expired_tenders() → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: crypt(text, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: date_dist(date, date) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: dearmor(text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: decrypt(bytea, bytea, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: decrypt_iv(bytea, bytea, bytea, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: digest(bytea, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: digest(text, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: encrypt(bytea, bytea, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: encrypt_iv(bytea, bytea, bytea, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: find_confectioners_by_capabilities(p_product_type text, p_base text, p_filling_id text, p_coating text, p_shape text, p_max_tiers integer, p_dietary text[], p_city text, p_limit integer) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: float4_dist(real, real) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: float8_dist(double precision, double precision) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: fn_negotiation_offer_expiry_guard() → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: fn_product_media_limit() → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_bit_compress(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_bit_consistent(internal, bit, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_bit_penalty(internal, internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_bit_picksplit(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_bit_same(gbtreekey_var, gbtreekey_var, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_bit_union(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_bool_compress(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_bool_consistent(internal, boolean, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_bool_fetch(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_bool_penalty(internal, internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_bool_picksplit(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_bool_same(gbtreekey2, gbtreekey2, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_bool_union(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_bpchar_compress(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_bpchar_consistent(internal, character, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_bytea_compress(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_bytea_consistent(internal, bytea, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_bytea_penalty(internal, internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_bytea_picksplit(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_bytea_same(gbtreekey_var, gbtreekey_var, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_bytea_union(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_cash_compress(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_cash_consistent(internal, money, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_cash_distance(internal, money, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_cash_fetch(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_cash_penalty(internal, internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_cash_picksplit(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_cash_same(gbtreekey16, gbtreekey16, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_cash_union(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_date_compress(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_date_consistent(internal, date, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_date_distance(internal, date, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_date_fetch(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_date_penalty(internal, internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_date_picksplit(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_date_same(gbtreekey8, gbtreekey8, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_date_union(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_decompress(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_enum_compress(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_enum_consistent(internal, anyenum, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_enum_fetch(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_enum_penalty(internal, internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_enum_picksplit(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_enum_same(gbtreekey8, gbtreekey8, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_enum_union(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_float4_compress(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_float4_consistent(internal, real, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_float4_distance(internal, real, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_float4_fetch(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_float4_penalty(internal, internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_float4_picksplit(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_float4_same(gbtreekey8, gbtreekey8, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_float4_union(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_float8_compress(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_float8_consistent(internal, double precision, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_float8_distance(internal, double precision, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_float8_fetch(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_float8_penalty(internal, internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_float8_picksplit(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_float8_same(gbtreekey16, gbtreekey16, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_float8_union(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_inet_compress(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_inet_consistent(internal, inet, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_inet_penalty(internal, internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_inet_picksplit(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_inet_same(gbtreekey16, gbtreekey16, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_inet_union(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_int2_compress(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_int2_consistent(internal, smallint, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_int2_distance(internal, smallint, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_int2_fetch(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_int2_penalty(internal, internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_int2_picksplit(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_int2_same(gbtreekey4, gbtreekey4, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_int2_union(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_int4_compress(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_int4_consistent(internal, integer, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_int4_distance(internal, integer, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_int4_fetch(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_int4_penalty(internal, internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_int4_picksplit(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_int4_same(gbtreekey8, gbtreekey8, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_int4_union(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_int8_compress(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_int8_consistent(internal, bigint, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_int8_distance(internal, bigint, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_int8_fetch(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_int8_penalty(internal, internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_int8_picksplit(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_int8_same(gbtreekey16, gbtreekey16, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_int8_union(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_intv_compress(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_intv_consistent(internal, interval, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_intv_decompress(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_intv_distance(internal, interval, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_intv_fetch(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_intv_penalty(internal, internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_intv_picksplit(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_intv_same(gbtreekey32, gbtreekey32, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_intv_union(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_macad8_compress(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_macad8_consistent(internal, macaddr8, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_macad8_fetch(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_macad8_penalty(internal, internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_macad8_picksplit(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_macad8_same(gbtreekey16, gbtreekey16, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_macad8_union(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_macad_compress(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_macad_consistent(internal, macaddr, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_macad_fetch(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_macad_penalty(internal, internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_macad_picksplit(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_macad_same(gbtreekey16, gbtreekey16, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_macad_union(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_numeric_compress(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_numeric_consistent(internal, numeric, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_numeric_penalty(internal, internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_numeric_picksplit(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_numeric_same(gbtreekey_var, gbtreekey_var, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_numeric_union(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_oid_compress(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_oid_consistent(internal, oid, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_oid_distance(internal, oid, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_oid_fetch(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_oid_penalty(internal, internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_oid_picksplit(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_oid_same(gbtreekey8, gbtreekey8, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_oid_union(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_text_compress(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_text_consistent(internal, text, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_text_penalty(internal, internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_text_picksplit(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_text_same(gbtreekey_var, gbtreekey_var, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_text_union(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_time_compress(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_time_consistent(internal, time without time zone, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_time_distance(internal, time without time zone, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_time_fetch(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_time_penalty(internal, internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_time_picksplit(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_time_same(gbtreekey16, gbtreekey16, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_time_union(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_timetz_compress(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_timetz_consistent(internal, time with time zone, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_ts_compress(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_ts_consistent(internal, timestamp without time zone, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_ts_distance(internal, timestamp without time zone, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_ts_fetch(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_ts_penalty(internal, internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_ts_picksplit(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_ts_same(gbtreekey16, gbtreekey16, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_ts_union(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_tstz_compress(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_tstz_consistent(internal, timestamp with time zone, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_tstz_distance(internal, timestamp with time zone, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_uuid_compress(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_uuid_consistent(internal, uuid, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_uuid_fetch(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_uuid_penalty(internal, internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_uuid_picksplit(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_uuid_same(gbtreekey32, gbtreekey32, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_uuid_union(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_var_decompress(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbt_var_fetch(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbtreekey16_in(cstring) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbtreekey16_out(gbtreekey16) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbtreekey2_in(cstring) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbtreekey2_out(gbtreekey2) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbtreekey32_in(cstring) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbtreekey32_out(gbtreekey32) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbtreekey4_in(cstring) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbtreekey4_out(gbtreekey4) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbtreekey8_in(cstring) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbtreekey8_out(gbtreekey8) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbtreekey_var_in(cstring) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gbtreekey_var_out(gbtreekey_var) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gen_random_bytes(integer) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gen_random_uuid() → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gen_salt(text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gen_salt(text, integer) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: generate_order_number() → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: generate_ticket_number() → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: get_popular_products(p_city text, p_category text, p_limit integer) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: get_product_price_at(p_product_id uuid, p_variant_id uuid, p_at timestamp with time zone) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gin_extract_query_trgm(text, internal, smallint, internal, internal, internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gin_extract_value_trgm(text, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gin_trgm_consistent(internal, smallint, text, integer, internal, internal, internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gin_trgm_triconsistent(internal, smallint, text, integer, internal, internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gtrgm_compress(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gtrgm_consistent(internal, text, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gtrgm_decompress(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gtrgm_distance(internal, text, smallint, oid, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gtrgm_in(cstring) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gtrgm_options(internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gtrgm_out(gtrgm) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gtrgm_penalty(internal, internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gtrgm_picksplit(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gtrgm_same(gtrgm, gtrgm, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: gtrgm_union(internal, internal) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: handle_chat_updated_at() → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: handle_marketplace_updated_at() → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: handle_updated_at() → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: hmac(bytea, bytea, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: hmac(text, text, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: int2_dist(smallint, smallint) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: int4_dist(integer, integer) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: int8_dist(bigint, bigint) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: interval_dist(interval, interval) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: inventory_unit_alias_info(p_raw text, OUT dim text, OUT factor numeric) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: inventory_unit_convert_qty(p_qty numeric, p_from text, p_to text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: oid_dist(oid, oid) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: pgp_armor_headers(text, OUT key text, OUT value text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: pgp_key_id(bytea) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: pgp_pub_decrypt(bytea, bytea) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: pgp_pub_decrypt(bytea, bytea, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: pgp_pub_decrypt(bytea, bytea, text, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: pgp_pub_decrypt_bytea(bytea, bytea) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: pgp_pub_decrypt_bytea(bytea, bytea, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: pgp_pub_decrypt_bytea(bytea, bytea, text, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: pgp_pub_encrypt(text, bytea) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: pgp_pub_encrypt(text, bytea, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: pgp_pub_encrypt_bytea(bytea, bytea) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: pgp_pub_encrypt_bytea(bytea, bytea, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: pgp_sym_decrypt(bytea, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: pgp_sym_decrypt(bytea, text, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: pgp_sym_decrypt_bytea(bytea, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: pgp_sym_decrypt_bytea(bytea, text, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: pgp_sym_encrypt(text, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: pgp_sym_encrypt(text, text, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: pgp_sym_encrypt_bytea(bytea, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: pgp_sym_encrypt_bytea(bytea, text, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: refresh_monthly_revenue() → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: set_confectioners_updated_at() → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: set_limit(real) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: set_product_price(p_actor uuid, p_product_id uuid, p_variant_id uuid, p_amount integer, p_effective_from timestamp with time zone, p_reason text, p_comment text, p_source text, p_cost_snapshot integer, p_idempotency_key text, p_actor_is_admin boolean) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: show_limit() → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: show_trgm(text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: similarity(text, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: similarity_dist(text, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: similarity_op(text, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: strict_word_similarity(text, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: strict_word_similarity_commutator_op(text, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: strict_word_similarity_dist_commutator_op(text, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: strict_word_similarity_dist_op(text, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: strict_word_similarity_op(text, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: sync_effective_product_prices() → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: time_dist(time without time zone, time without time zone) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: ts_dist(timestamp without time zone, timestamp without time zone) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: tstz_dist(timestamp with time zone, timestamp with time zone) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: update_channel_last_message() → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: update_inquiry_negotiations_count() → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: update_product_rating() → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: update_recipe_with_ingredients(p_recipe_id uuid, p_root jsonb, p_steps jsonb, p_ingredients jsonb, p_substitutes jsonb, p_variants jsonb, p_sources jsonb) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: update_tasting_participants() → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: update_tender_offers_count() → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: update_ticket_on_message() → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: update_updated_at_column() → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: update_venue_bookings_updated_at() → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: uuid_generate_v1() → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: uuid_generate_v1mc() → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: uuid_generate_v3(namespace uuid, name text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: uuid_generate_v4() → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: uuid_generate_v5(namespace uuid, name text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: uuid_nil() → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: uuid_ns_dns() → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: uuid_ns_oid() → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: uuid_ns_url() → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: uuid_ns_x500() → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: word_similarity(text, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: word_similarity_commutator_op(text, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: word_similarity_dist_commutator_op(text, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: word_similarity_dist_op(text, text) → postgres(EXECUTE), service_role(EXECUTE)
+     invoker: word_similarity_op(text, text) → postgres(EXECUTE), service_role(EXECUTE)
+
+=== A3: RLS-карта public-таблиц (PostgREST-доступность) ===
+  таблиц public: 263; RLS включён: 173; БЕЗ RLS: 90
+     NO-RLS: accounts
+     NO-RLS: action_logs
+     NO-RLS: ai_learning_logs
+     NO-RLS: ai_learning_profiles
+     NO-RLS: audit_logs
+     NO-RLS: banners
+     NO-RLS: blacklist
+     NO-RLS: blogger_profiles
+     NO-RLS: business_expenses
+     NO-RLS: cake_subscriptions
+     NO-RLS: certification_agent_profiles
+     NO-RLS: channel_comments
+     NO-RLS: channel_followers
+     NO-RLS: channel_likes
+     NO-RLS: channel_posts
+     NO-RLS: channel_stories
+     NO-RLS: chat_notification_settings
+     NO-RLS: chat_rooms
+     NO-RLS: cms_blocks
+     NO-RLS: cms_section_blocks
+     NO-RLS: cms_sections
+     NO-RLS: confectioner_ateliers
+     NO-RLS: confectioner_lessons
+     NO-RLS: constructor_drafts
+     NO-RLS: conversation_memories
+     NO-RLS: copywriter_profiles
+     NO-RLS: corporate_client_profiles
+     NO-RLS: courier_locations
+     NO-RLS: courier_profiles
+     NO-RLS: customer_profiles
+     NO-RLS: decor_products
+     NO-RLS: event_organizer_profiles
+     NO-RLS: financial_audit_logs
+     NO-RLS: food_service_profiles
+     NO-RLS: franchisee_profiles
+     NO-RLS: image_processing_queue
+     NO-RLS: insurance_contributions
+     NO-RLS: live_stream_messages
+     NO-RLS: live_stream_orders
+     NO-RLS: live_stream_viewers
+     NO-RLS: live_streams
+     NO-RLS: maintenance_logs
+     NO-RLS: media_files
+     NO-RLS: message_attachments
+     NO-RLS: message_reactions
+     NO-RLS: message_reports
+     NO-RLS: moderator_profiles
+     NO-RLS: nav_menu_items
+     NO-RLS: nutritionist_profiles
+     NO-RLS: order_fraud_logs
+     NO-RLS: order_negotiations
+     NO-RLS: order_tracking
+     NO-RLS: pickup_point_profiles
+     NO-RLS: price_inquiries
+     NO-RLS: product_price_audit
+     NO-RLS: product_price_history
+     NO-RLS: promo_campaigns
+     NO-RLS: promotions
+     NO-RLS: quality_inspector_profiles
+     NO-RLS: recurring_orders
+     NO-RLS: referrals
+     NO-RLS: refresh_tokens
+     NO-RLS: relationship_contexts
+     NO-RLS: reviews
+     NO-RLS: schema_migrations
+     NO-RLS: semaphores
+     NO-RLS: service_bookings
+     NO-RLS: sessions
+     NO-RLS: simplex_contacts
+     NO-RLS: simplex_messages
+     NO-RLS: site_settings
+     NO-RLS: story_likes
+     NO-RLS: story_replies
+     NO-RLS: studio_profiles
+     NO-RLS: taster_profiles
+     NO-RLS: tax_reports
+     NO-RLS: team_activity_logs
+     NO-RLS: team_events
+     NO-RLS: team_invitations
+     NO-RLS: team_members
+     NO-RLS: team_tasks
+     NO-RLS: two_factor_challenges
+     NO-RLS: user_holidays
+     NO-RLS: users
+     NO-RLS: video_feed_items
+     NO-RLS: video_reviews
+     NO-RLS: wholesale_prices
+     NO-RLS: wholesaler_profiles
+     NO-RLS: wishlist_items
+     NO-RLS: yookassa_refund_events
+  RLS включён, но 0 политик (полная блокировка для не-BYPASSRLS ролей): 5
+     RLS-empty: direct_payments
+     RLS-empty: oauth_identity_links
+     RLS-empty: password_reset_tokens
+     RLS-empty: payment_settings_history
+     RLS-empty: user_consent_events
+  таблиц БЕЗ RLS, читаемых anon/authenticated (SELECT-грант): 3
+     EXPOSED-READ: decor_products → authenticated
+     EXPOSED-READ: schema_migrations → anon, authenticated
+     EXPOSED-READ: service_bookings → authenticated
+
+=== A4: миграция 0026 (storage buckets + confectioners RLS) ===
+  storage.buckets: 8
+     bucket: avatars (public=true)
+     bucket: chat (public=false)
+     bucket: covers (public=true)
+     bucket: documents (public=false)
+     bucket: media (public=true)
+     bucket: messages (public=false)
+     bucket: portfolio (public=true)
+     bucket: product_images (public=true)
+  confectioners RLS enabled: true
+  confectioners policies: confectioners_delete_own, confectioners_insert_own, confectioners_select_admin, confectioners_select_own, confectioners_select_public, confectioners_update_own
+
+=== A5: дрейф агрегатов (пост-0100 контроль) ===
+  drift: products=0, tenders=0, tastings=0, inquiries=0 (0 = чисто)

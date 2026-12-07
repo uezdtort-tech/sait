@@ -11547,3 +11547,43 @@ SECURITY DEFINER, меняет orders.status='CONFIRMED'. В живой лока
 - Техническая верификация свежего fine-grained PAT владельца: GET /user → HTTP 200 (login uezdtort-tech, github-authentication-token-expiration: 2027-02-04 23:21:00 UTC, длина 93); GET /repos/uezdtort-tech/sait → HTTP 200, permissions {admin:true, maintain:true, push:true, triage:true, pull:true}. 401 Bad credentials отсутствует — прошлый токен был повреждён при копировании, новый рабочий.
 - push-sait.sh main: d9fb4c5b..db149a49 — OK (fast-forward, без force). Remote подтверждён ls-remote: refs/heads/main = db149a49.
 - Токен в логах/выводе не сохраняется (только GH_TOKEN env на время команды; в работе маскировался).
+
+## 2026-12-07T20:45+03 | pg-mechanisms-audit-round2 | системный аудит PG-механизмов → миграция 0101 (RPC-точка входа удалена, чтение закрыто) + хвосты продакшена
+
+### 1. Аудит A1–A5 (новый инструмент: scripts/db/audit-pg-mechanisms.mjs, только SELECT)
+- **A1 (триггеры)**: все 4 ROW-триггера с DELETE-событием — с TG_OP-гардом после 0100; новых кандидатов класса «NEW при DELETE» **нет** (проверка по живой БД, не по файлам).
+- **A2 (RPC-поверхность)**: 341 функция public доступна ролям PostgREST; из 46 SECURITY DEFINER наружу торчат только 5 — 4 RLS-хелпера (app_is_admin, app_is_staff, is_platform_admin, can_*_product_slices) + search_products (сознательно сохранён 0077). Все чувствительные (балансы, escrow, возвраты, TFA, финансовый журнал) — только service_role.
+- **A3 (RLS-карта)**: 263 таблицы public, 90 без RLS, но фактически читаемых anon/authenticated — **только 3**: decor_products (authenticated), schema_migrations (anon+authenticated), service_bookings (authenticated). Проверено: обе прикладные читаются серверными маршрутами через supabaseAdmin (decor/products/route.ts:10, services/bookings/route.ts:10), schema_migrations в src/ не упоминается. Остальные 87 закрыты отозванными грантами; 5 чувствительных (password_reset_tokens, direct_payments, oauth_identity_links, payment_settings_history, user_consent_events) закрыты паттерном «RLS без политик» = deny-all.
+- **A4 (0026)**: 8 storage.buckets на месте (media/avatars/covers/portfolio/product_images — public; chat/documents/messages — private), RLS confectioners включён, 6 политик.
+- **A5**: дрейф агрегатов после 0100 — 0 по всем 4 контурам.
+
+### 2. Миграция 0101_security_surface_closures.sql (реализация выводов)
+- **DROP public.auto_assign_confectioner(uuid, text)** — единственная мёртвая RPC-точка входа в коммерческое состояние (меняла orders.status='CONFIRMED'; 0 вызовов в src/ и scripts/; тело и гранты для отката — в шапке). Решение владельца («лишняя точка входа») реализовано; SECURITY DEFINER стало 45, все — service_role либо документированные RLS-хелперы.
+- REVOKE SELECT decor_products, schema_migrations, service_bookings у anon/authenticated/PUBLIC (сервер не затронут — service_role).
+- Профилактические REVOKE на 24 чувствительных таблицах без RLS (сессии/токены/2FA/финансы/аудит/фрод/AI-память/цены с cost_snapshot) — сегодня no-op, страховка от будущих blanket-GRANT вида 0002:572.
+- Финальный контроль в миграции: читаемых без RLS осталось **0**.
+- Идемпотентность: применена дважды — no-op; lint 0 errors.
+
+### 3. Пойман и исправлен собственный дефект порядка миграций
+db:seed (harness пересобирает все файлы) падал 42883: 0100 делал безусловный REVOKE функции, которую 0101 уже удалила. Фикс: REVOKE/GRANT-блок 0100 обёрнут в проверку существования (REVOKE IF EXISTS в PG не существует). После фикса полный пересбор схемы + demo-сид прошли чисто — контракт «повторный прогон = no-op» восстановлен.
+
+### 4. Dependabot-волна: PR #1, #3 смержены, #5 разрешён в main
+- Токен владельца позволяет merge (Contents:write), но НЕ close-without-merge (pull_requests:write → 403 на PATCH /pulls/11).
+- #1 kong 3.9.5 — merged; #3 storage-api v1.104.2 — merged (проверены патчи: только FROM-строки, COPY --from идёт по алиасам стадий — ловушки версионированных путей, как у realtime в прошлом раунде, нет).
+- #5 imgproxy v4.0.26 — конфликт (пересечение с #3 в блоке FROM): изменение внесено напрямую в main коммитом 7ea87e1a; dependabot перебазирует свой PR сам. Остались открытыми: #11 (нужен PR:write или закрытие владельцем в UI), #5 (авто-перебаза).
+
+### 5. production-watch: журнал создан, прод по-прежнему недоступен
+- Файл production-watch.log создан: бэкфилл-запись 2026-12-06T21:11Z + свежий обход 2026-12-07T17:34Z.
+- Факт: DNS ок (conditera.ru и www → 185.218.111.176), TCP 443 **и** TCP 80 — connect timeout; /api/health, /, /api/products, /api/decor/products, /api/services — 0 ответов. Уровень: сервер/файрвол/хостинг — не приложение. Действие за владельцем (панель хостинга).
+
+### 6. Браузерная верификация золотого пути (агент-браузер, demo-данные)
+- Главная: рендер, шапка, навигация, город-баннер — ок; ошибок консоли нет.
+- Каталог: 12 товаров от 5 кондитеров, фильтры, AI-подбор — ок.
+- Карточка товара (/product?id=pastila-yabloko-bez-sahara): фото, **рейтинг 4.0 (1 отзыв) = ровно значение из БД** (контур агрегатов согласован), характеристики, похожие — ок; все API 200.
+- pgrst-шим работает под service_role — REVOKE 0101 на клиентские роли его не задевают (подтверждено dev.log: все role=service_role).
+
+### Артефакты
+- supabase/migrations/0101_security_surface_closures.sql; фикс идемпотентности 0100.
+- scripts/db/audit-pg-mechanisms.mjs + evidence (pre/post-0101 логи в docs/evidence/db-triggers/).
+- production-watch.log (первый журнал наблюдения).
+- Коммиты: 7ea87e1a (imgproxy в main) + этот; push — новым токеном владельца (валиден до 2027-02-04, Contents:RW, merge — ок, PR-close — 403).

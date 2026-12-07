@@ -53,6 +53,8 @@ local-*
 *.log
 # exception: evidence logs are primary release-gate proof (unique name + SHA), keep tracked
 !docs/evidence/**/*.log
+# exception: production-watch — operational uptime journal of conditera.ru (append-only, see scripts/production-watch-run.sh)
+!production-watch.log
 dev.log
 dev.out.log
 test
