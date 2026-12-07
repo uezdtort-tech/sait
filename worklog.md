@@ -11587,3 +11587,27 @@ db:seed (harness пересобирает все файлы) падал 42883: 0
 - scripts/db/audit-pg-mechanisms.mjs + evidence (pre/post-0101 логи в docs/evidence/db-triggers/).
 - production-watch.log (первый журнал наблюдения).
 - Коммиты: 7ea87e1a (imgproxy в main) + этот; push — новым токеном владельца (валиден до 2027-02-04, Contents:RW, merge — ок, PR-close — 403).
+
+## 2026-12-07T21:05+03 | money-ledgers-audit | аудиторский цикл: журнал миграций ↔ живая схема + единый владелец факта в финансовом контуре → миграция 0102
+
+### 1. Сверка миграционного журнала с живой схемой (запрос владельца)
+- Новый зонд scripts/db/probe-ledger-reconciliation.mjs (леджер public.schema_migrations ↔ supabase/migrations ↔ фактические колонки/функции). Лог: docs/evidence/money-ledgers/ledger-reconciliation-*.log.
+- Факты локальной PG17 (:54329/conditera): леджер 108 = диск 108, расхождений НЕТ. «0031 не зарегистрирована» не воспроизводится — она в леджере; «organization_verifications — 13 колонок» не воспроизводится — 24 (0010: 13 базовых + 0031: +11), число 13 — это 0010. Файла 0164 в репозитории не существует (максимум 0101). npd_status_checks отсутствует и repo-wide нигде не упоминается — не сломанная миграция, а несуществующая функция (НПД в dadata.ts — ручная проверка ФНС). Вероятный источник отчёта владельца — прод-леджер Supabase (недоступен, TCP 443 таймауты); при восстановлении — прогнать зонд против прода.
+- Таблица «расхождений» из отчёта полностью объяснена без применения миграций вслепую — риска порчи нет.
+
+### 2. Финансовый контур: установлен владелец каждого факта (docs/pay/MONEY_LEDGERS_AUDIT.md)
+- Инвентаризация писателей: financial_ledger — только recordFinancialEntrySafe из checkout/webhook/refund (платформенный контур платежей/возвратов, 0063a: «после факта», дедуп uq_financial_ledger_idem_key); confectioner_transactions — 3 SQL-функции в той же транзакции движения (журнал продавца, 0038); release_escrow_order — только в журнале продавца. Два журнала — не дубль, а разные охваты; РЕАЛЬНЫЙ разрыв: платформенный журнал не знал об оттоке продавцу.
+- Оба журнала локально ПУСТЫ (0 строк) — исторических обязательств на локальной БД нет.
+- Легаси-оверлоад add_confectioner_balance(text,int) (0013) существует ВМЕСТЕ с 0038-оверлоадом → 2-арг вызов НЕОДНОЗНАЧЕН: эмпирика probe-overload-resolution.mjs — T1 ERROR 42725 «function is not unique» (PostgREST PGRST201/500). Поражены ОБА компенсационных пути: reject-возврат резерва (admin/payouts) и компенсация reserve race (payouts/request) — резерв не возвращался, спроектированные 0038 типы payout_reject_refund/payout_reserve_compensation не записывались ни разу.
+- Прецедент внутри репо: 0094 чинил ИДЕНТИЧНЫЙ дефект для deduct тем же DROP'ом — на add не перенесли. 0102 завершает.
+
+### 3. Реализация (миграция 0102 + код)
+- 0102_money_journal_alignment.sql: DROP 2-арг оверлоада add (ROLLBACK-тело в шапке; контрольные гварды «ровно 1 сигнатура»), CHECK financial_ledger расширен типом escrow_released (−payout отток продавцу), комментарии-контракты. Применена локально (леджер 109), идемпотентна (повтор — 0 newly applied), probe после применения: T1 OK journal_rows=1.
+- src admin/payouts: reject-возврат → явная 5-арг форма, p_type='payout_reject_refund', metadata.payoutRequestId.
+- src payouts/request: резерв → p_type='payout_reserve' + p_order_id=<заявка> (прежде дефолт 'debit' с NULL — неотличим от произвольного дебета); компенсация → p_type='payout_reserve_compensation' + p_order_id.
+- src cron/escrow-release: recordEscrowReleasedLedger — проводка financial_ledger 'escrow_released' (−payout, key escrow-released:<order_id>) после факта, fail-safe, в ОБОИХ исходах (outcome=1 и outcome=0) — окно крэша «выпуск успешен → падение до записи» самовосстанавливается следующим прогоном (payout детерминирован снапшотами), дедуп не даёт дублей.
+- src lib/financial-ledger.ts: тип escrow_released + знаковая модель в шапке (sum(amount) ≈ комиссия; прямые платежи 0093 платформенный контур не проходят).
+- lint: 0 errors (15 предсуществующих warnings). Легаси-fallback releaseEscrowLegacy остаётся безжурнальным по движению баланса (аварийный путь при не-применённой 0037) — осознанный компромисс, закрывается применением 0037/0038 на инфраструктуре.
+
+### 4. Открытые пункты за владельцем
+- Применение 0100/0101/0102 на проде через harness после восстановления доступности; одноразовая ops-сверка reject-заявок с резервом по логам «REFUND FAILED — РУЧНАЯ СВЕРКА» (эти резервы не возвращались) и ручная компенсация; VALIDATE CONSTRAINT NOT VALID FK confectioner_transactions после ops-сверки; решение по автоматической проверке НПД через ФНС как новая задача.

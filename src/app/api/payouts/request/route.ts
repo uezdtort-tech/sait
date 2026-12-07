@@ -380,11 +380,17 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       throw new HttpError(500, "Не удалось зарегистрировать выплату");
     }
 
-    // Резервируем средства: атомарное списание баланса через RPC (0013)
+    // Резервируем средства: атомарное списание баланса через RPC (0013).
+    // 0102: явные p_type 'payout_reserve' (таксономия 0038) + p_order_id =
+    // id заявки — прежде резолвился дефолт ('debit', orderId NULL) и резерв
+    // был неотличим в журнале от произвольного дебета.
     const { error: balanceErr } = await supabaseAdmin
       .rpc("deduct_confectioner_balance", {
         p_confectioner_id: confectioner.id,
         p_amount: body.amount,
+        p_type: "payout_reserve",
+        p_order_id: payoutRequest.id,
+        p_metadata: { source: "payouts/request", payoutRequestId: payoutRequest.id },
       });
 
     if (balanceErr) {
@@ -463,9 +469,16 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
             console.error("[payouts/request] unreserve failed (needs ops):", unreserveErr.message);
           }
         }
+        // pay3b + 0102: явная 5-арг форма — тип 'payout_reserve_compensation'
+        // (таксономия 0038). Прежний 2-арг вызов был АМБИГУИЗМЕННЫМ
+        // (42725/PGRST201: два оверлоада add_confectioner_balance),
+        // компенсация падала в «нужна ручная сверка». Оверлоад 0013 удалён 0102.
         const { error: refundErr } = await supabaseAdmin.rpc("add_confectioner_balance", {
           p_confectioner_id: confectioner.id,
           p_amount: body.amount,
+          p_type: "payout_reserve_compensation",
+          p_order_id: payoutRequest.id,
+          p_metadata: { source: "payouts/request", payoutRequestId: payoutRequest.id },
         });
         if (refundErr) {
           console.error(

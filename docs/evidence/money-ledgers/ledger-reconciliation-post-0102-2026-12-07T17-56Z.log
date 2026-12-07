@@ -1,0 +1,205 @@
+
+=== LEDGER (public.schema_migrations) (109 rows) ===
+{"filename":"0001_init.sql"}
+{"filename":"0002_marketplace.sql"}
+{"filename":"0003_search_function.sql"}
+{"filename":"0004_cake_builder_chat.sql"}
+{"filename":"0005_crm_cms.sql"}
+{"filename":"0006_products_extended.sql"}
+{"filename":"0007_tenders.sql"}
+{"filename":"0008_geo.sql"}
+{"filename":"0009_cms_payments_extended.sql"}
+{"filename":"0010_extended_catalog.sql"}
+{"filename":"0011_rbac_franchise_escrow.sql"}
+{"filename":"0012_new_roles_recipes_loyalty_ai.sql"}
+{"filename":"0013_atomic_counter_helpers.sql"}
+{"filename":"0014_builder_config.sql"}
+{"filename":"0015_uploads_registry.sql"}
+{"filename":"0016b_prisma_enums.sql"}
+{"filename":"0017_sync_missing_tables.sql"}
+{"filename":"0017b_channel_moderation.sql"}
+{"filename":"0018_audit_log_table.sql"}
+{"filename":"0019_missing_runtime_tables.sql"}
+{"filename":"0020_filling_moderation.sql"}
+{"filename":"0021_holidays_events.sql"}
+{"filename":"0022_confectioner_capabilities.sql"}
+{"filename":"0023_pricing_components.sql"}
+{"filename":"0024_supabase_optimization.sql"}
+{"filename":"0025_grants_and_fixes.sql"}
+{"filename":"0026_storage_buckets_and_confectioners_rls.sql"}
+{"filename":"0027_confectioner_identity_unification.sql"}
+{"filename":"0028_profiles_registration_columns.sql"}
+{"filename":"0029_service_products.sql"}
+{"filename":"0030_rls_user_roles_profiles.sql"}
+{"filename":"0031_org_verifications_schema.sql"}
+{"filename":"0032_db_fixes_and_optimization.sql"}
+{"filename":"0033_venue_bookings.sql"}
+{"filename":"0034_money_path_identity.sql"}
+{"filename":"0035_payment_integrity.sql"}
+{"filename":"0036_payout_integrity.sql"}
+{"filename":"0037_payout_linkage.sql"}
+{"filename":"0038_ledger_reconciliation.sql"}
+{"filename":"0039_release_readiness.sql"}
+{"filename":"0040_local_runtime.sql"}
+{"filename":"0041_refund_idempotency.sql"}
+{"filename":"0042_profile_notify_prefs.sql"}
+{"filename":"0043_additive_schema_alignment.sql"}
+{"filename":"0044_user_challenges_claim.sql"}
+{"filename":"0045_fix_bonus_balance_rpc_uuid_text.sql"}
+{"filename":"0046_inventory_movements.sql"}
+{"filename":"0047_chat_support_indexes.sql"}
+{"filename":"0048_inventory_atomic_movement.sql"}
+{"filename":"0049_inventory_write_off_idempotency.sql"}
+{"filename":"0050_hot_path_indexes.sql"}
+{"filename":"0051_hot_query_indexes.sql"}
+{"filename":"0052_product_card_media.sql"}
+{"filename":"0053_ops_center.sql"}
+{"filename":"0054_order_lifecycle_capacity.sql"}
+{"filename":"0055_business_scale.sql"}
+{"filename":"0056_oauth_identity_links.sql"}
+{"filename":"0057_order_reviews.sql"}
+{"filename":"0058_chat_channels_order_unique.sql"}
+{"filename":"0059_notification_prefs_columns.sql"}
+{"filename":"0060_p11_hardening_integrity.sql"}
+{"filename":"0061_drop_orders_log_status_trigger.sql"}
+{"filename":"0061a_user_consent_events.sql"}
+{"filename":"0062_cart_custom_items.sql"}
+{"filename":"0062a_cart_sync_custom.sql"}
+{"filename":"0062b_reference_catalog.sql"}
+{"filename":"0063_cake_project_spec.sql"}
+{"filename":"0063a_financial_ledger.sql"}
+{"filename":"0064_product_slices_rls.sql"}
+{"filename":"0064a_supplier_procurement.sql"}
+{"filename":"0065_recipes_content_extension.sql"}
+{"filename":"0066_recipe_children.sql"}
+{"filename":"0066a_service_role_default_grants.sql"}
+{"filename":"0067_recipe_ingredients_normalization.sql"}
+{"filename":"0067a_repair_updated_at_triggers.sql"}
+{"filename":"0068_recipe_marketplace_bridge.sql"}
+{"filename":"0069_recipe_jsonb_normalization.sql"}
+{"filename":"0070_recipe_production_contour.sql"}
+{"filename":"0071_inventory_writeoff_idempotency_rls.sql"}
+{"filename":"0072_recipe_purchases_entitlement.sql"}
+{"filename":"0074_user_roles_rls_recursion_fix.sql"}
+{"filename":"0075_recipe_purchases_recipe_fk_fix.sql"}
+{"filename":"0076_recipe_moderation_fields.sql"}
+{"filename":"0077_release_security_closures.sql"}
+{"filename":"0078_recipe_purchases_author_read_policy_fix.sql"}
+{"filename":"0079_diagnostics_incidents.sql"}
+{"filename":"0080_cart_remove_zombie_check.sql"}
+{"filename":"0081_order_writeoff_atomic_and_recipe_atomic_patch.sql"}
+{"filename":"0082_cms_versions_audit.sql"}
+{"filename":"0083_product_price_history.sql"}
+{"filename":"0084_order_items_price_version.sql"}
+{"filename":"0085_offer_expiry.sql"}
+{"filename":"0086_price_history_fixes.sql"}
+{"filename":"0087_cms_public_defaults.sql"}
+{"filename":"0088_ai_assistant_repair.sql"}
+{"filename":"0089_cms_pages_seed_defaults.sql"}
+{"filename":"0090_cities.sql"}
+{"filename":"0091_password_reset_tokens.sql"}
+{"filename":"0092_recipe_acceptances_canonical.sql"}
+{"filename":"0093_direct_payments.sql"}
+{"filename":"0094_deduct_rpc_dedup.sql"}
+{"filename":"0095_user_favorite_cities.sql"}
+{"filename":"0096_knowledge_base_rag.sql"}
+{"filename":"0097_channel_defaults.sql"}
+{"filename":"0098_release_cancelled_negotiation_bindings.sql"}
+{"filename":"0099_personal_moments_resilience.sql"}
+{"filename":"0100_trigger_aggregate_integrity.sql"}
+{"filename":"0101_security_surface_closures.sql"}
+{"filename":"0102_money_journal_alignment.sql"}
+
+=== RECONCILIATION ledger vs disk ===
+ledger: 109 | disk: 109
+on disk, NOT in ledger: []
+in ledger, NOT on disk: []
+
+=== TABLE addresses (8 rows) ===
+{"column_name":"id","data_type":"uuid","is_nullable":"NO","column_default":"gen_random_uuid()"}
+{"column_name":"user_id","data_type":"uuid","is_nullable":"NO","column_default":null}
+{"column_name":"label","data_type":"text","is_nullable":"YES","column_default":null}
+{"column_name":"text","data_type":"text","is_nullable":"NO","column_default":null}
+{"column_name":"lat","data_type":"numeric","is_nullable":"YES","column_default":null}
+{"column_name":"lng","data_type":"numeric","is_nullable":"YES","column_default":null}
+{"column_name":"is_default","data_type":"boolean","is_nullable":"YES","column_default":"false"}
+{"column_name":"created_at","data_type":"timestamp with time zone","is_nullable":"YES","column_default":"now()"}
+
+=== TABLE orders (address/geo columns) (4 rows) ===
+{"column_name":"delivery_address","data_type":"text","is_nullable":"YES"}
+{"column_name":"delivery_city","data_type":"text","is_nullable":"YES"}
+{"column_name":"delivery_postal_code","data_type":"text","is_nullable":"YES"}
+{"column_name":"delivery_lat","data_type":"numeric","is_nullable":"YES"}
+
+=== TABLE organization_verifications (24 rows) ===
+{"column_name":"id","data_type":"uuid","is_nullable":"NO","column_default":"gen_random_uuid()"}
+{"column_name":"user_id","data_type":"uuid","is_nullable":"YES","column_default":null}
+{"column_name":"inn","data_type":"text","is_nullable":"NO","column_default":null}
+{"column_name":"ogrn","data_type":"text","is_nullable":"YES","column_default":null}
+{"column_name":"kpp","data_type":"text","is_nullable":"YES","column_default":null}
+{"column_name":"company_name","data_type":"text","is_nullable":"YES","column_default":null}
+{"column_name":"full_name","data_type":"text","is_nullable":"YES","column_default":null}
+{"column_name":"opf_code","data_type":"text","is_nullable":"YES","column_default":null}
+{"column_name":"opf_short","data_type":"text","is_nullable":"YES","column_default":null}
+{"column_name":"status","data_type":"text","is_nullable":"YES","column_default":"'unknown'::text"}
+{"column_name":"trigger","data_type":"text","is_nullable":"YES","column_default":"'registration'::text"}
+{"column_name":"verified_at","data_type":"timestamp with time zone","is_nullable":"YES","column_default":null}
+{"column_name":"created_at","data_type":"timestamp with time zone","is_nullable":"YES","column_default":"now()"}
+{"column_name":"confectioner_id","data_type":"text","is_nullable":"YES","column_default":null}
+{"column_name":"management_name","data_type":"text","is_nullable":"YES","column_default":null}
+{"column_name":"management_post","data_type":"text","is_nullable":"YES","column_default":null}
+{"column_name":"legal_address","data_type":"text","is_nullable":"YES","column_default":null}
+{"column_name":"registered_at","data_type":"timestamp with time zone","is_nullable":"YES","column_default":null}
+{"column_name":"liquidated_at","data_type":"timestamp with time zone","is_nullable":"YES","column_default":null}
+{"column_name":"success","data_type":"boolean","is_nullable":"YES","column_default":"true"}
+{"column_name":"error_message","data_type":"text","is_nullable":"YES","column_default":null}
+{"column_name":"raw_data","data_type":"jsonb","is_nullable":"YES","column_default":null}
+{"column_name":"action_taken","data_type":"text","is_nullable":"YES","column_default":null}
+{"column_name":"verified_by","data_type":"uuid","is_nullable":"YES","column_default":null}
+
+=== npd tables (0 rows) ===
+
+=== TABLE financial_ledger (11 rows) ===
+{"column_name":"id","data_type":"uuid","is_nullable":"NO","column_default":"gen_random_uuid()"}
+{"column_name":"created_at","data_type":"timestamp with time zone","is_nullable":"NO","column_default":"now()"}
+{"column_name":"entry_type","data_type":"text","is_nullable":"NO","column_default":null}
+{"column_name":"amount","data_type":"numeric","is_nullable":"NO","column_default":null}
+{"column_name":"currency","data_type":"text","is_nullable":"NO","column_default":"'RUB'::text"}
+{"column_name":"payment_id","data_type":"uuid","is_nullable":"YES","column_default":null}
+{"column_name":"order_id","data_type":"uuid","is_nullable":"YES","column_default":null}
+{"column_name":"refund_id","data_type":"uuid","is_nullable":"YES","column_default":null}
+{"column_name":"actor_id","data_type":"uuid","is_nullable":"YES","column_default":null}
+{"column_name":"idempotency_key","data_type":"text","is_nullable":"YES","column_default":null}
+{"column_name":"metadata","data_type":"jsonb","is_nullable":"YES","column_default":null}
+
+=== TABLE confectioner_transactions (9 rows) ===
+{"column_name":"id","data_type":"text","is_nullable":"NO","column_default":null}
+{"column_name":"confectionerId","data_type":"text","is_nullable":"NO","column_default":null}
+{"column_name":"type","data_type":"text","is_nullable":"NO","column_default":null}
+{"column_name":"amount","data_type":"integer","is_nullable":"NO","column_default":null}
+{"column_name":"description","data_type":"text","is_nullable":"YES","column_default":null}
+{"column_name":"orderId","data_type":"text","is_nullable":"YES","column_default":null}
+{"column_name":"balanceAfter","data_type":"integer","is_nullable":"YES","column_default":null}
+{"column_name":"metadata","data_type":"jsonb","is_nullable":"YES","column_default":null}
+{"column_name":"createdAt","data_type":"timestamp without time zone","is_nullable":"NO","column_default":"CURRENT_TIMESTAMP"}
+
+=== TABLE confectioners (money columns) (1 rows) ===
+{"column_name":"balance","data_type":"integer","is_nullable":"NO"}
+
+=== FUNCTION release_escrow_order (1 rows) ===
+{"def":"CREATE OR REPLACE FUNCTION public.release_escrow_order(p_order_id uuid, p_conf_id text, p_payout integer)\n RETURNS integer\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\n  v_claimed INTEGER;\n  v_new_balance INTEGER;\nBEGIN\n  IF p_payout IS NULL OR p_payout < 0 THEN\n    RAISE EXCEPTION 'payout must be >= 0';\n  END IF;\n\n  UPDATE public.orders\n     SET escrow_released_at = now(),\n         payment_status = 'released'\n   WHERE id = p_order_id\n     AND payment_status = 'escrow'\n     AND escrow_released_at IS NULL\n  RETURNING 1 INTO v_claimed;\n\n  IF v_claimed IS NULL THEN\n    RETURN 0;\n  END IF;\n\n  UPDATE public.confectioners\n     SET balance = COALESCE(balance, 0) + p_payout,\n         \"totalEarnings\" = COALESCE(\"totalEarnings\", 0) + p_payout\n   WHERE id = p_conf_id\n  RETURNING balance INTO v_new_balance;\n\n  IF v_new_balance IS NULL THEN\n    RAISE EXCEPTION 'confectioner not found: %', p_conf_id;\n  END IF;\n\n  -- PAY-2: журнал начисления — orderId заполнен (escrow_release).\n  INSERT INTO public.confectioner_transactions\n    (\"id\", \"confectionerId\", \"type\", \"amount\", \"orderId\", \"balanceAfter\", \"metadata\")\n  VALUES\n    ('txn_' || replace(gen_random_uuid()::text, '-', ''),\n     p_conf_id, 'escrow_release', p_payout, p_order_id::TEXT, v_new_balance,\n     jsonb_build_object('totalEarnings_delta', p_payout));\n\n  RETURN 1;\nEND\n$function$\n"}
+
+=== Functions mentioning financial_ledger (1 rows) ===
+{"name":"record_financial_entry","args":"p_entry_type text, p_amount numeric, p_currency text, p_payment_id uuid, p_order_id uuid, p_refund_id uuid, p_actor_id uuid, p_idempotency_key text, p_metadata jsonb"}
+
+=== Functions mentioning confectioner_transactions (3 rows) ===
+{"name":"add_confectioner_balance","args":"p_confectioner_id text, p_amount integer, p_type text, p_order_id text, p_metadata jsonb"}
+{"name":"deduct_confectioner_balance","args":"p_confectioner_id text, p_amount integer, p_type text, p_order_id text, p_metadata jsonb"}
+{"name":"release_escrow_order","args":"p_order_id uuid, p_conf_id text, p_payout integer"}
+
+=== Functions writing confectioners.balance (approx) (3 rows) ===
+{"name":"add_confectioner_balance","args":"p_confectioner_id text, p_amount integer, p_type text, p_order_id text, p_metadata jsonb"}
+{"name":"deduct_confectioner_balance","args":"p_confectioner_id text, p_amount integer, p_type text, p_order_id text, p_metadata jsonb"}
+{"name":"release_escrow_order","args":"p_order_id uuid, p_conf_id text, p_payout integer"}
+
+=== Trigger functions touching money contours (0 rows) ===

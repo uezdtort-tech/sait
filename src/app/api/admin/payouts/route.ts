@@ -362,9 +362,18 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
           );
           warnings.push("Профиль кондитера не найден — возврат резерва требует ручной операции");
         } else {
+          // pay3b P0-A + 0102: явная 5-арг форма (p_type 'payout_reject_refund'
+          // из таксономии 0038). Прежний 2-арг вызов был АМБИГУИЗМЕННЫМ
+          // (42725/PGRST201: 0013(text,int) + 0038(text,int,…defaults)) →
+          // возврат резерва всегда падал в «РУЧНАЯ СВЕРКА»; тип журнала
+          // 'payout_reject_refund' никогда не записывался. Оверлоад 0013
+          // удалён миграцией 0102 (прецедент 0094 для deduct).
           const { error: refundErr } = await supabaseAdmin.rpc("add_confectioner_balance", {
             p_confectioner_id: conf.id,
             p_amount: row.amount,
+            p_type: "payout_reject_refund",
+            p_order_id: null,
+            p_metadata: { source: "admin/payouts", payoutRequestId: row.id },
           });
           if (refundErr) {
             console.error(

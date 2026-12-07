@@ -48,6 +48,7 @@ import { APP_URL } from "@/lib/app-url";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { verifyCronSecret, cronUnauthorized } from "@/lib/cron-auth";
 import { computeOrderPayout } from "@/lib/payout-math";
+import { recordFinancialEntrySafe } from "@/lib/financial-ledger";
 
 export const runtime = "nodejs";
 
@@ -83,6 +84,44 @@ interface EscrowReleaseResults {
   errors: number;
   totalReleased: number;
   total: number;
+}
+
+/**
+ * 0102: проводка оттока платформы продавцу в платформенный журнал
+ * financial_ledger ('escrow_released', −payout). До 0102 факт выпуска эскроу
+ * имел владельца только в журнале продавца (confectioner_transactions,
+ * 'escrow_release' 0038) — платформенная сверка «пришло − отдано продавцам»
+ * была невозможна (CHECK entry_type не знал продавечских типов).
+ *
+ * Пишется ПОСЛЕ факта (0063a: журнал деньги не двигает), fail-safe
+ * (recordFinancialEntrySafe — ошибка журнала не ломает выпуск), идемпотентно
+ * (idempotency_key 'escrow-released:<order_id>' — дедуп uq-индексом).
+ * Вызывается и при outcome=1, и при outcome=0: второй прогон самовосстанавливает
+ * окно крэша между успешным выпуском и записью журнала (payout детерминирован
+ * снапшотами заказа — computeOrderPayout), дедуп не даёт дублей.
+ */
+function recordEscrowReleasedLedger(
+  order: EscrowOrder,
+  confId: string,
+  payout: number,
+  breakdown: ReturnType<typeof computeOrderPayout>
+): void {
+  void recordFinancialEntrySafe({
+    entryType: "escrow_released",
+    amount: -payout,
+    orderId: order.id,
+    idempotencyKey: `escrow-released:${order.id}`,
+    metadata: {
+      orderNumber: order.number ?? null,
+      confectionerId: confId,
+      confUserId: order.confectioner_id,
+      total: Number(order.total),
+      commission: breakdown.commission,
+      yookassaFee: breakdown.yookassaFee,
+      source: "cron/escrow-release",
+      mode: process.env.NODE_ENV,
+    },
+  });
 }
 
 /**
@@ -282,13 +321,19 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         }
 
         if (outcome === 0) {
-          // Уже релизнуто конкурентным запуском — начисление не трогали
+          // Уже релизнуто конкурентным запуском — начисление не трогали.
+          // 0102: самовосстановление журнала — предыдущий прогон мог упасть
+          // между успешным выпуском и записью в financial_ledger.
+          recordEscrowReleasedLedger(order, conf.id, payout, breakdown);
           results.skipped++;
           continue;
         }
 
         results.released++;
         results.totalReleased += payout;
+
+        // 0102: платформенный журнал — отток продавцу (−payout), идемпотентно.
+        recordEscrowReleasedLedger(order, conf.id, payout, breakdown);
 
         // Уведомляем кондитера (non-blocking)
         try {

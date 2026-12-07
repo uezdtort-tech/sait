@@ -15,6 +15,12 @@
  * Режимы провайдера в metadata.provider:
  *   'yookassa' — реальный провайдер; 'db-only' — платёж без provider id
  *   (легаси/mock-dev: возврат фиксируется в БД без вызова провайдера).
+ *
+ * 0102: 'escrow_released' — отток платформы продавцу (−payout), пишет
+ * cron/escrow-release после факта (key 'escrow-released:<order_id>').
+ * Итоговая сверка платформенного маршрута: sum(amount) ≈ комиссия
+ * (+payment_succeeded → −escrow_released). Прямые платежи кондитеру (0093)
+ * не проходят через платформенный контур — см. docs/pay/MONEY_LEDGERS_AUDIT.md.
  */
 
 import { supabaseAdmin } from "@/lib/supabase/admin";
@@ -27,6 +33,7 @@ export type FinancialEntryType =
   | "refund_sent"
   | "refund_send_failed"
   | "refund_confirmed"
+  | "escrow_released"
   | "adjustment";
 
 export interface FinancialEntryInput {

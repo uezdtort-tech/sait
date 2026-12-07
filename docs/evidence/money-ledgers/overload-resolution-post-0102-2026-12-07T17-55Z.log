@@ -1,0 +1,4 @@
+T1 (2-arg named call, as in src): OK: new_balance=105, journal_rows=1
+T2 (5-arg explicit call): OK: new_balance=107, journal_rows=1 | type=payout_reject_refund amount=7 balanceAfter=107
+
+БД не изменена (ROLLBACK).
