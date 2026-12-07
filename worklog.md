@@ -11504,3 +11504,41 @@ notes: следующий тег по политике — v2.0.0-alpha.9 пос
 - Локальные коммиты: merge(PR#1..#9) ×9, fix(dev-log-ошибки), fix(mobile-375px) — итого **29 коммитов** готовы к push (6 пред. + эта волна).
 - Скриншоты: /tmp/verify-cocoa-dark.png (тема какао+dark), /tmp/verify-desktop-header.png.
 - Мини-сервисы: chat-server :3030 ok (uptime>45мин), cron-runner :3031 ok (secret настроен).
+
+## 2026-12-07T20:09+03 | db-trigger-aggregate-integrity | 4 триггера молча портили агрегаты при DELETE (PG17) — исправлено миграцией 0100 + эмпирическое доказательство
+
+### 1. Механика дефекта: НЕ ошибка, а тихая порча
+Гипотеза «DELETE упадёт с `record new is not assigned yet`» опровергнута эмпирикой: на PG17 NEW в DELETE-триггере — NULL-композит известного rowtype, `NEW.<fk>` возвращает NULL без исключения. `WHERE id = NEW.<fk>` матчит 0 строк → триггер «успешно» обновляет ничего → агрегат молча протухает. Зонд `scripts/db/probe-trigger-defects.mjs` (фикстуры в транзакции + ROLLBACK, режимы PROBE_EXPECT=defect|fixed). Evidence: `docs/evidence/db-triggers/` (baseline + post-fix логи, README).
+
+### 2. Затронутые контуры (все подтверждены зондом, PASS)
+- `update_product_rating` (0002:550) → `products.rating_average/reviews_count`: DELETE отзыва оставлял rating/count прежними; перенос отзыва между товарами (UPDATE product_id) не пересчитывал СТАРЫЙ товар вовсе.
+- `update_tender_offers_count` (0007:178) → `tenders.offers_count` не уменьшался при удалении предложения.
+- `update_tasting_participants` (0008:179) → `tastings.current_participants` не уменьшался при удалении брони.
+- `update_inquiry_negotiations_count` (0004:542) → `inquiries.negotiations_count` не уменьшался при удалении переговоров.
+
+### 3. Миграция 0100_trigger_aggregate_integrity.sql
+- Четыре `CREATE OR REPLACE FUNCTION` с ветвлением TG_OP: DELETE → OLD; для рейтинга — пересчёт обоих товаров при переносе. Статусная логика дегустаций сохранена 1:1 с 0008.
+- Reconciliation: выравнивание всех четырёх агрегатов по исходным таблицам (только строки с расхождением, IS DISTINCT FROM — idempotent no-op при повторном прогоне; проверено: drift=0 по всем 4 контурам). Статусы дегустаций — только монотонный scheduled→full, ручные состояния не трогаются.
+- `auto_assign_confectioner(uuid,text)`: повторное утверждение REVOKE PUBLIC/anon/authenticated + GRANT service_role (defense-in-depth 0077, покрывает среды без 0077) + WARNING-мониторинг остаточных grants.
+- Недеструктивно: ни одного DROP TABLE/COLUMN; ROLLBACK-план с исходными телами в шапке файла. Локально применена и повторно применена — no-op.
+
+### 4. RPC auto_assign_confectioner: уточнение статуса
+SECURITY DEFINER, меняет orders.status='CONFIRMED'. В живой локальной БД EXECUTE только у postgres/service_role (0077 закрыл). В src/ вызовов НЕТ (dead code) — предложение владельцу: DROP FUNCTION в отдельной миграции по решению, в 0100 не включено (недеструктивная политика). Заявление «доступна anon/authenticated» верно только для сред, где 0077 не применён (prod недоступен для проверки — conditera.ru TCP 443 timeout, см. production-watch).
+
+### 5. Медиаконтуры товара — карта установлена (дублирования писателей НЕТ)
+- `product_media` (0052) — канонический модерационный контур: пишут `POST/PATCH/DELETE /api/products/[id]/media/**` (кондитер) + `admin/product-media` (модерация); читают карточка GET, каталог (обложки), completeness, ops-правила. Лимиты 10 фото/3 видео и единственная обложка — на уровне БД.
+- `product_images` — legacy-контур БЕЗ прикладных писателей: строки создаёт только compat-сид 0005. Читается: каталог (embedded images), wishlist, карточка (union с дедупликацией). Комментарий в services-manager.tsx про «Storage (product_images)» вводит в заблуждение: `/api/services/upload` пишет в Storage-шим bucket 'media' (upload-service.ts:9), URL сохраняются в строке услуги, product_images не затрагивается.
+- `products.images` (text[], сид 0005) — пишут CRUD-маршруты товаров (products/route.ts:664,811) и AI-фото (products/ai-photo:103 — append URL).
+- Вывод: публикование/удаление синхронизируется чтением (approved product_media → merged images с dedupe), отдельного двухзаписного дублирования нет; для будущей модели — product_media источник истины, product_images кандидат на архивацию (решение владельца).
+
+### 6. Цена — факты по миграциям (0083)
+`get_product_price_at(product, variant?, at?)` — существует, STABLE, полузакрытые интервалы [from,to), fallback-синтез 'initial' из products.price для legacy-товаров (подтверждено зондом T5: amount=1500, reason=initial). `set_product_price` — сериализация через FOR UPDATE products, идемпотентность по ключу, аудит product_price_audit. `sync_effective_product_prices` — ленивый catch-up products.price. Варианты/атрибуты — price_modifier поверх базы; offers/услуги — своя разбивка в копейках (identity 0034). Слои согласованы, схему менять не требуется.
+
+### 7. Инфраструктура
+Локальная PostgreSQL 54329 восстановлена заново (embedded PG17.12, initdb → compat → 0001..0099, ledger 106 файлов, SEED_MODE=none). Хронические one_time cron-задачи 565397/565601 из прошлой сессии более не актуальны. lint: 0 errors (15 pre-existing warnings).
+
+### Артефакты
+- `supabase/migrations/0100_trigger_aggregate_integrity.sql` — фикс + reconciliation + RPC hardening.
+- `scripts/db/probe-trigger-defects.mjs` — воспроизводимый зонд (defect|fixed режимы).
+- `docs/evidence/db-triggers/` — baseline + post-fix логи + README.
+- Push: ожидает свежего GH_TOKEN (протокол прежний: `GH_TOKEN=<токен> scripts/git/push-sait.sh main`, токен в выводе маскируется). Применение 0100 на prod — после восстановления доступности conditera.ru и штатного прогона harness'ом.

@@ -1,0 +1,25 @@
+
+=== T1: product_reviews → update_product_rating ===
+  INSERT: rating_average=5.00, reviews_count=1 (ожидалось 5 / 1)
+  DELETE прошёл (строк осталось: 0); агрегат после удаления: rating_average=5.00, reviews_count=1; PASS — агрегат ПРОТУХ (тихая порча данных, счётчик должен быть 0)
+  UPDATE product_id (перенос A→B): A → 5.00/cnt=1 (должно 0/0), B → 5.00/cnt=1 (должно 5/1); PASS — агрегат СТАРОГО товара НЕ пересчитан
+
+=== T2: tender_offers → update_tender_offers_count ===
+  INSERT: offers_count=1 (ожидалось 1)
+  DELETE прошёл (строк осталось: 0); offers_count после удаления: 1 (должно 0); PASS — счётчик ПРОТУХ (тихая порча)
+
+=== T3: tasting_bookings → update_tasting_participants ===
+  INSERT: current_participants=2, status=scheduled (ожидалось 2)
+  DELETE прошёл (строк осталось: 0); current_participants после удаления: 2 (должно 0); PASS — счётчик ПРОТУХ (тихая порча)
+
+=== T4: negotiations → update_inquiry_negotiations_count ===
+  INSERT: negotiations_count=1 (ожидалось 1)
+  DELETE прошёл (строк осталось: 0); negotiations_count после удаления: 1 (должно 0); PASS — счётчик ПРОТУХ (тихая порча)
+
+=== T5: get_product_price_at ===
+  PASS — функция существует; колонки: version_id, amount, currency, effective_from, effective_to, reason; резолв товара без истории: amount=1500, currency=RUB, reason=initial (синтез из products.price)
+
+=== T6: auto_assign_confectioner (grants/flags) ===
+  signature: auto_assign_confectioner(uuid,text); SECURITY DEFINER: true; proacl: "{postgres=X/postgres,service_role=X/postgres}"
+  явные GRANT'ы: postgres, service_role
+  перегрузок (overloads): 1; клиентских вызовов в src/: 0 (dead code)
