@@ -116,6 +116,37 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<N
       console.error("[orders/:id/cancel] history insert failed:", historyError.message);
     }
 
+    // Timeline (domain_events): «Заказ отменён» в таймлайне заказа.
+    // FIX: раньше событие не писалось — таймлайн показывал только создание.
+    try {
+      const { recordEvent } = await import("@/lib/ops/events");
+      void recordEvent("order.cancelled", {
+        entityType: "order",
+        entityId: orderId,
+        actorId: user.id,
+        dedupKey: `order-cancelled:${orderId}`,
+        payload: {
+          from: order.status,
+          reason: reason ?? null,
+          cancelledBy: order.user_id === user.id ? "customer" : "admin",
+        },
+      });
+    } catch {}
+
+    // Освобождение привязки предложения (ZV33-4b D1 follow-up): заказ отменён —
+    // предложение снова доступно для оформления. Без этого повторный checkout
+    // по принятому предложению блокировался 409 OFFER_ALREADY_ORDERED навсегда
+    // даже после финальной отмены. Fail-safe: сбой не влияет на отмену.
+    try {
+      const { error: negReleaseErr } = await supabaseAdmin
+        .from("negotiations")
+        .update({ order_id: null })
+        .eq("order_id", orderId);
+      if (negReleaseErr) {
+        console.warn("[orders/:id/cancel] negotiation binding release failed:", negReleaseErr.message);
+      }
+    } catch {}
+
     // Refund if paid (non-blocking) — только по реальному платежу провайдера
     // (статуса "paid" не существует; деньги получены = escrow | succeeded)
     if (order.payment_status === "paid" || order.payment_status === "escrow" || order.payment_status === "succeeded") {
@@ -147,6 +178,17 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<N
               .from("orders")
               .update({ payment_status: "refunded" })
               .eq("id", orderId);
+            // Timeline: «Возврат» в таймлайне заказа (fail-safe).
+            try {
+              const { recordEvent } = await import("@/lib/ops/events");
+              void recordEvent("order.refunded", {
+                entityType: "order",
+                entityId: orderId,
+                actorId: user.id,
+                dedupKey: `order-refunded:${orderId}`,
+                payload: { amount: Number(payment.amount), provider: "yookassa", via: "cancel" },
+              });
+            } catch {}
           } else {
             // Возврат не прошёл — заказ отменён, но payment_status не трогаем:
             // админ доразберётся (ручной возврат через /api/payment/refund)

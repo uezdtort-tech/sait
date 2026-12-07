@@ -272,6 +272,29 @@ export async function PATCH(
       console.error("[orders/[id]] history insert failed:", historyError.message);
     }
 
+    // Отмена через PATCH: освобождаем привязку предложения (заказ отменён —
+    // предложение снова доступно для оформления) и пишем событие таймлайна.
+    // Fail-safe: журнал/события не роняют переход статуса.
+    if (newStatus === "CANCELLED") {
+      try {
+        const { error: negReleaseErr } = await supabaseAdmin
+          .from("negotiations")
+          .update({ order_id: null })
+          .eq("order_id", orderId);
+        if (negReleaseErr) {
+          console.warn("[orders/[id]] negotiation binding release failed:", negReleaseErr.message);
+        }
+        const { recordEvent } = await import("@/lib/ops/events");
+        void recordEvent("order.cancelled", {
+          entityType: "order",
+          entityId: orderId,
+          actorId: user.id,
+          dedupKey: `order-cancelled:${orderId}`,
+          payload: { from: order.status, via: "patch", comment: comment ?? null },
+        });
+      } catch {}
+    }
+
     // FIX-ZV13: уведомление покупателю о принятии заказа. Раньше ORDER_CONFIRMED
     // отправлял только POST /accept, а реальный UI кондитера («Подтвердить»)
     // ходит через PATCH — покупатель оставался без уведомления.

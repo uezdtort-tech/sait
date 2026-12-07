@@ -163,6 +163,18 @@ async function releaseEscrowLegacy(
     return 0;
   }
 
+  // Timeline: «Эскроу выплачен кондитеру» (fail-safe, source=cron).
+  try {
+    const { recordEvent } = await import("@/lib/ops/events");
+    void recordEvent("order.payment_released", {
+      entityType: "order",
+      entityId: order.id,
+      dedupKey: `order-released:${order.id}`,
+      payload: { payout, releasedAt: new Date().toISOString() },
+      source: "cron",
+    });
+  } catch {}
+
   return 1;
 }
 

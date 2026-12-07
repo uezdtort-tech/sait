@@ -678,6 +678,26 @@ export async function POST(request: NextRequest) {
           if (historyError) {
             console.error("[webhook] order history insert failed:", historyError.message);
           }
+
+          // Освобождение привязки предложения: авто-отмена заказа делает
+          // предложение снова доступным (иначе 409 навсегда). Fail-safe.
+          // Timeline: событие «Заказ отменён» (системная отмена).
+          try {
+            const { error: negReleaseErr } = await supabaseAdmin
+              .from("negotiations")
+              .update({ order_id: null })
+              .eq("order_id", orderId);
+            if (negReleaseErr) {
+              console.warn("[webhook] negotiation binding release failed:", negReleaseErr.message);
+            }
+            const { recordEvent } = await import("@/lib/ops/events");
+            void recordEvent("order.cancelled", {
+              entityType: "order",
+              entityId: orderId,
+              dedupKey: `order-cancelled-auto:${orderId}`,
+              payload: { from: order.status, reason: "payment_canceled_by_provider" },
+            });
+          } catch {}
         }
         // P1: клиенту — платёж не прошёл (ТЗ §10; metadata.orderId, fail-safe).
         // P1.1: гейт тем же условием, что и обновление заказа выше — повторный
@@ -753,6 +773,16 @@ export async function POST(request: NextRequest) {
               .update({ payment_status: "refunded" })
               .eq("id", orderId);
             if (ordUpdErr) console.error("[webhook] refund order update failed:", ordUpdErr.message);
+            // Timeline: «Возврат» (fail-safe; полный возврат — один на платёж).
+            try {
+              const { recordEvent } = await import("@/lib/ops/events");
+              void recordEvent("order.refunded", {
+                entityType: "order",
+                entityId: orderId,
+                dedupKey: `order-refunded:${orderId}`,
+                payload: { refundId: object.id, amountKopecks: wireKop, provider: "yookassa" },
+              });
+            } catch {}
           }
 
           // RECIPE-03 (RA.10): хук отзыва entitlement при ПОЛНОМ возврате

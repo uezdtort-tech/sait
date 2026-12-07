@@ -164,6 +164,18 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<N
         .eq("payment_method", "direct")
         .eq("payment_status", "pending");
 
+      // Timeline: «Оплата получена» для маршрута Б (прямой платёж, fail-safe).
+      try {
+        const { recordEvent } = await import("@/lib/ops/events");
+        void recordEvent("order.paid", {
+          entityType: "order",
+          entityId: orderId,
+          actorId: user.id,
+          dedupKey: `order-paid-direct:${orderId}`,
+          payload: { provider: "direct", dpId: dp.id },
+        });
+      } catch {}
+
       // Уведомление покупателю — неблокирующее.
       try {
         const { invokeInternalEdgeFunction } = await import("@/lib/supabase/edge-functions");
@@ -206,6 +218,18 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<N
         .maybeSingle();
       if (casError || !updated) throw new HttpError(409, "Платёж уже изменён — обновите данные");
 
+      // Timeline: «Открыт спор по оплате» (fail-safe).
+      try {
+        const { recordEvent } = await import("@/lib/ops/events");
+        void recordEvent("order.payment_disputed", {
+          entityType: "order",
+          entityId: orderId,
+          actorId: user.id,
+          dedupKey: `order-pay-disputed:${dp.id}`,
+          payload: { reason: reason.slice(0, 200), by: isBuyer ? "customer" : "confectioner" },
+        });
+      } catch {}
+
       return NextResponse.json({ ok: true, status: "disputed" });
     }
 
@@ -244,6 +268,18 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<N
         .eq("payment_method", "direct")
         .eq("payment_status", "pending");
     }
+
+    // Timeline: «Спор по оплате разрешён» (fail-safe).
+    try {
+      const { recordEvent } = await import("@/lib/ops/events");
+      void recordEvent("order.payment_dispute_resolved", {
+        entityType: "order",
+        entityId: orderId,
+        actorId: user.id,
+        dedupKey: `order-pay-resolved:${dp.id}`,
+        payload: { resolution, note: note || null },
+      });
+    } catch {}
 
     return NextResponse.json({ ok: true, status: resolution });
   } catch (error) {
