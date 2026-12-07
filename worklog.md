@@ -11542,3 +11542,8 @@ SECURITY DEFINER, меняет orders.status='CONFIRMED'. В живой лока
 - `scripts/db/probe-trigger-defects.mjs` — воспроизводимый зонд (defect|fixed режимы).
 - `docs/evidence/db-triggers/` — baseline + post-fix логи + README.
 - Push: ожидает свежего GH_TOKEN (протокол прежний: `GH_TOKEN=<токен> scripts/git/push-sait.sh main`, токен в выводе маскируется). Применение 0100 на prod — после восстановления доступности conditera.ru и штатного прогона harness'ом.
+
+## 2026-12-07T20:21+03 | push-db-trigger-integrity | новый PAT валиден (401 нет), db149a49 отправлен в origin/main
+- Техническая верификация свежего fine-grained PAT владельца: GET /user → HTTP 200 (login uezdtort-tech, github-authentication-token-expiration: 2027-02-04 23:21:00 UTC, длина 93); GET /repos/uezdtort-tech/sait → HTTP 200, permissions {admin:true, maintain:true, push:true, triage:true, pull:true}. 401 Bad credentials отсутствует — прошлый токен был повреждён при копировании, новый рабочий.
+- push-sait.sh main: d9fb4c5b..db149a49 — OK (fast-forward, без force). Remote подтверждён ls-remote: refs/heads/main = db149a49.
+- Токен в логах/выводе не сохраняется (только GH_TOKEN env на время команды; в работе маскировался).
