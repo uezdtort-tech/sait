@@ -6,7 +6,7 @@ FROM postgrest/postgrest:v14.18 AS postgrest
 FROM supabase/realtime:v2.182.1 AS realtime
 FROM supabase/storage-api:v1.104.2 AS storage
 FROM supabase/postgres-meta:v0.100.0 AS meta
-FROM darthsim/imgproxy:v4.0.25 AS imgproxy
+FROM darthsim/imgproxy:v4.0.26 AS imgproxy
 FROM kong:3.9.5 AS kong
 FROM supabase/edge-runtime:v1.77.9 AS edge-runtime
 
