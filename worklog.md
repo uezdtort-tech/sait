@@ -11611,3 +11611,49 @@ db:seed (harness пересобирает все файлы) падал 42883: 0
 
 ### 4. Открытые пункты за владельцем
 - Применение 0100/0101/0102 на проде через harness после восстановления доступности; одноразовая ops-сверка reject-заявок с резервом по логам «REFUND FAILED — РУЧНАЯ СВЕРКА» (эти резервы не возвращались) и ручная компенсация; VALIDATE CONSTRAINT NOT VALID FK confectioner_transactions после ops-сверки; решение по автоматической проверке НПД через ФНС как новая задача.
+
+## 2026-12-08T19:15+03 | direct-settlement-and-zinv-104 | Этап 1 прямой расчёт (0103) + Z-INV/0104 резервы сырья: ошибки расчётной основы, не «таблица для видимости готовности»
+
+### 1. Постановка владельца и почему задача выросла
+Владелец: «мы обнаружили не только отсутствие резервирования, но и ошибки в расчётной основе, которые могли бы сделать новый механизм ненадёжным с первого дня. Это важнее, чем быстро добавить таблицу и получить видимость готовности». Подтверждено: «просто таблица резервов» на текущей расчётной основе давала бы механизм, который ломается в первый же день:
+
+- **Двойное удержание одного сырья**: заказ (по acceptance_snapshot) и партия (по snapshot техкарты) считали бы потребность независимо → одно и то же сырьё удерживалось бы дважды (сумма 800+600 вместо 600 в probe S2) — доступность считалась бы на ложной основе.
+- **Нарушение стабильного порядка блокировок в 0071**: цикл блокировки складских строк шёл в порядке ВХОДНОГО массива позиций, а не в отсортированном по item_id → параллельные списания/резервы = взаимные блокировки (deadlock). Исправлено: сортировка item_id во ВСЕХ путях (резерв заказа, резерв партии, 0081 — без изменений, 0071 — цикл исправлен).
+- **Гонка двухшаговых переходов партии**: «проверка списания в API → отдельный UPDATE статуса» — между проверкой и записью чужое списание/резерв успевает измениться. Исправлено: transition_batch_status — проверка и смена статуса В ОДНОЙ транзакции (БД).
+- **Списание вне резерва**: списания не гасили удержания — вводились бы обработчики, восстанавливающие контекст по журналу движений (запрещено требованием). Вместо этого погашение встроено в действующие RPC: шаг 6.5 (0081 order), шаг 3.5 (0071 batch).
+
+### 2. Этап 1: платформа выходит из движения денег (миграция 0103, коммит f6d6eb82)
+- Жизненный цикл прямого платежа: awaiting_payment →(mark_paid)→ payment_claimed →(confirm)→ confirmed; reject → awaiting_payment (заказ ОСТАЁТСЯ на согласовании, «не объявляется оплаченным автоматически»).
+- Guard-триггер trg_orders_direct_money_guard (BEFORE INSERT OR UPDATE на orders, INVOKER): прямой заказ не может войти в escrow/released и получить payout_*/escrow_released_at/commission_rate_snapshot — включая webhook, крон escrow-release, RPC и ручные UPDATE. Аддитивно: legacy-контур не отключается.
+- Код: оба пути создания заказов = payment_method='direct'; чекаут без provider-платежей; production-гейты (PENDING→CONFIRMED) закрыты до подтверждения кондитером; I1–I8 статическое доказательство (49 проверок) scripts/verify/direct-settlement-isolation.mjs.
+
+### 3. Z-INV/0104 — резервирование заказами и партиями (коммит e06bfb04)
+- inventory_reservations: держатель ровно один (order XOR batch), частичные уникальные индексы = идемпотентность резервов на уровне БД, RLS owner/ADMIN, мутации только через RPC.
+- reserve_order_inventory — резерв по НЕизменяемому acceptance_snapshot с паритетом валидации 0081; недостаток любой позиции = ПОЛНЫЙ отказ (RAISE, без частичного резерва); повтор = идемпотентный replay.
+- reserve_batch_inventory — резерв по snapshot версии техкарты; партия с заказом ПОГАШАЕТ резерв заказа (одно сырьё не удерживается дважды); отменённая БЕЗ списания партия ВОССТАНАВЛИВАЕТ резерв заказа (superseded_by_batch_id).
+- Погашение в действующих RPC: apply_order_write_off_atomic (0081, шаг 6.5, кумулятивно до нуля → consumed), apply_inventory_write_off_batch (0071, шаг 3.5 — резерв партии целиком либо связанного заказа).
+- apply_order_inventory_guard: PREPARING = резерв в транзакции перехода; READY = запрет при in_progress партии + освобождение остатка; CANCELLED = освобождение.
+
+### 4. Верификация этой сессии (БД песочницы пересобрана с нуля)
+- Локальная PG17 (54329) была НЕ инициализирована после перезапуска песочницы → полная пересборка SEED_MODE=none node scripts/db/setup.mjs: ledger 111 файлов, 0000 compat → … → 0104. Контроль: add_confectioner_balance = ровно 1 сигнатура (5-арг, фикс 42725 сохранён), CHECK financial_ledger содержит escrow_released (0102 сохранён), inventory_reservations пуста.
+- Probe Z-INV/0104 повторно: **41/41 PASS** (docs/evidence/inventory-reservations/probe-0104-rebuild-*.log).
+- НОВОЕ эмпирическое доказательство Этапа 1: scripts/db/probe-direct-settlement-guard.mjs — **27/27 PASS**, одна транзакция + ROLLBACK (docs/evidence/money-ledgers/probe-0103-guard-*.log):
+  - D1/D2: прямой заказ не создаётся и не переводится в escrow/released НИКАКИМ писателем (BEFORE-триггер — общая точка входа webhook/крона/RPC/ручных UPDATE);
+  - D3: пять payout_*/commission полей → DIRECT_ORDER_NO_PAYOUT; повторная запись того же значения (без изменения) не блокируется;
+  - D4: легаси intact — yookassa свободно проходит escrow→released, легаси-триггер orders_release_escrow (AFTER UPDATE OF status→DELIVERED, SECURITY DEFINER) планирует release_scheduled_at ≈ +7д;
+  - D5: прямой заказ проходит DELIVERED — легаси-триггер будится, но escrow_accounts пуст (matched 0 строк — no-op); financial_ledger и confectioner_transactions — 0 дельта за весь зонд;
+  - D6: жизненный цикл direct_payments по CHECK (mark_paid→claimed→confirmed; reject→awaiting; мусорный статус → 23514);
+  - D7: триггер включён ('O'), BEFORE INSERT OR UPDATE, гвард SECURITY INVOKER.
+- lint: 0 errors (15 предсуществующих warnings — базовая линия).
+
+### 5. Границы (честно)
+- Прямые заказы БЕЗ acceptance_snapshot (легаси) резервов не создают — прежнее поведение; нормы без сопоставления со складом не резервируются (паритет 0081); опциональные нормы — только при достаточном остатке; гейт READY не требует «резерв полностью погашен списанием» (списание в product-контуре не обязательное перед READY; остаток нормы сверх фактического расхода легитимен — освобождается).
+- Статическое доказательство I1–I8 ограничено репозиторием: оно доказывает отсутствие вызовов в коде; runtime-зонд D1–D7 закрывает БД-уровень (любой писатель). Cron escrow-release на проде по-прежнему пишет financial_ledger 'escrow_released' ТОЛЬКО для legacy-заказов (прямые невидимы ему — нет escrow_accounts).
+- Применение 0100–0104 на проде — заблокировано недоступностью conditera.ru (TCP 443 timeout, production-watch); применять штатным harness'ом после восстановления.
+
+### Артефакты
+- supabase/migrations/0103_direct_settlement.sql; 0104_inventory_reservations.sql.
+- scripts/db/probe-direct-settlement-guard.mjs (новый, 27 проверок); scripts/db/probe-inventory-reservations.mjs (41).
+- docs/evidence/money-ledgers/probe-0103-guard-*.log; docs/evidence/inventory-reservations/probe-0104-rebuild-*.log.
+- scripts/verify/direct-settlement-isolation.mjs (статическое I1–I8, 49 проверок).
+- Push: ветка main, 5+ коммитов (0103, 0104, probe docs, эта сессия) — токен владельца, протокол push-sait.sh (только env GH_TOKEN, без записи на диск, без force).
