@@ -233,6 +233,66 @@ export async function PATCH(
       activeDelivery = rows[0] ?? null;
     }
 
+    // Z-INV (миграция 0104): инвентаризационный гвард перехода.
+    //   PREPARING — резерв сырья по неизменяемому snapshot заказа: недостаток
+    //     сырья любой позиции = ПОЛНЫЙ отказ перехода (статус не меняется).
+    //   READY — запрет при незакрытой производственной партии заказа
+    //     (in_progress) + освобождение остатка резерва.
+    //   CANCELLED — освобождение неиспользованного количества.
+    // supabase-js не умеет кросс-табличные транзакции: гвард — одна
+    // SQL-функция ДО CAS-обновления. В каноническом пути (production/start,
+    // /ready) гвард выполняется В транзакции движка lifecycle (атомарно).
+    const needsInventoryGuard =
+      newStatus === "PREPARING" || newStatus === "READY" || newStatus === "CANCELLED";
+    if (needsInventoryGuard) {
+      const { error: guardErr } = (await supabaseAdmin.rpc("apply_order_inventory_guard", {
+        p_order_id: orderId,
+        p_to: newStatus,
+        p_actor_id: user.id,
+      })) as unknown as { error: (Error & { code?: string }) | null };
+
+      if (guardErr && guardErr.code === "PGRST202") {
+        // fail-closed: RPC отсутствует — переход НЕ выполняем без гварда
+        console.error(
+          "[orders/[id]] apply_order_inventory_guard RPC отсутствует — fail-closed (примените миграцию 0104)"
+        );
+        return NextResponse.json(
+          { error: "Переход недоступен (примените миграцию 0104)" },
+          { status: 500 }
+        );
+      }
+      if (guardErr) {
+        const msg = guardErr.message ?? "";
+        console.error("[orders/[id]] inventory guard failed:", msg);
+        if (msg.includes("insufficient:") || msg.includes("snapshot_invalid:")) {
+          return NextResponse.json(
+            {
+              error: "INVENTORY_RESERVE_FAILED",
+              message: msg.includes("insufficient:")
+                ? "Недостаточно сырья на складе — переход не выполнен (полный отказ, резерв не создан)"
+                : "Повреждён snapshot производственного состава заказа — переход заблокирован (fail-closed)",
+              detail: msg,
+            },
+            { status: 409 }
+          );
+        }
+        if (msg.includes("open_production_batch:")) {
+          return NextResponse.json(
+            {
+              error: "OPEN_PRODUCTION_BATCH",
+              message: "У заказа есть незавершённая производственная партия — переход заблокирован",
+              detail: msg,
+            },
+            { status: 409 }
+          );
+        }
+        return NextResponse.json(
+          { error: "Ошибка инвентаризационного гварда перехода" },
+          { status: 500 }
+        );
+      }
+    }
+
     // Обновляем заказ
     const updateData: Record<string, string> = { status: newStatus };
     if (comment) updateData.notes = comment;
@@ -266,6 +326,19 @@ export async function PATCH(
     if (!updatedRows || updatedRows.length === 0) {
       // CAS не совпал: статус уже изменён другим запросом. Ничего не пишем
       // (история/уведомление — только у победителя) и честно сообщаем клиенту.
+      // Z-INV (0104): гвард PREPARING успел создать резерв в ОТДЕЛЬНОЙ
+      // транзакции → заказ остался в прежнем статусе с осиротевшим удержанием.
+      // Освобождаем best-effort (release идемпотентен; для READY/CANCELLED
+      // освобождение безвредно — заказ остался в PREPARING без удержания).
+      if (needsInventoryGuard) {
+        void supabaseAdmin
+          .rpc("release_order_reservations", {
+            p_order_id: orderId,
+            p_reason: `patch-race-cleanup:${order.status}->${newStatus}`,
+          })
+          .then(() => undefined)
+          .catch(() => undefined);
+      }
       return NextResponse.json(
         { error: "Статус заказа изменён другим запросом. Обновите данные и повторите действие." },
         { status: 409 }

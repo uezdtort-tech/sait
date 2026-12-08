@@ -8,13 +8,24 @@
  *                batch_id в inventory_write_offs, RA.11.2);
  *                cancelled → in_progress (и любой другой переход).
  *
- * Гейт completed: партия должна иметь существующее списание
- * (inventory_write_offs.batch_id = партии) → иначе 409 «партия без списания».
- * Статус completed ставится ТОЛЬКО этим PATCH — списание (batch-RPC) статус
- * не меняет (RA.11: «при успехе и статусе in_progress ничего не меняет»).
+ * Z-INV (миграция 0104): переход выполняется ОДНОЙ транзакционной SQL-функцией
+ * transition_batch_status (устранение гонки прежней схемы «проверка списания
+ * в API → отдельный UPDATE»):
+ *   • planned → in_progress: резерв сырья по snapshot версии техкарты
+ *     (недостаток обязательной нормы = ПОЛНЫЙ отказ перехода, статус остаётся
+ *     planned; партия с заказом ПОГАШАЕТ резерв заказа — одно сырьё не
+ *     удерживается дважды; списанная партия резерва не создаёт);
+ *   • in_progress → completed: гейт «партия без списания» + проверка
+ *     отсутствия активных резервных обязательств ВНУТРИ транзакции смены
+ *     статуса;
+ *   • → cancelled: освобождение неиспользованного резерва партии;
+ *     отмена партии БЕЗ списания восстанавливает погашённый ею резерв заказа.
+ *   Повтор запроса в тот же статус — идемпотентный replay (200).
+ *
+ * notes правится владельцем в любом статусе (вне транзакции перехода).
  *
  * Схема: recipe_production_batches (0070), inventory_write_offs.batch_id
- * UNIQUE (0071:57-59).
+ * UNIQUE (0071:57-59), inventory_reservations + transition_batch_status (0104).
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -28,13 +39,102 @@ export const runtime = "nodejs";
 
 const NOTES_MAX = 2000;
 
-// Разрешённые переходы статусов (RB.15)
+// Разрешённые переходы статусов (RB.15) — для сообщений об ошибках;
+// АВТОРИТЕТНАЯ проверка — в транзакционной SQL-функции transition_batch_status
 const ALLOWED_TRANSITIONS: Record<string, string[]> = {
   planned: ["in_progress", "cancelled"],
   in_progress: ["completed", "cancelled"],
   completed: [],
   cancelled: [],
 };
+
+/** Результат RPC transition_batch_status (0104) */
+interface RpcTransitionResult {
+  idempotent?: boolean;
+  batch?: BatchRowLite;
+  transition?: { from?: string; to?: string };
+  reservation?: unknown;
+  released_reservations?: number;
+  restored_order_reservations?: number;
+}
+
+/**
+ * Ошибка RPC transition_batch_status → HTTP-ответ.
+ * Сообщения RAISE в 0104: [batch_transition] <kind>[:<payload>].
+ */
+function batchTransitionErrorToResponse(rpcMessage: string): NextResponse {
+  const marker = "[batch_transition] ";
+  const idx = rpcMessage.indexOf(marker);
+  const tail = idx >= 0 ? rpcMessage.slice(idx + marker.length) : rpcMessage;
+
+  if (tail.startsWith("not_found:")) {
+    return NextResponse.json({ error: "Партия не найдена" }, { status: 404 });
+  }
+  if (tail.startsWith("forbidden:")) {
+    return NextResponse.json({ error: "Доступ только у владельца партии" }, { status: 403 });
+  }
+  if (tail.startsWith("bad_target:")) {
+    return NextResponse.json(
+      { error: "status должен быть одним из: planned | in_progress | completed | cancelled" },
+      { status: 422 }
+    );
+  }
+  if (tail.startsWith("invalid_transition:")) {
+    const rest = tail.slice("invalid_transition:".length);
+    const sep = rest.indexOf("->");
+    const fromStatus = sep >= 0 ? rest.slice(0, sep) : rest;
+    const toStatus = sep >= 0 ? rest.slice(sep + 2) : "";
+    const allowed = ALLOWED_TRANSITIONS[fromStatus] ?? [];
+    return NextResponse.json(
+      {
+        error: `Переход статуса «${fromStatus}» → «${toStatus}" запрещён (RB.15)`,
+        allowed_transitions: allowed,
+      },
+      { status: 409 }
+    );
+  }
+  if (tail.startsWith("no_write_off:")) {
+    return NextResponse.json(
+      { error: "партия без списания: completed требует выполненного списания партии" },
+      { status: 409 }
+    );
+  }
+  if (tail.startsWith("open_reservation:")) {
+    return NextResponse.json(
+      {
+        error:
+          "партия имеет незакрытые резервные обязательства (активный резерв сырья) — завершение запрещено",
+      },
+      { status: 409 }
+    );
+  }
+  if (tail.startsWith("insufficient:")) {
+    return NextResponse.json(
+      {
+        error:
+          "Недостаточно сырья на складе — переход не выполнен (полный отказ, резерв не создан)",
+      },
+      { status: 409 }
+    );
+  }
+  if (tail.startsWith("forbidden_item:")) {
+    return NextResponse.json(
+      {
+        error:
+          "Норма партии ссылается на чужую/чужую неактивную позицию склада — резерв невозможен (fail-closed)",
+      },
+      { status: 422 }
+    );
+  }
+  if (tail.startsWith("card_version_not_found:") || tail.startsWith("snapshot_invalid:")) {
+    return NextResponse.json(
+      { error: "Снапшот версии карты партии отсутствует или повреждён — переход заблокирован (fail-closed)" },
+      { status: 422 }
+    );
+  }
+  console.error("[production/batches/id] transition RPC failed:", rpcMessage);
+  return NextResponse.json({ error: "Не удалось изменить статус партии" }, { status: 500 });
+}
 
 export async function PATCH(
   request: NextRequest,
@@ -81,17 +181,7 @@ export async function PATCH(
       return NextResponse.json({ error: "Некорректное тело запроса" }, { status: 400 });
     }
 
-    const updates: Record<string, unknown> = {};
-
-    // --- notes (правка разрешена владельцу в любом статусе) ---
-    if (body.notes !== undefined) {
-      updates.notes =
-        typeof body.notes === "string" && body.notes.trim()
-          ? body.notes.trim().slice(0, NOTES_MAX)
-          : null;
-    }
-
-    // --- status: переход строго по RB.15 ---
+    // --- status: транзакционный переход уровня БД (Z-INV, 0104) ---
     if (body.status !== undefined) {
       const requested = typeof body.status === "string" ? body.status.trim() : null;
       if (!requested || !["planned", "in_progress", "completed", "cancelled"].includes(requested)) {
@@ -100,43 +190,87 @@ export async function PATCH(
           { status: 422 }
         );
       }
-      const allowed = ALLOWED_TRANSITIONS[row.status] ?? [];
-      if (!allowed.includes(requested)) {
+
+      // Валидация цели (переход из planned в planned обрабатывается RPC как
+      // идемпотентный replay; заведомо недопустимая цель отсекается здесь)
+      if (requested !== "in_progress" && requested !== "completed" && requested !== "cancelled") {
         return NextResponse.json(
           {
-            error: `Переход статуса «${row.status}» → «${requested}» запрещён (RB.15)`,
-            allowed_transitions: allowed,
+            error: `Переход статуса «${row.status}» → «${requested}" запрещён (RB.15)`,
+            allowed_transitions: ALLOWED_TRANSITIONS[row.status] ?? [],
           },
           { status: 409 }
         );
       }
-      if (requested === "completed") {
-        // Гейт (RB.15): completed требует существующего списания этой партии
-        const { data: writeOff, error: woErr } = await supabaseAdmin
-          .from("inventory_write_offs")
-          .select("id")
-          .eq("batch_id", row.id)
-          .maybeSingle();
-        if (woErr) {
-          console.error("[production/batches/id] write-off check failed:", woErr.message);
-          return NextResponse.json({ error: "Ошибка проверки списания партии" }, { status: 500 });
+
+      const { data: rpcData, error: rpcErr } = (await supabaseAdmin.rpc(
+        "transition_batch_status",
+        {
+          p_batch_id: row.id,
+          p_actor_id: user.id,
+          p_target: requested,
         }
-        if (!writeOff) {
-          return NextResponse.json(
-            { error: "партия без списания: completed требует выполненного списания партии" },
-            { status: 409 }
-          );
+      )) as unknown as {
+        data: RpcTransitionResult | null;
+        error: (Error & { code?: string }) | null;
+      };
+
+      if (rpcErr && rpcErr.code === "PGRST202") {
+        // fail-closed: RPC отсутствует — переход НЕ выполняем двухшаговой схемой
+        console.error(
+          "[production/batches/id] transition_batch_status RPC отсутствует — fail-closed (примените миграцию 0104)"
+        );
+        return NextResponse.json(
+          { error: "Переход партии недоступен (примените миграцию 0104)" },
+          { status: 500 }
+        );
+      }
+      if (rpcErr) {
+        return batchTransitionErrorToResponse(rpcErr.message);
+      }
+      if (!rpcData || !rpcData.batch) {
+        console.error("[production/batches/id] transition RPC returned no data");
+        return NextResponse.json({ error: "Не удалось обновить партию" }, { status: 500 });
+      }
+
+      // notes, переданные вместе со статусом: применяются ПОСЛЕ успешного
+      // перехода (notes — косметика и не входит в транзакцию перехода).
+      let batchRow = rpcData.batch;
+      if (body.notes !== undefined) {
+        const notesValue =
+          typeof body.notes === "string" && body.notes.trim()
+            ? body.notes.trim().slice(0, NOTES_MAX)
+            : null;
+        const { data: notesRow, error: notesErr } = await supabaseAdmin
+          .from("recipe_production_batches")
+          .update({ notes: notesValue })
+          .eq("id", row.id)
+          .select("*")
+          .single();
+        if (notesErr || !notesRow) {
+          // статус уже изменён транзакционно; ошибка notes не откатывает переход
+          console.error("[production/batches/id] notes update failed after transition:", notesErr?.message);
+        } else {
+          batchRow = notesRow as unknown as BatchRowLite;
         }
       }
-      updates.status = requested;
+
+      return NextResponse.json({ batch: serializeBatch(batchRow) });
     }
 
-    if (Object.keys(updates).length === 0) {
+    // --- notes без смены статуса (правка разрешена владельцу в любом статусе) ---
+    if (body.notes === undefined) {
       return NextResponse.json(
         { error: "Нечего обновлять (передайте status и/или notes)" },
         { status: 422 }
       );
     }
+    const updates: Record<string, unknown> = {
+      notes:
+        typeof body.notes === "string" && body.notes.trim()
+          ? body.notes.trim().slice(0, NOTES_MAX)
+          : null,
+    };
 
     const { data: updated, error: updErr } = await supabaseAdmin
       .from("recipe_production_batches")

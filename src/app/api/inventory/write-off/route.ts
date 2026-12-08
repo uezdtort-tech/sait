@@ -422,6 +422,11 @@ function batchRpcErrorToResponse(rpcMessage: string): { status: number; error: s
   if (tail.startsWith("not_found:")) {
     return { status: 404, error: "Позиция склада не найдена" };
   }
+  if (tail.startsWith("batch_not_found:")) {
+    // 0104: RPC блокирует строку партии перед списанием; партия исчезла
+    // между чтением маршрута и RPC (гонка удаления) — 404
+    return { status: 404, error: "Партия не найдена" };
+  }
   if (tail.startsWith("bad_item:")) {
     return { status: 400, error: "Некорректная позиция списания" };
   }

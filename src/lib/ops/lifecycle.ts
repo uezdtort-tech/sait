@@ -211,6 +211,8 @@ export type LifecycleErrorCode =
   | "ASSIGNMENT_REQUIRED"
   | "QC_GATE_FAILED"
   | "READY_PHOTO_REQUIRED"
+  | "INVENTORY_RESERVE_FAILED"
+  | "OPEN_PRODUCTION_BATCH"
   | "ORDER_NOT_FOUND";
 
 export class LifecycleError extends Error {
@@ -221,6 +223,42 @@ export class LifecycleError extends Error {
     this.code = code;
     this.detail = detail;
   }
+}
+
+/**
+ * Ошибка инвентаризационного гварда (миграция 0104, Z-INV) → LifecycleError.
+ * RAISE-теги SQL-функции apply_order_inventory_guard/reserve_order_inventory:
+ * [order_reserve] insufficient / snapshot_invalid;
+ * [order_inventory_guard] open_production_batch.
+ */
+function mapInventoryGuardError(err: unknown): LifecycleError {
+  const msg = err instanceof Error ? err.message : String(err);
+  if (msg.includes("[order_reserve] insufficient:")) {
+    return new LifecycleError(
+      "INVENTORY_RESERVE_FAILED",
+      "Недостаточно сырья на складе — переход не выполнен (полный отказ, резерв не создан)",
+      msg
+    );
+  }
+  if (msg.includes("[order_reserve] snapshot_invalid:")) {
+    return new LifecycleError(
+      "INVENTORY_RESERVE_FAILED",
+      "Повреждён snapshot производственного состава заказа — резерв сырья невозможен (fail-closed)",
+      msg
+    );
+  }
+  if (msg.includes("open_production_batch:")) {
+    return new LifecycleError(
+      "OPEN_PRODUCTION_BATCH",
+      "У заказа есть незавершённая производственная партия — переход заблокирован",
+      msg
+    );
+  }
+  return new LifecycleError(
+    "INVENTORY_RESERVE_FAILED",
+    "Инвентаризационный гвард перехода не пройден",
+    msg
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -452,6 +490,24 @@ export async function applyOrderTransition(
           "Чеклист производства не завершён",
           gate.missing.join(", ")
         );
+      }
+    }
+
+    // --- 3.5 Инвентаризационный гвард перехода (Z-INV, миграция 0104) ---
+    // PREPARING: резерв сырья по неизменяемому snapshot заказа — недостаток
+    // сырья любой позиции → RAISE → весь переход откатывается (полный отказ,
+    // без частичного резерва). READY: запрет при незакрытой партии заказа
+    // (in_progress) + освобождение остатка резерва. CANCELLED: освобождение
+    // неиспользованного количества. Гвард выполняется В ЭТОЙ ЖЕ транзакции
+    // (client): отказ резерва атомарен со сменой статуса заказа.
+    if (input.to === "PREPARING" || input.to === "READY" || input.to === "CANCELLED") {
+      try {
+        await client.query(
+          `SELECT public.apply_order_inventory_guard($1::uuid, $2::text, $3::uuid)`,
+          [input.orderId, input.to, input.actorId]
+        );
+      } catch (e) {
+        throw mapInventoryGuardError(e);
       }
     }
 
