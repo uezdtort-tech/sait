@@ -64,12 +64,34 @@ export async function PATCH(
     // Загружаем текущий заказ
     const { data: order, error: orderError } = await supabaseAdmin
       .from("orders")
-      .select("id, user_id, confectioner_id, status, number")
+      .select("id, user_id, confectioner_id, status, number, payment_method")
       .eq("id", orderId)
       .single();
 
     if (orderError || !order) {
       return NextResponse.json({ error: "Заказ не найден" }, { status: 404 });
+    }
+
+    // Этап 1: гейт производства. Прямой заказ переходит в CONFIRMED только
+    // после подтверждения кондитером фактического получения оплаты
+    // (direct_payments.status='confirmed'). Отметка покупателя «Я оплатил»
+    // (payment_claimed) производство НЕ открывает — расхождение статусов
+    // остаётся на согласовании.
+    if (newStatus === "CONFIRMED" && order.payment_method === "direct") {
+      const { data: dp } = await supabaseAdmin
+        .from("direct_payments")
+        .select("id, status")
+        .eq("order_id", orderId)
+        .maybeSingle();
+      if (!dp || dp.status !== "confirmed") {
+        return NextResponse.json(
+          {
+            error:
+              "Оплата не подтверждена кондитером — производство недоступно. Подтвердите получение платежа в разделе «Платежи».",
+          },
+          { status: 409 }
+        );
+      }
     }
 
     // Проверяем права на переход

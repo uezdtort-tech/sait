@@ -46,6 +46,11 @@ interface DirectPaymentRow {
   status: string;
   paymentPurpose: string;
   confirmedAt: string | null;
+  claimedAt?: string | null;
+  claimNote?: string | null;
+  rejectedAt?: string | null;
+  rejectReason?: string | null;
+  createdAt?: string | null;
 }
 
 interface PaymentSettingsResponse {
@@ -59,6 +64,7 @@ interface PaymentSettingsResponse {
 
 const STATUS_BADGE: Record<string, { label: string; className: string }> = {
   awaiting_payment: { label: "Ожидает перевода", className: "bg-amber-500/15 text-amber-800 border-amber-500/40" },
+  payment_claimed: { label: "Покупатель отметил оплату", className: "bg-violet-500/15 text-violet-800 border-violet-500/40" },
   confirmed: { label: "Подтверждён", className: "bg-emerald-500/15 text-emerald-800 border-emerald-500/40" },
   disputed: { label: "Спор", className: "bg-red-500/15 text-red-800 border-red-500/40" },
   cancelled: { label: "Отменён", className: "bg-muted text-muted-foreground border-border" },
@@ -78,6 +84,9 @@ export function ConfectionerDirectPayments(): React.JSX.Element {
   const [acceptDirect, setAcceptDirect] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
   const [confirmingId, setConfirmingId] = React.useState<string | null>(null);
+  // Этап 1: отклонение отметки покупателя «Я оплатил» (расхождение статусов)
+  const [rejectingId, setRejectingId] = React.useState<string | null>(null);
+  const [rejectReason, setRejectReason] = React.useState("");
   // Маршрут А: заявка на выплату из баланса платформы
   const [payoutOpen, setPayoutOpen] = React.useState(false);
   const [payoutAmount, setPayoutAmount] = React.useState("");
@@ -239,6 +248,40 @@ export function ConfectionerDirectPayments(): React.JSX.Element {
       toast.error("Ошибка сети — попробуйте ещё раз");
     } finally {
       setConfirmingId(null);
+    }
+  }
+
+  // Этап 1: кондитер не подтвердил получение (расхождение статусов) —
+  // отметка покупателя отклоняется, заказ ОСТАЁТСЯ на согласовании
+  // (не объявляется оплаченным и не отменяется).
+  async function rejectClaim(orderId: string) {
+    if (rejectingId) return;
+    setRejectingId(orderId);
+    try {
+      const headers = await getSessionAuthHeaders();
+      const res = await csrfFetch(
+        `/api/orders/${encodeURIComponent(orderId)}/direct-payment`,
+        {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "reject_claim", reason: rejectReason.trim() || undefined }),
+        }
+      );
+      const data = (await res.json().catch(() => null)) as
+        | { ok?: boolean; status?: string; error?: string }
+        | null;
+      if (res.ok && data?.ok) {
+        toast.success("Отметка отклонена — заказ остаётся на согласовании до получения денег");
+        setRejectingId(null);
+        setRejectReason("");
+        await load();
+      } else {
+        toast.error("Не удалось отклонить отметку", { description: data?.error });
+      }
+    } catch {
+      toast.error("Ошибка сети — попробуйте ещё раз");
+    } finally {
+      setRejectingId(null);
     }
   }
 
@@ -483,6 +526,19 @@ export function ConfectionerDirectPayments(): React.JSX.Element {
                       )}
                       {p.confirmedAt ? ` · подтверждён ${new Date(p.confirmedAt).toLocaleString("ru-RU")}` : ""}
                     </div>
+                    {/* Этап 1: заявление покупателя об оплате (не банковская сверка) */}
+                    {p.status === "payment_claimed" && p.claimedAt && (
+                      <div className="text-xs text-violet-800 mt-0.5">
+                        Покупатель отметил оплату {new Date(p.claimedAt).toLocaleString("ru-RU")}
+                        {p.claimNote ? ` · «${p.claimNote}»` : ""}
+                      </div>
+                    )}
+                    {p.status === "awaiting_payment" && p.rejectedAt && (
+                      <div className="text-xs text-muted-foreground mt-0.5">
+                        Последнее отклонение: {new Date(p.rejectedAt).toLocaleString("ru-RU")}
+                        {p.rejectReason ? ` · ${p.rejectReason}` : ""}
+                      </div>
+                    )}
                     <div className="text-xs text-muted-foreground mt-0.5 truncate">
                       Назначение: {p.paymentPurpose}
                     </div>
@@ -491,7 +547,7 @@ export function ConfectionerDirectPayments(): React.JSX.Element {
                     <Button
                       size="sm"
                       onClick={() => confirmPayment(p.orderId)}
-                      disabled={confirmingId === p.orderId}
+                      disabled={confirmingId === p.orderId || rejectingId === p.orderId}
                       className="min-h-[44px] shrink-0"
                     >
                       {confirmingId === p.orderId ? (
@@ -499,6 +555,64 @@ export function ConfectionerDirectPayments(): React.JSX.Element {
                       ) : null}
                       {confirmingId === p.orderId ? "Подтверждаем…" : "Подтвердить получение"}
                     </Button>
+                  )}
+                  {p.status === "payment_claimed" && (
+                    <div className="shrink-0 space-y-1.5 sm:w-56">
+                      <Button
+                        size="sm"
+                        onClick={() => confirmPayment(p.orderId)}
+                        disabled={confirmingId === p.orderId || rejectingId === p.orderId}
+                        className="w-full min-h-[44px]"
+                      >
+                        {confirmingId === p.orderId ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : null}
+                        {confirmingId === p.orderId ? "Подтверждаем…" : "Подтвердить получение"}
+                      </Button>
+                      {rejectingId === p.orderId ? (
+                        <div className="space-y-1.5">
+                          <input
+                            value={rejectReason}
+                            onChange={(e) => setRejectReason(e.target.value)}
+                            placeholder="Причина отклонения (необязательно)"
+                            className="w-full rounded-md border border-input bg-background px-2 py-1.5 text-xs"
+                            maxLength={500}
+                            aria-label="Причина отклонения отметки об оплате"
+                          />
+                          <div className="flex gap-1.5">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => rejectClaim(p.orderId)}
+                              className="flex-1 min-h-[36px]"
+                            >
+                              Отклонить отметку
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => {
+                                setRejectingId(null);
+                                setRejectReason("");
+                              }}
+                              className="min-h-[36px]"
+                            >
+                              Отмена
+                            </Button>
+                          </div>
+                        </div>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setRejectingId(p.orderId)}
+                          disabled={confirmingId === p.orderId}
+                          className="w-full min-h-[44px]"
+                        >
+                          Деньги не получены
+                        </Button>
+                      )}
+                    </div>
                   )}
                 </div>
               );

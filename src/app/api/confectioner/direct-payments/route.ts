@@ -33,7 +33,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       .from("direct_payments")
       .select(
         "id, order_id, amount, method, status, destination_snapshot, payment_purpose, " +
-          "buyer_note, dispute_reason, resolution_note, confirmed_at, created_at"
+          "buyer_note, dispute_reason, resolution_note, confirmed_at, created_at, " +
+          "claimed_at, claim_note, claim_attempts, rejected_at, reject_reason"
       )
       .eq("confectioner_user_id", user.id)
       .order("created_at", { ascending: false })
@@ -83,6 +84,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         disputeReason: row.dispute_reason,
         resolutionNote: row.resolution_note,
         confirmedAt: row.confirmed_at,
+        claimedAt: row.claimed_at ?? null,
+        claimNote: row.claim_note ?? null,
+        rejectedAt: row.rejected_at ?? null,
+        rejectReason: row.reject_reason ?? null,
         createdAt: row.created_at,
       };
     });

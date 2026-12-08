@@ -51,6 +51,10 @@ interface DirectPaymentInfo {
   disputeReason: string | null;
   resolutionNote: string | null;
   confirmedAt: string | null;
+  claimedAt?: string | null;
+  claimNote?: string | null;
+  rejectedAt?: string | null;
+  rejectReason?: string | null;
 }
 
 interface SuccessOrder {
@@ -97,6 +101,7 @@ const PAYMENT_STATUS_LABELS: Record<string, string> = {
 
 const DIRECT_PAYMENT_STATUS_LABELS: Record<string, string> = {
   awaiting_payment: "Ожидает перевода по реквизитам",
+  payment_claimed: "Вы отметили оплату — ждём подтверждения кондитера",
   confirmed: "Кондитер подтвердил получение платежа",
   disputed: "Открыт спор — ожидает решения администратора",
   cancelled: "Прямой платёж отменён",
@@ -136,6 +141,9 @@ function CheckoutSuccessContent() {
   const [directPayment, setDirectPayment] = useState<DirectPaymentInfo | null>(null);
   const [disputeReason, setDisputeReason] = useState("");
   const [disputing, setDisputing] = useState(false);
+  // Этап 1: отметка покупателя «Я оплатил» (заявление, не банковская сверка)
+  const [claimNote, setClaimNote] = useState("");
+  const [claiming, setClaiming] = useState(false);
   // Заявка на возврат (двухступенчатая модель: заявка → решение админа)
   const [refundInfo, setRefundInfo] = useState<{
     refunds: Array<{ id: string; amount: number; status: string; reason: string | null }>;
@@ -292,6 +300,60 @@ function CheckoutSuccessContent() {
     }
   }
 
+  // Этап 1: покупатель отмечает «Я оплатил». Это заявление покупателя:
+  // заказ объявляется оплаченным ТОЛЬКО после подтверждения кондитера
+  // (при расхождении кондитер отклоняет отметку — заказ остаётся на согласовании).
+  async function handleClaimPaid() {
+    if (!orderId || claiming) return;
+    setClaiming(true);
+    try {
+      const headers = await getSessionAuthHeaders();
+      const res = await csrfFetch(`/api/orders/${encodeURIComponent(orderId)}/direct-payment`, {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "mark_paid", note: claimNote.trim() || undefined }),
+      });
+      const data = (await res.json().catch(() => null)) as
+        | { ok?: boolean; alreadyClaimed?: boolean; alreadyConfirmed?: boolean; error?: string }
+        | null;
+      if (res.ok && data?.ok) {
+        toast.success(
+          data.alreadyConfirmed
+            ? "Кондитер уже подтвердил получение"
+            : data.alreadyClaimed
+              ? "Вы уже отметили оплату — ждём подтверждения кондитера"
+              : "Отметка принята — кондитер подтвердит получение платежа"
+        );
+        setClaimNote("");
+        await loadDirectPayment();
+        await loadOrder({ silent: true });
+      } else {
+        toast.error(data?.error || "Не удалось отметить оплату");
+      }
+    } catch {
+      toast.error("Ошибка сети — попробуйте ещё раз");
+    } finally {
+      setClaiming(false);
+    }
+  }
+
+  // Этап 1: пока отметка «оплатил» висит без подтверждения — лёгкий ограниченный
+  // пулинг статуса прямого платежа (кондитер подтверждает в своём кабинете).
+  const dpClaimed = directPayment?.status === "payment_claimed";
+  useEffect(() => {
+    if (!dpClaimed) return;
+    let attempts = 0;
+    const timer = setInterval(() => {
+      attempts += 1;
+      if (attempts > 50) {
+        clearInterval(timer);
+        return;
+      }
+      void loadDirectPayment().then(() => void loadOrder({ silent: true }));
+    }, 6000);
+    return () => clearInterval(timer);
+  }, [dpClaimed, loadDirectPayment, loadOrder]);
+
   // P1.1 §9: лёгкий ограниченный polling пока платёж pending. Возврат с
   // платёжного шлюза часто опережает webhook — раньше страница навсегда
   // показывала «Ожидает оплаты» до ручного refresh. Ограничение: 15 попыток
@@ -446,11 +508,50 @@ function CheckoutSuccessContent() {
             <p className="text-xs font-medium">
               Статус платежа: {DIRECT_PAYMENT_STATUS_LABELS[directPayment.status] || directPayment.status}
             </p>
+            {/* Этап 1: кондитер отклонил отметку об оплате — заказ остаётся на согласовании */}
+            {directPayment.status === "awaiting_payment" && directPayment.rejectedAt && (
+              <div className="rounded-md border border-red-500/40 bg-red-500/5 p-2">
+                <p className="text-xs font-medium text-red-800">
+                  Кондитер не подтвердил получение платежа
+                  {directPayment.rejectReason ? `: ${directPayment.rejectReason}` : "."}
+                </p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Проверьте перевод в своём банковском приложении (статус, сумма, реквизиты). Если
+                  перевод прошёл — свяжитесь с кондитером в чате заказа или отметьте оплату ещё раз.
+                </p>
+              </div>
+            )}
             {directPayment.resolutionNote && (
               <p className="text-xs text-muted-foreground">Решение по спору: {directPayment.resolutionNote}</p>
             )}
             {directPayment.status === "awaiting_payment" && (
               <div className="space-y-2">
+                <div className="space-y-1.5">
+                  <label htmlFor="claim-note" className="text-xs font-medium">
+                    Перевели по реквизитам? Отметьте оплату — кондитер подтвердит получение
+                  </label>
+                  <input
+                    id="claim-note"
+                    value={claimNote}
+                    onChange={(e) => setClaimNote(e.target.value)}
+                    placeholder="Комментарий для кондитера (необязательно, например последние 4 цифры счёта)"
+                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                    maxLength={500}
+                  />
+                </div>
+                <Button onClick={handleClaimPaid} disabled={claiming} className="w-full sm:w-auto min-h-[44px]">
+                  {claiming ? (
+                    <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="h-4 w-4 mr-1" />
+                  )}
+                  {claiming ? "Отправляем…" : "Я оплатил"}
+                </Button>
+                <p className="text-xs text-muted-foreground">
+                  Заказ перейдёт к производству после подтверждения кондитером. Отметка не объявляет
+                  заказ оплаченным автоматически.
+                </p>
+                <Separator />
                 <textarea
                   value={disputeReason}
                   onChange={(e) => setDisputeReason(e.target.value)}
@@ -461,6 +562,23 @@ function CheckoutSuccessContent() {
                 <Button variant="outline" size="sm" onClick={handleDispute} disabled={disputing || !disputeReason.trim()}>
                   {disputing ? "Отправляем…" : "Сообщить о проблеме"}
                 </Button>
+              </div>
+            )}
+            {directPayment.status === "payment_claimed" && (
+              <div className="rounded-md bg-background/60 p-3">
+                <p className="text-sm font-medium flex items-center gap-2">
+                  <Clock className="h-4 w-4 text-amber-500" aria-hidden="true" />
+                  Ждём подтверждения кондитера
+                </p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Кондитер проверит поступление в своём банке и подтвердит получение — статус
+                  обновится автоматически. Если он не подтвердит, заказ останется на согласовании.
+                </p>
+                {directPayment.claimNote && (
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Ваш комментарий: {directPayment.claimNote}
+                  </p>
+                )}
               </div>
             )}
           </div>

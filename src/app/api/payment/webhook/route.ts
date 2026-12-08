@@ -75,6 +75,8 @@ interface PaymentRow {
  *  подпись, тело webhook/metadata сами по себе не доказательство оплаты.
  *  payment.* → GET /payments/{provider_id}: статус и сумма должны соответствовать событию.
  *  refund.succeeded → GET /refunds/{object.id}: статус succeeded, payment_id и сумма совпадают.
+ *  refund.canceled → GET /refunds/{object.id}: статус canceled (возврат принят,
+ *    но позднее отменён провайдером — деньги НЕ ушли покупателю).
  *  Ошибка API → fail-closed ({ok:false} → 500: YooKassa повторит доставку).
  *  Расхождение данных → событие НЕ применяется (skip:provider_mismatch). */
 async function verifyEventWithProvider(
@@ -99,7 +101,7 @@ async function verifyEventWithProvider(
     return { ok: true };
   }
 
-  if (event === "refund.succeeded") {
+  if (event === "refund.succeeded" || event === "refund.canceled") {
     // v4.9 (CB-CI-11): консолидация «шлюз не настроен» — как в payment-ветке
     // ниже (RELEASE-02 §5). Раньше refund-верификация шла в YooKassa API
     // безусловно: при незаданных кредах getRefund падал (401/сеть) → 500 даже
@@ -116,7 +118,10 @@ async function verifyEventWithProvider(
     }
     const res = await getRefund(object.id);
     if (!res.success || !res.refund) return { ok: false };
-    if (res.refund.status !== "succeeded") return { ok: true, skip: "provider_mismatch" };
+    // refund.succeeded — статус обязан быть succeeded; refund.canceled —
+    // canceled (возврат отменён провайдером, деньги не ушли покупателю).
+    const expectedRefundStatus = event === "refund.canceled" ? "canceled" : "succeeded";
+    if (res.refund.status !== expectedRefundStatus) return { ok: true, skip: "provider_mismatch" };
     if (object.payment_id && res.refund.payment_id && res.refund.payment_id !== object.payment_id) {
       return { ok: true, skip: "provider_mismatch" };
     }
@@ -735,6 +740,78 @@ export async function POST(request: NextRequest) {
         } else {
           console.info(
             `[webhook] Order ${orderId} already cancelled (CAS), skipping side-effects.`
+          );
+        }
+        break;
+      }
+
+      case "refund.canceled": {
+        // Дыра подписки (находка 2026-12-08): YooKassa принимает возврат
+        // (pending), позднее переводит в canceled — событие отмены могло не
+        // доставаться подписке на refund.succeeded. Теперь отменённый возврат
+        // НЕ оставляет «вечный processing»: refund-запись уходит в rejected,
+        // order.payment_status НЕ меняется (деньги остались на платформе —
+        // покупателю заказ не «возвращён»), админ может исполнить возврат заново.
+        // Этап 1: ветка обслуживает ТОЛЬКО legacy-контур — новые прямые заказы
+        // не создают YooKassa-платежей и сюда не попадают.
+        if (payment) {
+          // Наш refund-рекорд (возврат создан через /api/payment/refund):
+          // CAS processing|approved → rejected (rejected — существующий статус
+          // таблицы refunds 0009; повторная доставка события идемпотентна).
+          let canceledRefundId: string | null = null;
+          try {
+            const { data: refundRows } = await supabaseAdmin
+              .from("refunds")
+              .update({
+                status: "rejected",
+                rejection_reason: "Возврат отменён провайдером (refund.canceled) — можно исполнить заново",
+                processed_at: new Date().toISOString(),
+                updated_at: new Date().toISOString(),
+              })
+              .eq("yookassa_refund_id", object.id)
+              .in("status", ["processing", "approved"])
+              .select("id");
+            canceledRefundId =
+              (refundRows as Array<{ id: string }> | null)?.[0]?.id ?? null;
+          } catch (e) {
+            console.warn("[webhook] refund.canceled: refunds row update failed:", e);
+          }
+
+          // PAY-2: журнал — деньги НЕ ушли платформы (lifecycle, amount 0).
+          // Дедуп по provider refund id — повторная доставка не задвоит.
+          void import("@/lib/financial-ledger").then(({ recordFinancialEntrySafe }) =>
+            recordFinancialEntrySafe({
+              entryType: "refund_send_failed",
+              amount: 0,
+              paymentId: payment.id,
+              orderId,
+              refundId: canceledRefundId,
+              idempotencyKey: `refund-canceled:${object.id}`,
+              metadata: {
+                provider: "yookassa",
+                provider_refund_id: object.id,
+                canceled: true,
+              },
+            })
+          );
+
+          // Timeline: «Возврат отменён провайдером» (fail-safe).
+          try {
+            const { recordEvent } = await import("@/lib/ops/events");
+            void recordEvent("order.refund_canceled", {
+              entityType: "order",
+              entityId: orderId,
+              dedupKey: `order-refund-canceled:${object.id}`,
+              payload: {
+                refundId: object.id,
+                refundAmountKopecks: wireKop,
+                provider: "yookassa",
+              },
+            });
+          } catch {}
+        } else {
+          console.warn(
+            `[webhook] refund.canceled for unknown payment (refund=${object.id}) — ack only`
           );
         }
         break;

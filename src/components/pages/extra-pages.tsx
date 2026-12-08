@@ -1457,11 +1457,9 @@ export function CheckoutPage() {
   // «Перейти к оформлению заказа» во вкладке «Предложения кондитеров»).
   const pendingNegotiationId = useAppStore((s) => s.pendingNegotiationId);
   const [step, setStep] = useState(1);
-  const [paymentMethod, setPaymentMethod] = useState<
-    "card" | "cash" | "split" | "direct"
-  >("card");
-  // Маршрут Б (прямой перевод кондитеру): глобальные флаги из /api/payment-methods.
-  const [directEnabled, setDirectEnabled] = useState(false);
+  // Этап 1 (прямой расчёт): способ оплаты фиксирован сервером — прямой перевод
+  // кондитеру (POST /api/checkout игнорирует клиентский paymentMethod).
+  const [paymentMethod] = useState<"direct">("direct");
   // Получение: доставка / самовывоз (уходит в POST /api/checkout как deliveryType)
   const [deliveryType, setDeliveryType] = useState<"delivery" | "pickup">("delivery");
   // Данные получателя (controlled — уходят в POST /api/checkout как customerName/customerPhone)
@@ -1484,20 +1482,10 @@ export function CheckoutPage() {
     paymentRoute?: "platform" | "direct";
   } | null>(null);
 
-  // Глобальные способы оплаты: прямые платежи показываем только если включены админом.
-  useEffect(() => {
-    let cancelled = false;
-    fetch("/api/payment-methods", { credentials: "include" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((cfg: { direct?: boolean; bankTransfer?: boolean } | null) => {
-        if (cancelled) return;
-        if (cfg) setDirectEnabled(Boolean(cfg.direct && cfg.bankTransfer));
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  // Этап 1: выбор способа оплаты зафиксирован серверной политикой (прямой
+  // расчёт); fetch /api/payment-methods из wizard'а больше не нужен —
+  // доступность решает POST /api/checkout (переключатели админа + реквизиты
+  // кондитера, fail-closed 422 при отключённых прямых платежах).
 
   // U-07b: восстановление ПОТЕРЯННОГО ответа checkout. Незакрытая попытка
   // (ключ живёт в localStorage) или активная позиция Personal Moments →
@@ -2014,35 +2002,20 @@ export function CheckoutPage() {
                 </div>
               </div>
 
-              {/* ===== Способ оплаты ===== */}
+              {/* ===== Способ оплаты (Этап 1: прямой расчёт сторон) ===== */}
               <div className="space-y-2">
-                {[
-                  { id: "card" as const, label: "Банковской картой онлайн", desc: "Visa, Mastercard, Мир — редирект на защищённую страницу" },
-                  { id: "split" as const, label: "СБП — Система быстрых платежей", desc: "Перевод по QR-коду" },
-                  { id: "cash" as const, label: "Наличными при получении", desc: "Доступно при доставке курьером" },
-                  ...(directEnabled
-                    ? [
-                        {
-                          id: "direct" as const,
-                          label: "Прямой перевод кондитеру",
-                          desc: "Банковский перевод по реквизитам кондитера — деньги идут напрямую, мимо платформы",
-                        },
-                      ]
-                    : []),
-                ].map((m) => (
-                  <button
-                    key={m.id}
-                    onClick={() => setPaymentMethod(m.id)}
-                    className={`w-full text-left p-3 rounded-lg border-2 transition-colors ${
-                      paymentMethod === m.id
-                        ? "border-primary bg-primary/5"
-                        : "border-border hover:border-primary/40"
-                    }`}
-                  >
-                    <div className="font-medium text-sm">{m.label}</div>
-                    <div className="text-xs text-muted-foreground">{m.desc}</div>
-                  </button>
-                ))}
+                <button
+                  type="button"
+                  aria-pressed="true"
+                  className="w-full text-left p-3 rounded-lg border-2 border-primary bg-primary/5 cursor-default"
+                >
+                  <div className="font-medium text-sm">Прямой перевод кондитеру</div>
+                  <div className="text-xs text-muted-foreground">
+                    Вы переводите сумму кондитеру напрямую по его реквизитам. Платформа не
+                    участвует в расчёте: деньги идут сразу кондитеру, а Conditera только
+                    фиксирует отметку об оплате и подтверждение получения.
+                  </div>
+                </button>
               </div>
 
               {blockedNotice && (
@@ -2069,7 +2042,7 @@ export function CheckoutPage() {
                   className="flex-1 btn-primary-gradient"
                   disabled={submitting}
                 >
-                  {submitting ? "Оформляем…" : "Оплатить"}{" "}
+                  {submitting ? "Оформляем…" : "Оформить заказ"}{" "}
                   {!submitting && formatCurrency(total)}
                 </Button>
               </div>

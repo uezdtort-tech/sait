@@ -41,7 +41,7 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<N
     // Get order
     const { data: order } = await supabaseAdmin
       .from("orders")
-      .select("id, number, status, confectioner_id, user_id")
+      .select("id, number, status, confectioner_id, user_id, payment_method")
       .eq("id", orderId)
       .maybeSingle();
 
@@ -54,6 +54,28 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<N
     }
     if (order.status !== "PENDING") {
       return NextResponse.json({ error: `Заказ уже ${order.status}` }, { status: 400 });
+    }
+
+    // Этап 1: гейт производства (прямой расчёт). Кондитер принимает заказ в
+    // производство только после подтверждения фактического получения оплаты
+    // (direct_payments.status='confirmed'). Отметка покупателя «Я оплатил»
+    // производство НЕ открывает.
+    if (order.payment_method === "direct") {
+      const { data: dp } = await supabaseAdmin
+        .from("direct_payments")
+        .select("id, status")
+        .eq("order_id", orderId)
+        .maybeSingle();
+      if (!dp || dp.status !== "confirmed") {
+        return NextResponse.json(
+          {
+            error: "PAYMENT_NOT_CONFIRMED",
+            message:
+              "Оплата не подтверждена — принятие заказа в производство недоступно. Подтвердите получение платежа в разделе «Платежи».",
+          },
+          { status: 409 }
+        );
+      }
     }
 
     // === Acceptance Engine (ТЗ §8/§40) — гейт принятия =====================

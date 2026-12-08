@@ -53,6 +53,13 @@ import {
 } from "@/lib/price-version";
 import { emitEvent } from "@/lib/n8n";
 import { recordEvent } from "@/lib/ops/events";
+import {
+  getPaymentMethodsConfig,
+  isDirectPaymentAllowed,
+  hasCompleteBankDestination,
+  buildPaymentPurpose,
+  type BankDestination,
+} from "@/lib/payment-methods";
 
 export const runtime = "nodejs";
 
@@ -301,12 +308,22 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       deliveryDate,
       deliveryTime,
       deliveryCost,
-      paymentMethod,
+      paymentMethod: clientPaymentMethod,
       comment,
       promoCode: promoCodeInput,
       bonusPointsToRedeem,
       isCorporate,
     } = body ?? {};
+
+    // Этап 1 (прямой расчёт): способ оплаты клиента игнорируется — СЕРВЕРНАЯ
+    // политика. Платформа не участник движения денег: расчёт «покупатель →
+    // кондитер напрямую», фиксация в direct_payments (ниже).
+    const paymentMethod = "direct";
+    if (typeof clientPaymentMethod === "string" && clientPaymentMethod !== "direct") {
+      console.info(
+        `[orders] client paymentMethod "${clientPaymentMethod}" ignored — stage-1 direct settlement policy`
+      );
+    }
 
     // Явное приведение типов после safeJsonBody — все поля unknown.
     const deliveryDateStr = typeof deliveryDate === "string" ? deliveryDate : undefined;
@@ -432,6 +449,60 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       }
     }
 
+    // 6a. Этап 1: валидация прямого расчёта ДО создания заказа + снимок
+    // реквизитов кондитера (та же дисциплина, что в POST /api/checkout):
+    // переключатели админа + согласие кондитера + полные реквизиты (fail-closed).
+    let directDestination: BankDestination | null = null;
+    let directBusinessName: string | null = null;
+    {
+      const paymentMethodsConfig = await getPaymentMethodsConfig();
+      if (!paymentMethodsConfig.direct || !paymentMethodsConfig.bankTransfer) {
+        return NextResponse.json(
+          { error: "Прямые платежи временно отключены администрацией" },
+          { status: 422 }
+        );
+      }
+      if (!confectionerId) {
+        return NextResponse.json(
+          { error: "Прямой расчёт доступен только для заказов с кондитером" },
+          { status: 422 }
+        );
+      }
+      const { data: confRow } = await supabaseAdmin
+        .from("confectioners")
+        .select("userId, businessName, legalInfo, paymentSettings")
+        .eq("userId", confectionerId)
+        .eq("verificationStatus", "approved")
+        .maybeSingle();
+      const confSettings = (confRow?.paymentSettings ?? {}) as { acceptDirect?: boolean };
+      if (!confRow || !isDirectPaymentAllowed(paymentMethodsConfig, confSettings.acceptDirect)) {
+        return NextResponse.json(
+          { error: "Кондитер не принимает прямые платежи" },
+          { status: 422 }
+        );
+      }
+      const legal = (confRow.legalInfo ?? {}) as {
+        bankAccount?: string;
+        bankName?: string;
+        bankBik?: string;
+        recipientName?: string;
+      };
+      const dest: BankDestination = {
+        bankAccount: legal.bankAccount ?? null,
+        bankName: legal.bankName ?? null,
+        bankBik: legal.bankBik ?? null,
+        recipientName: legal.recipientName ?? confRow.businessName ?? null,
+      };
+      if (!hasCompleteBankDestination(dest)) {
+        return NextResponse.json(
+          { error: "Кондитер ещё не заполнил банковские реквизиты" },
+          { status: 422 }
+        );
+      }
+      directDestination = dest;
+      directBusinessName = confRow.businessName;
+    }
+
     // 7. Серверная валидация промокода
     let promoCodeId: string | null = null;
     let promoCodeApplied: string | null = null;
@@ -517,7 +588,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         delivery_date: deliveryDateStr ? new Date(deliveryDateStr).toISOString() : null,
         delivery_time: typeof deliveryTime === "string" ? deliveryTime : null,
         delivery_cost: serverDeliveryCost,
-        payment_method: typeof paymentMethod === "string" ? paymentMethod : "card",
+        // Этап 1: прямой расчёт для всех новых заказов (платформа не участник
+        // движения денег). Guard-триггер 0103 запрещает escrow/released для
+        // payment_method='direct' на уровне БД.
+        payment_method: "direct",
         payment_status: "pending",
         comment: typeof comment === "string" ? comment : null,
         tariff_snapshot: tariffSnapshot,
@@ -616,7 +690,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           .from("orders")
           .update({
             status: "CANCELLED",
-            payment_status: "failed",
+            payment_status: "cancelled",
             comment: `Отмена: недостаточно бонусов (${e?.message || "unknown"})`,
           })
           .eq("id", order.id);
@@ -667,6 +741,26 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           .from("promo_codes")
           .update({ used_count: (promo.used_count || 0) + 1 })
           .eq("id", promoCodeId);
+      }
+    }
+
+    // 10.5. Этап 1: фиксация прямого платежа (деньги НЕ через платформу).
+    // Реквизиты-снимок на момент заказа; UNIQUE(order_id) 0093 защищает от дубля.
+    {
+      const { error: dpError } = await supabaseAdmin
+        .from("direct_payments")
+        .insert({
+          order_id: order.id,
+          confectioner_user_id: confectionerId as string,
+          amount: finalTotal,
+          method: "bank_transfer",
+          status: "awaiting_payment",
+          destination_snapshot: directDestination ?? {},
+          payment_purpose: buildPaymentPurpose(order.number, directBusinessName),
+        });
+      if (dpError) {
+        console.error("[orders] direct_payments insert error:", dpError.message);
+        throw new HttpError(500, "Не удалось зафиксировать прямой платёж");
       }
     }
 

@@ -1,5 +1,18 @@
 /**
- * POST /api/checkout — оформить заказ + создать платёж YooKassa.
+ * POST /api/checkout — оформить заказ (Этап 1: прямой расчёт сторон).
+ *
+ * ЭТАП 1 (модель владельца, 2026-12-08): платформа НЕ участник движения денег.
+ * Все новые заказы создаются с расчётом «покупатель → кондитер напрямую»:
+ *   • YooKassa из чекаута удалена ФИЗИЧЕСКИ: createPayment не вызывается,
+ *     строки в таблице платежей платформы и финансовом журнале из checkout
+ *     не пишутся — новый жизненный цикл не запускает старые финансовые триггеры;
+ *   • реквизиты кондитера фиксируются снимком в direct_payments на момент
+ *     заказа (маршрут Б, миграция 0093 + guard-триггер 0103);
+ *   • покупатель отмечает оплату и кондитер подтверждает получение через
+ *     POST /api/orders/:id/direct-payment (mark_paid / confirm / reject_claim);
+ *   • legacy-контур YooKassa остаётся ТОЛЬКО для ранее созданных платежей
+ *     (webhook, payment/create-ретрай, refund) — новые provider-платежи из
+ *     чекаута невозможны.
  *
  * Flow:
  *   0. Rate limit (5/min, как payment/create) + auth (Supabase session)
@@ -26,7 +39,6 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { APP_URL } from "@/lib/app-url";
 import { z } from "zod";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { invokeInternalEdgeFunction } from "@/lib/supabase/edge-functions";
@@ -48,10 +60,10 @@ import {
   syncEffectiveProductPricesSafe,
 } from "@/lib/price-version";
 import { checkAcceptance } from "@/lib/ops/acceptance"; // P0.5 §29: capacity/inventory/deadline gate
-import { createPayment, isYookassaConfigured } from "@/lib/yookassa";
 import { enforceRateLimit, getClientIP, RATE_LIMITS } from "@/lib/rate-limit";
 import { loadConfectionerOrderSnapshot } from "@/lib/confectioner-tariff";
-import { recordFinancialEntrySafe } from "@/lib/financial-ledger";
+// Этап 1: финансовый журнал платформы и YooKassa-lib из чекаута УДАЛЕНЫ
+// (см. шапку). Проверить изоляцию: scripts/verify/direct-settlement-isolation.mjs
 import {
   validatePromoCode,
   applyPromoCodeToOrder,
@@ -232,20 +244,17 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       notes,
       customerName,
       customerPhone,
-      paymentMethod,
+      paymentMethod: clientPaymentMethod,
       negotiationId,
     } = parsed.data;
 
-    // Маршрут Б: whitelist способа оплаты — мусор в payment_method не доходит
-    // до БД (enum-колонка), а «direct» обрабатывается отдельной веткой ниже.
-    const ALLOWED_PAYMENT_METHODS = ["card", "sbp", "cash", "split", "installment", "direct"];
-    if (
-      paymentMethod !== undefined &&
-      !ALLOWED_PAYMENT_METHODS.includes(paymentMethod)
-    ) {
-      return NextResponse.json(
-        { error: "Недопустимый способ оплаты" },
-        { status: 400 }
+    // Этап 1 (прямой расчёт): способ оплаты клиента игнорируется — СЕРВЕРНАЯ
+    // политика. Все новые заказы — прямой перевод кондитеру по реквизитам.
+    // Даже подделанный запрос не может выбрать маршрут через платформу.
+    const paymentMethod = "direct";
+    if (clientPaymentMethod && clientPaymentMethod !== "direct") {
+      console.info(
+        `[checkout] client paymentMethod "${clientPaymentMethod}" ignored — stage-1 direct settlement policy`
       );
     }
 
@@ -568,12 +577,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // только approved; иначе payout-math падает в дефолт вместо тарифа.
     const snapshot = await loadConfectionerOrderSnapshot(confectionerId);
 
-    // 3a-2. Маршрут Б (прямой платёж кондитеру): валидация ДО создания заказа.
+    // Этап 1: валидация прямого расчёта ДО создания заказа (для ВСЕХ заказов).
     // Глобальные переключатели админа И согласие кондитера И полные реквизиты.
     const paymentMethodsConfig = await getPaymentMethodsConfig();
     let directDestination: BankDestination | null = null;
     let directBusinessName: string | null = null;
-    if (paymentMethod === "direct") {
+    {
       if (!paymentMethodsConfig.direct || !paymentMethodsConfig.bankTransfer) {
         return NextResponse.json(
           { error: "Прямые платежи временно отключены администрацией" },
@@ -668,21 +677,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       }
     }
 
-    // P1.1 §2: production — только реальный платёжный провайдер. Раньше
-    // заказ создавался с demo-URL «оплатить позже» при любом NODE_ENV,
-    // а /api/payment/create в production отдавал 503 — заказ повисал
-    // неоплачиваемым. Теперь незавершённая payment-конфигурация в
-    // production — безопасная ошибка конфигурации ДО создания заказа;
-    // dev/test сохраняют stub-поток.
-    if (!isYookassaConfigured() && process.env.NODE_ENV === "production") {
-      console.error(
-        "[checkout] payment gateway not configured in production — refusing to create order (safe config error)"
-      );
-      return NextResponse.json(
-        { error: "Платёжный шлюз не настроен (ошибка конфигурации сервера)" },
-        { status: 503 }
-      );
-    }
+    // Этап 1: guard «production без шлюза» снят — заказы больше не зависят
+    // от платёжного провайдера: расчёт происходит напрямую между сторонами
+    // (реквизиты кондитера обязательны и проверены выше, fail-closed).
 
     // 4. Доставка — ЕДИНАЯ формула с клиентом (P1-A5); самовывоз → 0 (P1-A7)
     const deliveryResult =
@@ -778,7 +775,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         delivery_date: deliveryDate,
         delivery_type: deliveryType,
         notes,
-        payment_method: paymentMethod || "card",
+        // Этап 1: прямой расчёт для всех новых заказов (платформа не участник
+        // движения денег). Guard-триггер 0103 запрещает escrow/released для
+        // payment_method='direct' на уровне БД.
+        payment_method: "direct",
         promo_code: appliedPromoCode,
         promo_discount: discount,
         tariff_snapshot: snapshot.tariffSnapshot,
@@ -948,48 +948,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       }
     }
 
-    // 6. Платёж через lib — детерминированный Idempotence-Key внутри lib.
-    // Маршрут Б: YooKassa НЕ вызывается — деньги пойдут напрямую кондитеру.
-    // Dev без ключей: мок-шлюз /checkout/pay/{orderId} (полный webhook-конвейер
-    // под заглушку, указание владельца). Prod без ключей — прежний success+demo
-    // (fail-closed: в проде мок-оплату не имитируем).
-    let paymentUrl =
-      paymentMethod === "direct"
-        ? `/checkout/success?orderId=${order.id}&direct=1`
-        : process.env.NODE_ENV === "production"
-          ? `/checkout/success?orderId=${order.id}&demo=true`
-          : `/checkout/pay/${order.id}`;
-    let yookassaPaymentId: string | null = null;
-
-    if (paymentMethod !== "direct") {
-      if (!isYookassaConfigured()) {
-        console.warn(
-          "[checkout] YooKassa не настроена (YOOKASSA_SHOP_ID/YOOKASSA_SECRET_KEY) — stub payment URL"
-        );
-      } else {
-      const paymentResult = await createPayment({
-        amount: total, // рубли
-        description: `Заказ ${order.number} — кондитерский маркетплейс «Уездный кондитер»`,
-        returnUrl: `${APP_URL}/checkout/success?orderId=${order.id}`,
-        orderId: order.id,
-      });
-
-      if (!paymentResult.success || !paymentResult.payment?.confirmation?.confirmation_url) {
-        console.error("[checkout] Yookassa error:", paymentResult.error);
-        // Заказ оставляем (можно повторить оплату через /api/payment/create),
-        // корзину НЕ чистим
-        return NextResponse.json(
-          { error: "Ошибка создания платежа в Yookassa" },
-          { status: 502 }
-        );
-      }
-
-      yookassaPaymentId = paymentResult.payment.id;
-      paymentUrl = paymentResult.payment.confirmation.confirmation_url;
-      }
-    } else {
-      // Маршрут Б: фиксируем прямой платёж (деньги НЕ через платформу).
-      // Эскроу/выплаты платформы НЕ задействуются; журнал — direct_payments.
+    // 6. Этап 1: прямой расчёт сторон — фиксация прямого платежа (деньги НЕ
+    // через платформу). YooKassa НЕ вызывается (вызов удалён физически):
+    // эскроу/выплаты платформы не задействуются, журнал ведётся в direct_payments.
+    const paymentUrl = `/checkout/success?orderId=${order.id}&direct=1`;
+    {
       const { error: dpError } = await supabaseAdmin
         .from("direct_payments")
         .insert({
@@ -1007,55 +970,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       }
     }
 
-    // 7. Запись в payments (существующие колонки 0002) + проверка ошибки.
-    // PAY-2: забираем id записи — нужен для журнала financial_ledger.
-    const { data: paymentRow, error: paymentError } = await supabaseAdmin
-      .from("payments")
-      .insert({
-        order_id: order.id,
-        yookassa_payment_id: yookassaPaymentId,
-        amount: total, // рубли
-        currency: "RUB",
-        status: "pending",
-        // Маршрут Б: метод 'direct'; финансовый журнал платформы для него
-        // НЕ пишется (деньги не проходят через платформу).
-        method: paymentMethod === "direct" ? "direct" : "yookassa",
-        metadata:
-          paymentMethod === "direct"
-            ? { route: "direct_b" }
-            : { confirmation_url: paymentUrl },
-      })
-      .select("id")
-      .single();
-
-    if (paymentError) {
-      // Платёж у провайдера уже создан; webhook найдёт заказ по
-      // metadata.orderId (fallback), поэтому не откатываем — но логируем.
-      console.error("[checkout] Payment create error:", paymentError.message);
-    } else {
-      // PAY-2: журнал — платёж создан (lifecycle-запись, amount 0 — деньги
-      // ещё не двигались; финальное +amount напишет webhook payment.succeeded)
-      void recordFinancialEntrySafe({
-        entryType: "payment_created",
-        amount: 0,
-        paymentId: paymentRow?.id ?? null,
-        orderId: order.id,
-        actorId: user.id,
-        idempotencyKey: `pay-created:${yookassaPaymentId ?? paymentRow?.id ?? order.id}`,
-        metadata: {
-          provider: isYookassaConfigured() ? "yookassa" : "stub",
-          mode: process.env.NODE_ENV,
-          total,
-        },
-      });
-    }
-
-    // 8. Корзину чистим только после успешного создания платежа
-    //    (раньше корзина стиралась даже если платёж не создался).
-    //    P1 «серверная корзина»: id от клиента — это client_ref позиции
-    //    (itemId Zustand-корзины), НЕ uuid cart_items. Удаление строго
-    //    в владении пользователя: .eq("user_id", user.id) — иначе admin-клиент
-    //    (RLS bypass) мог бы удалить ЧУЖИЕ строки по перебору uuid.
+    // 7. Этап 1: записи в payments и financial_ledger из чекаута УДАЛЕНЫ.
+    // Новый жизненный цикл не создаёт provider-платежей и не трогает финансовый
+    // журнал платформы (деньги проходят мимо Conditera).
     const cartItemIds = cartItems
       .map((c) => c.id)
       .filter((id): id is string => typeof id === "string" && id.length > 0);
@@ -1087,13 +1004,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       orderId: order.id,
       orderNumber: order.number,
       paymentUrl,
-      paymentRoute: paymentMethod === "direct" ? "direct" : "platform",
+      // Этап 1: прямой расчёт для всех новых заказов.
+      paymentRoute: "direct" as const,
       total, // рубли
       subtotal,
       deliveryCost,
       discount,
       appliedPromoCode,
-      isStub: !isYookassaConfigured(),
+      isStub: false,
       items: orderItems.map((i) => ({
         title: i.product_title,
         quantity: i.quantity,
@@ -1155,6 +1073,8 @@ async function findOrderForNegotiationBinding(
 /**
  * Ответ на повторный запрос с тем же Idempotency-Key: СУЩЕСТВУЮЩИЙ заказ
  * (позиции + платёж из БД), без создания нового заказа/платежа.
+ * Этап 1: наличие direct_payments определяет прямой маршрут (реквизиты/статус);
+ * legacy-платежи YooKassa продолжают возвращать сохранённый confirmation_url.
  */
 async function buildReplayResponse(existing: {
   id: string;
@@ -1164,7 +1084,7 @@ async function buildReplayResponse(existing: {
   delivery_cost: number | null;
   discount: number | null;
 }): Promise<Record<string, unknown>> {
-  const [{ data: items }, { data: payments }] = await Promise.all([
+  const [{ data: items }, { data: payments }, { data: dp }] = await Promise.all([
     supabaseAdmin
       .from("order_items")
       .select("product_title, quantity, unit_price, total, selected_attributes")
@@ -1175,23 +1095,31 @@ async function buildReplayResponse(existing: {
       .eq("order_id", existing.id)
       .order("created_at", { ascending: false })
       .limit(1),
+    supabaseAdmin
+      .from("direct_payments")
+      .select("id")
+      .eq("order_id", existing.id)
+      .maybeSingle(),
   ]);
 
+  const isDirect = Boolean(dp);
   const paymentRow = payments?.[0] || null;
   const storedUrl = (paymentRow?.metadata as { confirmation_url?: string } | null)
     ?.confirmation_url;
-  const isStub = !paymentRow?.yookassa_payment_id;
+  const isStub = !isDirect && !paymentRow?.yookassa_payment_id;
 
   return {
     orderId: existing.id,
     orderNumber: existing.number,
-    paymentUrl:
-      storedUrl || `/checkout/success?orderId=${existing.id}${isStub ? "&demo=true" : ""}`,
+    paymentUrl: isDirect
+      ? `/checkout/success?orderId=${existing.id}&direct=1`
+      : storedUrl || `/checkout/success?orderId=${existing.id}${isStub ? "&demo=true" : ""}`,
     total: existing.total,
     subtotal: existing.subtotal ?? 0,
     deliveryCost: existing.delivery_cost ?? 0,
     discount: existing.discount ?? 0,
     isStub,
+    paymentRoute: isDirect ? ("direct" as const) : ("platform" as const),
     idempotentReplay: true,
     items: (items || []).map((i) => ({
       title: i.product_title,
