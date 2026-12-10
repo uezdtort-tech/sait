@@ -39,6 +39,9 @@ yarn-error.log*
 /mailu.env
 .merge-ws/
 !.env.supabase-runtime.example
+# MCP: секреты доступа Supabase MCP-сервера — только локально (см. docs/MCP_SETUP.md)
+/.env.mcp
+!.env.mcp.example
 
 # vercel
 .vercel
