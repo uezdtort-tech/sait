@@ -11657,3 +11657,32 @@ db:seed (harness пересобирает все файлы) падал 42883: 0
 - docs/evidence/money-ledgers/probe-0103-guard-*.log; docs/evidence/inventory-reservations/probe-0104-rebuild-*.log.
 - scripts/verify/direct-settlement-isolation.mjs (статическое I1–I8, 49 проверок).
 - Push: ветка main, 5+ коммитов (0103, 0104, probe docs, эта сессия) — токен владельца, протокол push-sait.sh (только env GH_TOKEN, без записи на диск, без force).
+
+## 2026-12-10 — фикс дефекта 0103 (guard при любом изменении строки) + чистка каталога
+
+- ДЕФЕКТ (найден владельцем): `orders_direct_money_guard()` в 0103 проверял escrow/released
+  на UPDATE только при смене payment_status → заказ, уже висящий в escrow, мог быть
+  «переклеен» в direct сменой payment_method без смены статуса.
+- ФИКС в 0103_direct_settlement.sql (in-place: миграция ещё не применена на прод):
+  UPDATE-ветка больше не привязана к факту смены статуса — инвариант
+  «direct-заказ вне эскроу платформы» защищается при любом изменении строки.
+  Выход из аномалии не заблокирован (перевод статуса в валидное прямое значение
+  и смена метода direct→легаси разрешены; легаси-строки guard не трогает вовсе).
+- Зонд probe-direct-settlement-guard.mjs расширен секцией D8 (6 проверок:
+  flip escrow→direct, flip released→direct, атомарность отказа, свобода легаси,
+  аддитивность direct→yookassa, одновременные валидные изменения).
+- Пересборка БД с нуля: 111 миграций применены, зонд 33/33 PASS
+  (evidence: docs/evidence/money-ledgers/probe-0103-guard-fix-2026-12-10T12-*.log).
+- Цепочка 0104 установлена: apply_order_write_off_atomic() создаётся в 0081
+  (0081_order_writeoff_atomic_and_recipe_atomic_patch.sql:123), переопределяется
+  в 0104:989; apply_inventory_write_off_batch() — 0071 → 0104. Оба предшественника
+  раньше 0104 в ledger; чистая пересборка подтвердила применимость к пустой базе.
+- Чистка каталога (md5-скан 2599 tracked-файлов + аудит ссылок): удалены сироты —
+  mobile-app/ (полный дубль archive/mobile-app), ui-checks/ (17 старых скриншотов),
+  разовые отчёты прошлых архитектур (AUTH_ROOT_CAUSE_REPORT, CLOUD-PREVIEW-SEO-REPORT,
+  FINAL_REPORT), 36 мёртвых скриптов (Prisma-патчи, pg-гейты v17/pglite, zv13/zv14/z16/
+  zv27-артефакты сессий, разовые PDF/codemod-генераторы). Висячие комментарии
+  (useVoiceRecorder → archive/mobile-app; sitemap → worklog) поправлены.
+  Оставлены по аудиту: examples/ (спорно), серые разовые скрипты, UPDATE.md,
+  prisma/ (упомянут в fillings-seed), все ACTIVE-зоны (simplex, n8n-workflows,
+  POC-Docker, mailu-шаблон, tests).
