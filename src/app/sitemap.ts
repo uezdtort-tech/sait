@@ -12,7 +12,7 @@
  *
  * Динамические URL рецептов (/recipes?id=…) пока НЕ добавляются: у рецептов
  * нет отдельного canonical-маршрута /recipes/<slug>, а query-URL — класс
- * дублей (см. CLOUD-PREVIEW-SEO-REPORT.md, Этап 4). Вернуть при появлении
+ * дублей (решение о дедупликации зафиксировано в worklog 2026-11-16, Этап 4 SEO-ревизии). Вернуть при появлении
  * slug-роута — источником станет таблица recipe_marketplace.
  */
 import type { MetadataRoute } from "next";

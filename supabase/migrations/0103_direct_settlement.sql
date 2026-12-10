@@ -79,8 +79,13 @@ COMMENT ON COLUMN public.direct_payments.reject_reason IS
 
 -- 3. Guard-триггер: прямой заказ НЕ МОЖЕТ войти в финансовый контур платформы.
 --    • payment_status escrow/released для payment_method='direct' — запрет
---      перехода (INSERT/UPDATE). Уже «залипшие» legacy-аномалии (если есть) не
---      блокируются в собственном значении — выход им не запрещаем.
+--      при ЛЮБОМ изменении строки (INSERT/UPDATE): и переход статуса в
+--      escrow/released, и смена payment_method на 'direct' у заказа, уже
+--      висящего в escrow/released (в этом случае статус сам мог не меняться —
+--      проверка поэтому НЕ привязана к факту смены payment_status).
+--      Легаси-строки (payment_method != 'direct') guard не трогает вовсе;
+--      выход из (гипотетической) аномалии не заблокирован: любой UPDATE,
+--      приводящий статус к валидному прямому значению, проходит.
 --    • payout_* и escrow_released_at на прямом заказе не выставляются никогда
 --      (эти колонки заполняют только контуры эскроу/выплат платформы).
 --    • commission_rate_snapshot не переписывается после создания (комиссии
@@ -95,8 +100,11 @@ BEGIN
                 RAISE EXCEPTION 'DIRECT_ORDER_NO_PLATFORM_MONEY: прямой заказ не может создаваться в статусе % (этап 1: платформа не участник расчётов)', NEW.payment_status;
             END IF;
         ELSE
-            IF NEW.payment_status IN ('escrow', 'released')
-               AND OLD.payment_status IS DISTINCT FROM NEW.payment_status THEN
+            -- Инвариант «direct-заказ вне эскроу платформы» защищается при
+            -- любом UPDATE строки (дефект-фикс 2026-12-10: ранее проверка
+            -- срабатывала только при смене payment_status, и заказ в escrow
+            -- мог быть «переклеен» в direct сменой payment_method).
+            IF NEW.payment_status IN ('escrow', 'released') THEN
                 RAISE EXCEPTION 'DIRECT_ORDER_NO_PLATFORM_MONEY: прямой заказ не может быть переведён в % (этап 1: платформа не участник расчётов; эскроу/выплаты платформы к нему не применимы)', NEW.payment_status;
             END IF;
             IF NEW.payout_reserved_at IS DISTINCT FROM OLD.payout_reserved_at
@@ -118,7 +126,7 @@ CREATE TRIGGER trg_orders_direct_money_guard
     EXECUTE FUNCTION public.orders_direct_money_guard();
 
 COMMENT ON FUNCTION public.orders_direct_money_guard() IS
-    'Этап 1 (прямой расчёт): запрет затягивания payment_method=direct заказов в эскроу/выплаты платформы. Защита нового контура, не отключение legacy.';
+    'Этап 1 (прямой расчёт): запрет затягивания payment_method=direct заказов в эскроу/выплаты платформы — при любом изменении строки, включая смену payment_method на direct у заказа в escrow/released. Защита нового контура, не отключение legacy.';
 
 -- 4. Реквизиты-снимок обязателен для новых прямых платежей: приложение
 --    (checkout / orders) всегда кладёт непустой destination_snapshot; на уровне

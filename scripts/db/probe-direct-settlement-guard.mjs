@@ -32,6 +32,11 @@
  *   D7  Конфигурация защиты: триггер trg_orders_direct_money_guard —
  *       BEFORE INSERT OR UPDATE, включён ('O'), функция-гвард —
  *       SECURITY INVOKER (никаких привилегированных обходов).
+ *   D8  ДЕФЕКТ-ФИКС 2026-12-10: инвариант при ЛЮБОМ изменении строки —
+ *       смена payment_method на 'direct' у заказа, уже висящего в
+ *       escrow/released (статус не меняется), теперь запрещена; выход
+ *       из аномалии (перевод статуса в валидное прямое значение или
+ *       смена метода с direct на легаси) не заблокирован.
  *
  * Финансовые инварианты: count/sum financial_ledger и
  * confectioner_transactions не меняются на протяжении всего зонда.
@@ -281,6 +286,52 @@ try {
       SELECT prosecdef FROM pg_proc WHERE proname = 'orders_direct_money_guard'`);
     expect(f?.prosecdef === false,
       "D7: orders_direct_money_guard — SECURITY INVOKER (нет привилегированного обхода)");
+  }
+
+  // ============================ D8: дефект-фикс — инвариант при любом изменении строки ============================
+  console.log("\nD8. Смена payment_method на 'direct' у заказа в escrow/released запрещена (статус не меняется)");
+  {
+    // D8a: yookassa-заказ в escrow — попытка «переклеить» в direct
+    const legacyA = await createOrder({ method: "yookassa" });
+    await client.query(`UPDATE public.orders SET payment_status = 'escrow' WHERE id = $1`, [legacyA]);
+    const rFlip = await expectRaise(() =>
+      client.query(`UPDATE public.orders SET payment_method = 'direct' WHERE id = $1`, [legacyA]));
+    expect(rFlip.raised && rFlip.message.includes("DIRECT_ORDER_NO_PLATFORM_MONEY"),
+      "D8a: UPDATE yookassa(escrow) → payment_method='direct' (статус не менялся) → RAISE DIRECT_ORDER_NO_PLATFORM_MONEY",
+      rFlip.message);
+    // строка осталась легаси-escrow — не пострадала
+    const rowA = await one(`SELECT payment_method, payment_status FROM public.orders WHERE id = $1`, [legacyA]);
+    expect(rowA?.payment_method === "yookassa" && rowA?.payment_status === "escrow",
+      "D8a: отказ атомарен — заказ остался yookassa+escrow (легаси-строка не повреждена)");
+
+    // D8b: то же для released
+    const legacyB = await createOrder({ method: "yookassa" });
+    await client.query(`UPDATE public.orders SET payment_status = 'escrow' WHERE id = $1`, [legacyB]);
+    await client.query(`UPDATE public.orders SET payment_status = 'released' WHERE id = $1`, [legacyB]);
+    const rFlipB = await expectRaise(() =>
+      client.query(`UPDATE public.orders SET payment_method = 'direct' WHERE id = $1`, [legacyB]));
+    expect(rFlipB.raised && rFlipB.message.includes("DIRECT_ORDER_NO_PLATFORM_MONEY"),
+      "D8b: UPDATE yookassa(released) → payment_method='direct' → RAISE", rFlipB.message);
+
+    // D8c: выход из аномалии не заблокирован — легаси-строка свободно меняется в своём контуре
+    await client.query(`UPDATE public.orders SET status = 'CONFIRMED' WHERE id = $1`, [legacyA]);
+    const rowC = await one(`SELECT status FROM public.orders WHERE id = $1`, [legacyA]);
+    expect(rowC?.status === "CONFIRMED",
+      "D8c: легаси-заказ в escrow свободно проходит обычные UPDATE (guard его не трогает)");
+
+    // D8d: смена метода direct → легаси у обычного прямого заказа не заблокирована (аддитивность)
+    const direct = await createOrder({ method: "direct" });
+    await client.query(`UPDATE public.orders SET payment_method = 'yookassa' WHERE id = $1`, [direct]);
+    const rowD = await one(`SELECT payment_method FROM public.orders WHERE id = $1`, [direct]);
+    expect(rowD?.payment_method === "yookassa",
+      "D8d: смена payment_method direct → yookassa у обычного заказа разрешена (guard не отключает легаси)");
+
+    // D8e: прямой заказ на валидном статусе проходит UPDATE с одновременной сменой метода
+    const direct2 = await createOrder({ method: "direct" });
+    await client.query(`UPDATE public.orders SET payment_method = 'direct', payment_status = 'succeeded' WHERE id = $1`, [direct2]);
+    const rowE = await one(`SELECT payment_method, payment_status FROM public.orders WHERE id = $1`, [direct2]);
+    expect(rowE?.payment_method === "direct" && rowE?.payment_status === "succeeded",
+      "D8e: одновременные валидные изменения (method+status) не блокируются");
   }
 
   // ============================ Финальный финансовый инвариант ============================

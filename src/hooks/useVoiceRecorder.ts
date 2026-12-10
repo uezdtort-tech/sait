@@ -4,7 +4,7 @@
  * useVoiceRecorder — запись голосовых сообщений в чат.
  *
  * Web-версия: MediaRecorder API + Web Audio API для waveform.
- * Mobile (expo-av): см. mobile-app/src/hooks/useVoiceRecorder.ts
+ * Mobile (expo-av): см. archive/mobile-app/src/hooks/useVoiceRecorder.ts
  *
  * Flow:
  *  1. start() — запрашивает микрофон, начинает запись

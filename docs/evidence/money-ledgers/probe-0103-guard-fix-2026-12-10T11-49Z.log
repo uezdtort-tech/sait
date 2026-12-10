@@ -1,0 +1,59 @@
+Этап 1 (прямой расчёт) probe — guard 0103 (одна транзакция, финальный ROLLBACK)
+
+
+D1. INSERT: прямой заказ не может создаваться в escrow/released
+  PASS  D1: INSERT direct + payment_status='escrow' → RAISE DIRECT_ORDER_NO_PLATFORM_MONEY
+  PASS  D1: INSERT direct + payment_status='released' → RAISE DIRECT_ORDER_NO_PLATFORM_MONEY
+  PASS  D1: контроль — прямой заказ в 'pending' создаётся свободно
+
+D2. UPDATE: перевод прямого заказа в escrow/released невозможен никаким писателем
+  PASS  D2: UPDATE direct → 'escrow' → RAISE (webhook/крон/ручной UPDATE не исключение)
+  PASS  D2: UPDATE direct → 'released' → RAISE
+  PASS  D2: повторная запись того же значения (изменения нет) не блокируется
+  PASS  D2: обычная смена статуса прямого заказа (pending→succeeded после подтверждения) разрешена
+
+D3. Поля выплат/комиссий платформы на прямом заказе не выставляются
+  PASS  D3: payout_reserved_at на прямом заказе → RAISE DIRECT_ORDER_NO_PAYOUT
+  PASS  D3: payout_request_id на прямом заказе → RAISE DIRECT_ORDER_NO_PAYOUT
+  PASS  D3: payout_transferred_at на прямом заказе → RAISE DIRECT_ORDER_NO_PAYOUT
+  PASS  D3: escrow_released_at на прямом заказе → RAISE DIRECT_ORDER_NO_PAYOUT
+  PASS  D3: commission_rate_snapshot на прямом заказе → RAISE DIRECT_ORDER_NO_PAYOUT
+
+D4. Легаси intact: yookassa-заказ проходит escrow→released; триггер DELIVERED планирует release
+  PASS  D4: легаси-триггер orders_release_escrow для yookassa+DELIVERED запланировал release_scheduled_at
+  PASS  D4: окно release_scheduled_at ≈ +7 дней (семантика 0016 сохранена)
+  PASS  D4: UPDATE yookassa → 'released' разрешён (легаси-контур работает без изменений)
+
+D5. Прямой заказ проходит DELIVERED — легаси-эскроу-машина остаётся пустой
+  PASS  D5: у прямого заказа нет escrow_accounts (триггер сработал, но matched 0 строк — no-op)
+  PASS  D5: financial_ledger не изменился (0 строк, sum прежний)
+  PASS  D5: confectioner_transactions не изменился (платформа не участник расчёта)
+
+D6. direct_payments: mark_paid → payment_claimed → confirmed; reject → awaiting_payment
+  PASS  D6: стартовый статус awaiting_payment, claim_attempts=0
+  PASS  D6: mark_paid → payment_claimed (заказ ещё НЕ объявлен оплаченным автоматически)
+  PASS  D6: reject_claim → awaiting_payment (расхождение статусов — заказ остаётся на согласовании)
+  PASS  D6: confirm кондитера → confirmed (только теперь production-гейты открываются)
+  PASS  D6: эскроу-статус в direct_payments отвергается CHECK (платформенных статусов в контуре нет)
+
+D7. Конфигурация: триггер включён, BEFORE INSERT OR UPDATE, гвард — INVOKER
+  PASS  D7: триггер trg_orders_direct_money_guard включён (tgenabled='O')
+  PASS  D7: перехват BEFORE INSERT OR UPDATE — единственная точка входа любого писателя
+  PASS  D7: orders_direct_money_guard — SECURITY INVOKER (нет привилегированного обхода)
+
+D8. Смена payment_method на 'direct' у заказа в escrow/released запрещена (статус не меняется)
+  PASS  D8a: UPDATE yookassa(escrow) → payment_method='direct' (статус не менялся) → RAISE DIRECT_ORDER_NO_PLATFORM_MONEY
+  PASS  D8a: отказ атомарен — заказ остался yookassa+escrow (легаси-строка не повреждена)
+  PASS  D8b: UPDATE yookassa(released) → payment_method='direct' → RAISE
+  PASS  D8c: легаси-заказ в escrow свободно проходит обычные UPDATE (guard его не трогает)
+  PASS  D8d: смена payment_method direct → yookassa у обычного заказа разрешена (guard не отключает легаси)
+  PASS  D8e: одновременные валидные изменения (method+status) не блокируются
+
+Инвариант зонда: платформенные финансовые журналы не изменены
+  PASS  Итог: financial_ledger и confectioner_transactions — 0 дельта за весь зонд
+
+──────────────────────────────────────────────
+ROLLBACK выполнен — данные probe НЕ сохранены
+Итог: PASS=33 FAIL=0
+Все инварианты Этапа 1 подтверждены: прямой заказ не достигает
+финансовых машин платформы ни одним путём записи в БД, легаси-контур yookassa работает без изменений.
