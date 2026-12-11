@@ -270,7 +270,6 @@ export default function RootLayout({
             Схемы (data-theme) переключаются независимо в theme-scheme.ts. */}
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
           <QueryProvider>
-            <SupabaseAuthSync />
             <ServiceWorkerRegister />
             <PushNotificationManager />
             {children}

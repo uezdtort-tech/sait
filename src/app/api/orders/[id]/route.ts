@@ -331,13 +331,18 @@ export async function PATCH(
       // Освобождаем best-effort (release идемпотентен; для READY/CANCELLED
       // освобождение безвредно — заказ остался в PREPARING без удержания).
       if (needsInventoryGuard) {
-        void supabaseAdmin
-          .rpc("release_order_reservations", {
-            p_order_id: orderId,
-            p_reason: `patch-race-cleanup:${order.status}->${newStatus}`,
-          })
-          .then(() => undefined)
-          .catch(() => undefined);
+        // Z-TS: PromiseLike<undefined> после .then() не имеет .catch —
+        // оборачиваем best-effort в async-IIFE с try/catch.
+        void (async () => {
+          try {
+            await supabaseAdmin.rpc("release_order_reservations", {
+              p_order_id: orderId,
+              p_reason: `patch-race-cleanup:${order.status}->${newStatus}`,
+            });
+          } catch {
+            // best-effort: release идемпотентен, отказ логируем молча
+          }
+        })();
       }
       return NextResponse.json(
         { error: "Статус заказа изменён другим запросом. Обновите данные и повторите действие." },

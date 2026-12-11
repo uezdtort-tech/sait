@@ -117,7 +117,7 @@ function MarqueeItem({ confectioner }: MarqueeItemProps) {
 }
 
 /** Конвертация: ConfectionerPublic (из БД) → Confectioner (store type). */
-function toConfectioner(c: ConfectionerPublic): Confectioner {
+export function toConfectioner(c: ConfectionerPublic): Confectioner {
   return {
     id: c.id,
     userId: c.userId,

@@ -527,17 +527,22 @@ export function HomePage() {
                 );
               }
               if (banner.href) {
+                // a11y (Z-fix, audit 2026-12-12): <button> не может содержать
+                // flow-контент (div) внутри body — валидный интерактивный
+                // контейнер с блочным содержимым — <a>. Навигация сохранена
+                // через openCmsHref (внутренние view-переходы).                
                 return (
-                  <button
+                  <a
                     key={banner.id}
-                    type="button"
-                    onClick={() => {
+                    href={banner.href}
+                    onClick={(e) => {
+                      e.preventDefault();
                       if (banner.href) openCmsHref(banner.href);
                     }}
                     className={cardClass}
                   >
                     {body}
-                  </button>
+                  </a>
                 );
               }
               return (

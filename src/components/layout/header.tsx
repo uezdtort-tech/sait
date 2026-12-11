@@ -216,6 +216,17 @@ export function Header() {
 
   const [searchQuery, setSearchQuery] = useState("");
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+
+  // a11y (Z-fix, audit 2026-12-12): закрытие мобильного поиска по Escape —
+  // работает и когда фокус вне поля ввода (на чипах популярных запросов).
+  useEffect(() => {
+    if (!mobileSearchOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileSearchOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [mobileSearchOpen]);
   const [expandedSection, setExpandedSection] = useState<string | null>(null);
 
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
@@ -729,14 +740,14 @@ export function Header() {
 
       {/* Мобильный поиск — полноэкранный оверлей */}
       {mobileSearchOpen && (
-        <div className="fixed inset-0 z-50 bg-background/95 backdrop-blur md:hidden">
+        <div role="dialog" aria-modal="true" aria-label="Поиск по сайту" className="fixed inset-0 z-50 bg-background/95 backdrop-blur md:hidden">
           <div className="container mx-auto px-4 pt-4">
             <div className="flex items-center gap-2 mb-4">
               <form onSubmit={handleSearch} className="flex-1 relative">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <Input type="text" placeholder="Поиск тортов, капкейков, кондитеров..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="pl-10 h-12" autoFocus />
               </form>
-              <Button variant="ghost" size="icon" onClick={() => setMobileSearchOpen(false)} className="h-12 w-12"><X className="h-5 w-5" /></Button>
+              <Button variant="ghost" size="icon" onClick={() => setMobileSearchOpen(false)} aria-label="Закрыть поиск" className="h-12 w-12"><X className="h-5 w-5" /></Button>
             </div>
             <div className="text-xs text-muted-foreground mb-2">Популярные запросы:</div>
             <div className="flex flex-wrap gap-2">

@@ -46,6 +46,23 @@ services:
       - postgres
       - -c
       - config_file=/etc/postgresql/postgresql.conf
+    # Z-fix (audit 2026-12-12, «failed to parse PG connstring» / «Invalid URL»):
+    # POSTGRES_PASSWORD — единый пароль ролей этого стека, ДВА жёстких требования:
+    # 1) URL-безопасность. Пароль подставляется в connstring как есть:
+    #    postgres://supabase:${POSTGRES_PASSWORD}@supabase-db:5432/...
+    #    (GoTrue, PostgREST, Storage) и в URL, который postgres-meta v0.83.2
+    #    собирает из PG_META_DB_* частей через new URL() БЕЗ экранирования.
+    #    Символы @ : / ? # % и пробел в пароле дают в supabase-meta
+    #    «failed to parse PG connstring for /query» + «TypeError: Invalid URL»,
+    #    в Studio — «expected string, received undefined» (нет списка таблиц).
+    #    Допустимый алфавит пароля: [A-Za-z0-9_-] (иное — только с ручным
+    #    percent-encoding в КАЖДОМ connstring, compose это не умеет).
+    # 2) Смена пароля на УЖЕ инициализированном volume не применяется:
+    #    POSTGRES_* действует только при первом initdb. После смены пароля
+    #    в .env сервисы будут ловить «password authentication failed»
+    #    (в т.ч. supabase-app-migrator), пока не выполнен
+    #    ALTER ROLE ... WITH PASSWORD '...' внутри volume либо том
+    #    не переинициализирован (дамп/рестор, см. docs/DEPLOY_RUNBOOK.md).
     environment:
       POSTGRES_USER: supabase
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
@@ -440,6 +457,8 @@ services:
       PG_META_DB_PORT: 5432
       PG_META_DB_NAME: supabase
       PG_META_DB_USER: supabase
+      # connstring собирается из частей выше через new URL();
+      # «Invalid URL» = спецсимволы в POSTGRES_PASSWORD (см. примечание у supabase-db).
       PG_META_DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
       PG_META_JWT_SECRET: ${JWT_SECRET:?JWT_SECRET required}
     depends_on:

@@ -12,10 +12,13 @@ import { Slider } from "@/components/ui/slider";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ConfectionerCard } from "@/components/marketplace/confectioner-card";
 import { ConfectionersMap } from "@/components/marketplace/confectioners-map";
+import { toConfectioner } from "@/components/marketplace/confectioners-marquee";
+import { useConfectioners } from "@/lib/supabase/use-marketplace";
 import {
   Search,
   MapPin,
   Star,
+  AlertTriangle,
   Navigation,
   Filter,
   Users,
@@ -46,6 +49,21 @@ export function ConfectionersPage() {
   const setUserCity = useAppStore((s) => s.setUserCity);
   const detectUserLocation = useAppStore((s) => s.detectUserLocation);
 
+  // Живой источник данных (единый контракт с главной). Раньше отказ API
+  // визуально превращался в «Кондитеры не найдены» / «0 кондитеров» —
+  // теперь явно различаем «загрузка», «ошибка сервиса» и «пустой результат»
+  // (audit Z-2026-12-12).
+  const {
+    data: liveData,
+    isLoading: liveLoading,
+    isError: liveError,
+    refetch: refetchConfectioners,
+  } = useConfectioners({ sort: "rating", limit: 50 });
+  const live = useMemo(() => (liveData ? liveData.map(toConfectioner) : null), [liveData]);
+  // Успешный ответ — авторитетный источник; mock/demo из store больше
+  // не маскирует пустую выдачу и отказ API.
+  const source = live ?? confectioners;
+
   const [search, setSearch] = useState("");
   const [city, setCity] = useState<string>("all");
   const [sortBy, setSortBy] = useState("rating");
@@ -60,12 +78,12 @@ export function ConfectionersPage() {
 
   const cities = Array.from(
     new Set(
-      confectioners.flatMap((c) => [c.city, ...(c.location.deliveryCities || [])])
+      source.flatMap((c) => [c.city, ...(c.location.deliveryCities || [])])
     )
   );
 
   const filtered = useMemo(() => {
-    let result = confectioners.filter((c) => {
+    let result = source.filter((c) => {
       // Поиск
       if (search) {
         const q = search.toLowerCase();
@@ -130,7 +148,7 @@ export function ConfectionersPage() {
 
     return result;
   }, [
-    confectioners,
+    source,
     search,
     city,
     userCity,
@@ -162,17 +180,24 @@ export function ConfectionersPage() {
           Кондитеры платформы
         </h1>
         <p className="text-muted-foreground">
-          {filtered.length} {filtered.length === 1 ? "кондитер" : "кондитеров"}
-          {userCity ? ` в городе ${userCity}` : " по всей России"}
-          {verifiedCount > 0 && verifiedCount < filtered.length && (
-            <span className="ml-2 text-emerald-600 dark:text-emerald-400">
-              • {verifiedCount} {verifiedCount === 1 ? "проверен" : "проверено"}
-            </span>
-          )}
-          {verifiedCount === filtered.length && filtered.length > 0 && (
-            <span className="ml-2 text-emerald-600 dark:text-emerald-400">
-              • все проверены
-            </span>
+          {liveError ? (
+            // audit Z-2026-12-12: при отказе API не показываем счётчик из мока
+            "Список кондитеров недоступен: сервис каталога не отвечает"
+          ) : (
+            <>
+              {filtered.length} {filtered.length === 1 ? "кондитер" : "кондитеров"}
+              {userCity ? ` в городе ${userCity}` : " по всей России"}
+              {verifiedCount > 0 && verifiedCount < filtered.length && (
+                <span className="ml-2 text-emerald-600 dark:text-emerald-400">
+                  • {verifiedCount} {verifiedCount === 1 ? "проверен" : "проверено"}
+                </span>
+              )}
+              {verifiedCount === filtered.length && filtered.length > 0 && (
+                <span className="ml-2 text-emerald-600 dark:text-emerald-400">
+                  • все проверены
+                </span>
+              )}
+            </>
           )}
         </p>
       </div>
@@ -333,7 +358,9 @@ export function ConfectionersPage() {
         </Card>
       )}
 
-      {/* Quick city chips */}
+      {/* Quick city chips — скрываем при отказе сервиса: мок-города не должны
+          выглядеть как живые данные (audit Z-2026-12-12) */}
+      {!liveError && (
       <div className="flex flex-wrap gap-2 mb-6">
         <button
           onClick={() => setCity("all")}
@@ -359,8 +386,24 @@ export function ConfectionersPage() {
           </button>
         ))}
       </div>
+      )}
 
-      {filtered.length === 0 ? (
+      {liveLoading ? (
+        <Card className="p-12 text-center" aria-busy="true">
+          <Users className="h-10 w-10 mx-auto mb-3 text-muted-foreground animate-pulse" />
+          <h3 className="font-semibold mb-1">Загружаем кондитеров…</h3>
+          <p className="text-sm text-muted-foreground">Выполняется запрос к сервису каталога</p>
+        </Card>
+      ) : liveError ? (
+        <Card className="p-12 text-center border-destructive/40" role="alert">
+          <AlertTriangle className="h-10 w-10 mx-auto mb-3 text-destructive" />
+          <h3 className="font-semibold mb-1">Сервис кондитеров недоступен</h3>
+          <p className="text-sm text-muted-foreground mb-4">
+            Не удалось получить список кондитеров. Пустая выдача не показывается, чтобы её не путать с отсутствием результатов.
+          </p>
+          <Button onClick={() => refetchConfectioners()}>Повторить</Button>
+        </Card>
+      ) : filtered.length === 0 ? (
         <Card className="p-12 text-center">
           <Search className="h-10 w-10 mx-auto mb-3 text-muted-foreground" />
           <h3 className="font-semibold mb-1">Кондитеры не найдены</h3>
