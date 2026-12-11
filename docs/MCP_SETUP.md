@@ -64,5 +64,12 @@ cp .env.mcp.example .env.mcp   # затем подставить PAT
   single-container POC (docker-compose.supabase-single-container.yml) Management API
   не реализует — для него прямые взаимодействия остаются через pg/PostgREST.
   Флаг `--api-url` пригодится только при появлении совместимого прокси.
+- **Статус 2026-12-12**: конфиг `.mcp.json` очищен от облачного сервера
+  `@supabase/mcp-server-supabase` (его целевой эндпоинт — `https://api.supabase.com`,
+  Management API облака). По ТЗ Supabase разворачивается локально в полном
+  объёме (docker-compose.supabase.yml, включая PG), облачных ссылок в
+  рантайме быть не должно; `mcpServers` пуст. История настройки сохранена
+  ниже и в `.env.mcp.example`; при появлении self-hosted-совместимого
+  прокси вернуть запись с `--api-url`.
 - Песочница периодически пересоздаётся: после восстановления достаточно
   `bun install` и наличия `.env.mcp` (он вне git — держите копию вне песочницы).

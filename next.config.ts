@@ -83,9 +83,11 @@ const nextConfig: NextConfig = {
       // ===== Supabase Storage — для аватаров, портфолио, изображений товаров =====
       // Self-hosted Supabase (dev): http://localhost:8000/storage/v1/object/public/...
       { protocol: "http", hostname: "localhost", port: "8000" },
-      // Supabase Cloud: https://<project>.supabase.co/storage/v1/object/public/...
-      { protocol: "https", hostname: "**.supabase.co" },
-      // Supabase self-hosted prod (своё доменное имя через env)
+      // Self-hosted prod (своё доменное имя через env).
+      // Supabase Cloud (*.supabase.co) удалён по ТЗ: стек разворачивается
+      // локально в полном объёме (docker-compose.supabase.yml), облачных
+      // эндпоинтов в рантайме нет — legacy cloud-ссылки в контенте
+      // подлежат миграции на self-hosted storage, а не в allowlist.
       ...(process.env.SUPABASE_STORAGE_HOSTNAME
         ? [{ protocol: (process.env.SUPABASE_STORAGE_PROTOCOL as "http" | "https") || "https", hostname: process.env.SUPABASE_STORAGE_HOSTNAME }]
         : []),
