@@ -241,7 +241,7 @@ export async function GET(): Promise<NextResponse> {
       ? `error: ${authProbe.error}`
       : `HTTP ${authProbe.httpStatus}`;
     authDetails = isProduction
-      ? `GoTrue unreachable (${cause}) — production registration is fail-closed (500) until the auth provider is reachable`
+      ? `GoTrue unreachable (${cause}) — Supabase Auth is unavailable; app JWT registration uses its database fallback`
       : `GoTrue unreachable (${cause}) — dev/local runtime, no production gate`;
   }
 
@@ -296,9 +296,10 @@ export async function GET(): Promise<NextResponse> {
   // сопровождаться status:"ok" в теле. n8n — fail-open по задокументированному
   // контракту (см. докблок выше) и на readiness/status не влияет.
   // v4.1 Этап 3.1: GoTrue недостижим В PRODUCTION (env есть, проба не
-  // подтвердила) — деградация статуса (семантика required:true): регистрация
-  // fail-closed вернёт 500 первому пользователю. В dev/стабе (NODE_ENV !==
-  // "production") деградации НЕТ — false-positive исключён по построению.
+  // подтвердила) — деградация статуса (семантика required:true). GoTrue-backed
+  // auth недоступен; /api/auth/register сохраняет app JWT flow через DB fallback.
+  // В dev/стабе (NODE_ENV !== "production") деградации НЕТ — false-positive
+  // исключён по построению.
   const authProductionFailure =
     isProduction && authProbe.configured && authProbe.reachability === "unreachable";
   const allRequiredOk =

@@ -4,7 +4,7 @@
 
 -- ===== 1. CMS Media Library =====
 CREATE TABLE IF NOT EXISTS public.cms_media (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name TEXT NOT NULL,
   url TEXT NOT NULL,
   type TEXT NOT NULL, -- image|video|document|audio
@@ -24,7 +24,7 @@ CREATE INDEX idx_cms_media_uploaded_by ON public.cms_media(uploaded_by);
 
 -- ===== 2. CMS Page History (версионирование) =====
 CREATE TABLE IF NOT EXISTS public.cms_page_history (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   page_id UUID NOT NULL REFERENCES public.cms_pages(id) ON DELETE CASCADE,
   content TEXT NOT NULL,
   version INTEGER NOT NULL,
@@ -60,7 +60,7 @@ INSERT INTO public.design_settings DEFAULT VALUES ON CONFLICT DO NOTHING;
 
 -- ===== 4. Payout Requests =====
 CREATE TABLE IF NOT EXISTS public.payout_requests (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   amount INTEGER NOT NULL, -- в копейках
   status TEXT NOT NULL DEFAULT 'pending', -- pending|approved|rejected|paid
@@ -83,7 +83,7 @@ CREATE INDEX idx_payouts_status ON public.payout_requests(status) WHERE status =
 
 -- ===== 5. Refunds =====
 CREATE TABLE IF NOT EXISTS public.refunds (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   payment_id UUID NOT NULL REFERENCES public.payments(id) ON DELETE CASCADE,
   order_id UUID NOT NULL REFERENCES public.orders(id) ON DELETE CASCADE,
   amount INTEGER NOT NULL, -- в копейках
@@ -105,7 +105,7 @@ CREATE INDEX idx_refunds_status ON public.refunds(status) WHERE status IN ('requ
 
 -- ===== 6. Chat Message Reactions =====
 CREATE TABLE IF NOT EXISTS public.chat_message_reactions (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   message_id UUID NOT NULL REFERENCES public.chat_messages(id) ON DELETE CASCADE,
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   emoji TEXT NOT NULL,

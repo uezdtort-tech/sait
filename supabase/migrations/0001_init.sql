@@ -34,7 +34,7 @@ BEGIN
   END IF;
 END
 $pgcron$;
-CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA extensions;
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
 -- Supabase PG17 image preinstalls pgsodium in its required dedicated schema.
 -- Do not request a conflicting schema when the extension is already present.
 -- v4.9: guard расширен проверкой pg_available_extensions — на vanilla PG
@@ -51,6 +51,47 @@ BEGIN
   END IF;
 END
 $pgsodium$;
+
+-- uuid-ossp для gen_random_uuid() на vanilla PostgreSQL
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp" WITH SCHEMA public;
+
+-- Supabase rôles (vanilla PostgreSQL compatibility)
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    CREATE ROLE anon;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    CREATE ROLE authenticated;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+    CREATE ROLE service_role;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'supabase_admin') THEN
+    CREATE ROLE supabase_admin;
+  END IF;
+END
+$$;
+
+-- ===== 1.5. Auth schema (vanilla PostgreSQL compatibility) =====
+-- Supabase создаёт схему auth и таблицу auth.users через GoTrue.
+-- На vanilla PostgreSQL создаём их вручную для совместимости с миграциями.
+CREATE SCHEMA IF NOT EXISTS auth;
+
+CREATE TABLE IF NOT EXISTS auth.users (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  email TEXT UNIQUE,
+  encrypted_password TEXT,
+  raw_app_meta_data JSONB DEFAULT '{}',
+  raw_user_meta_data JSONB DEFAULT '{}',
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- auth.uid() — Supabase функция для RLS; на vanilla PG возвращаем NULL
+CREATE OR REPLACE FUNCTION auth.uid() RETURNS UUID AS $$
+  SELECT NULL::UUID;
+$$ LANGUAGE sql IMMUTABLE;
 
 -- ===== 2. Enums =====
 
@@ -147,7 +188,7 @@ COMMENT ON COLUMN public.profiles.id IS 'FK на auth.users.id';
 
 -- 3.2. user_roles — множественные роли пользователя
 CREATE TABLE IF NOT EXISTS public.user_roles (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   role user_role NOT NULL,
   is_active BOOLEAN DEFAULT TRUE,
@@ -164,7 +205,7 @@ CREATE INDEX idx_user_roles_role ON public.user_roles(role) WHERE is_active = TR
 
 -- 3.3. addresses — адреса доставки (для CUSTOMER)
 CREATE TABLE IF NOT EXISTS public.addresses (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   label TEXT,
   text TEXT NOT NULL,

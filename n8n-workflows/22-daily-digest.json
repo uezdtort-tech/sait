@@ -18,7 +18,7 @@
     {
       "parameters": {
         "method": "GET",
-        "url": "http://localhost:3000/api/cron/weekly-digest",
+        "url": "={{ $env.APP_URL }}/api/cron/weekly-digest",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -36,7 +36,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "http://localhost:3000/api/cron/status",
+        "url": "={{ $env.APP_URL }}/api/cron/status",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [

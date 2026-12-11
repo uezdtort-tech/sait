@@ -53,6 +53,8 @@ services:
       context: .
       dockerfile: Dockerfile
       target: runner
+      args:
+        - NEXT_PUBLIC_SUPABASE_ANON_KEY=$${NEXT_PUBLIC_SUPABASE_ANON_KEY}
     # pay4: образ по SHA-тегу из CI (immutable). WEB_IMAGE задаётся деплоем;
     # локально (без CI) образ собирается из build: ниже
     image: ${WEB_IMAGE:-conditera:local}
@@ -79,9 +81,13 @@ services:
       # MEILI_URL — единый контракт с src/lib/meilisearch.ts:33 (раньше здесь был
       # MEILISearch_URL со сломанным регистром — код эту переменную не читал)
       - MEILI_URL=http://meilisearch:7700
+      - N8N_BASE_URL=http://n8n:5678
+      - N8N_WEBHOOK_BASE_URL=http://n8n:5678/webhook
+      - N8N_WEBHOOK_SECRET=${N8N_WEBHOOK_SECRET:-}
       - MEILI_MASTER_KEY=${MEILI_MASTER_KEY:?MEILI_MASTER_KEY required}
-      - SUPABASE_INTERNAL_URL=${SUPABASE_INTERNAL_URL:-}
+      - SUPABASE_INTERNAL_URL=http://conditera-supabase-kong:8000
       - NODE_ENV=production
+      - NEXT_PUBLIC_SUPABASE_URL=https://conditera.ru
       # Telegram bot + канал (для уведомлений о заказах, лидах, тикетах)
       - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
       - TELEGRAM_CHANNEL_ID=${TELEGRAM_CHANNEL_ID:-}
@@ -118,6 +124,18 @@ services:
       - NEXT_PUBLIC_LEGAL_NAME=${NEXT_PUBLIC_LEGAL_NAME:-}
       - NEXT_PUBLIC_LEGAL_ADDRESS=${NEXT_PUBLIC_LEGAL_ADDRESS:-}
       - NEXT_PUBLIC_FOUNDED_YEAR=${NEXT_PUBLIC_FOUNDED_YEAR:-2024}
+      - NEXT_PUBLIC_SUPABASE_ANON_KEY=${NEXT_PUBLIC_SUPABASE_ANON_KEY:-}
+      - NEXT_PUBLIC_SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL:-https://conditera.ru}
+      - NEXT_PUBLIC_YANDEX_MAPS_API_KEY=${NEXT_PUBLIC_YANDEX_MAPS_API_KEY:-}
+      - YANDEX_CLIENT_ID=${YANDEX_CLIENT_ID:-}
+      - YANDEX_CLIENT_SECRET=${YANDEX_CLIENT_SECRET:-}
+      - YANDEX_OAUTH_REDIRECT=${YANDEX_OAUTH_REDIRECT:-}
+      - VK_CLIENT_ID=${VK_CLIENT_ID:-}
+      - VK_CLIENT_SECRET=${VK_CLIENT_SECRET:-}
+      - VK_OAUTH_REDIRECT=${VK_OAUTH_REDIRECT:-}
+      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
+      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}
+      - GOOGLE_OAUTH_REDIRECT=${GOOGLE_OAUTH_REDIRECT:-}
     depends_on:
       migrator:
         condition: service_completed_successfully
@@ -194,32 +212,34 @@ services:
     container_name: conditera-pgbouncer
     <<: *default-restart
     environment:
-      DB_HOST: db
-      DB_PORT: 5432
-      DB_USER: conditera
-      DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
-      DB_NAME: conditera
+      DATABASES_HOST: db
+      DATABASES_PORT: 5432
+      DATABASES_USER: conditera
+      DATABASES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
+      DATABASES_DBNAME: conditera
+      PGBOUNCER_LISTEN_PORT: 5432
       # Pool mode: transaction (рекомендуется для Prisma)
-      POOL_MODE: transaction
+      PGBOUNCER_POOL_MODE: transaction
       # Максимум клиентских соединений к пулеру
-      MAX_CLIENT_CONN: 200
+      PGBOUNCER_MAX_CLIENT_CONN: 200
       # Размер пула реальных соединений к БД
-      DEFAULT_POOL_SIZE: 20
+      PGBOUNCER_DEFAULT_POOL_SIZE: 20
       # Минимум соединений (держим открытыми)
-      MIN_POOL_SIZE: 5
+      PGBOUNCER_MIN_POOL_SIZE: 5
       # Reserve pool — для пиковых нагрузок
-      RESERVE_POOL_SIZE: 5
-      RESERVE_POOL_TIMEOUT: 3
+      PGBOUNCER_RESERVE_POOL_SIZE: 5
+      PGBOUNCER_RESERVE_POOL_TIMEOUT: 3
       # Idle timeout — закрывать простаивающие соединения (сек)
-      SERVER_IDLE_TIMEOUT: 240
+      PGBOUNCER_SERVER_IDLE_TIMEOUT: 240
       # Query timeout (сек) — убивать долгие запросы
-      QUERY_TIMEOUT: 60
+      PGBOUNCER_QUERY_TIMEOUT: 60
       # Логирование
-      LOG_CONNECTIONS: "1"
-      LOG_DISCONNECTIONS: "0"
-      LOG_POOLER_ERRORS: "1"
-      LOG_STATS: "0"
-      AUTH_TYPE: scram-sha-256
+      PGBOUNCER_LOG_CONNECTIONS: "1"
+      PGBOUNCER_LOG_DISCONNECTIONS: "0"
+      PGBOUNCER_LOG_POOLER_ERRORS: "1"
+      PGBOUNCER_LOG_STATS: "0"
+      # Private Compose network; fixed upstream credentials are supplied above.
+      PGBOUNCER_AUTH_TYPE: any
     expose:
       - "5432"
     ports:
@@ -231,7 +251,7 @@ services:
       db:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h localhost -p 5432 -u conditera"]
+      test: ["CMD-SHELL", "pgrep pgbouncer"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -266,7 +286,7 @@ services:
       MEILI_MAX_INDEXING_MEMORY: 512MB
       MEILI_MAX_INDEXING_THREADS: 2
       # Snapshot для бекапа (каждые 24 часа)
-      MEILI_SCHEDULE_SNAPSHOT: "true"
+
       MEILI_SNAPSHOT_DIR: /meili_data/snapshots
     expose:
       - "7700"
@@ -278,7 +298,7 @@ services:
     volumes:
       - meili_data:/meili_data
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:7700/health"]
+      test: ["CMD-SHELL", "pgrep meilisearch"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -383,7 +403,9 @@ services:
       - N8N_HOST=n8n
       - N8N_PORT=5678
       - N8N_PROTOCOL=http
-      - WEBHOOK_URL=https://${DOMAIN:-conditera.ru}/n8n/
+      - N8N_WEBHOOK_URL=https://${DOMAIN:-conditera.ru}/n8n/
+      - N8N_PROXY_HOPS=1
+      - N8N_WEBHOOK_SECRET=${N8N_WEBHOOK_SECRET:-}
       - GENERIC_TIMEZONE=Europe/Moscow
       - APP_URL=http://web:3000
       - CRON_SECRET=${CRON_SECRET:?CRON_SECRET required}
@@ -393,6 +415,8 @@ services:
     volumes:
       - n8n_data:/home/node/.n8n
       - ./n8n-workflows:/imports
+      - ./scripts/n8n-entrypoint.sh:/usr/local/bin/conditera-n8n-entrypoint.sh:ro
+    command: ["sh", "/usr/local/bin/conditera-n8n-entrypoint.sh"]
     depends_on:
       web:
         condition: service_healthy

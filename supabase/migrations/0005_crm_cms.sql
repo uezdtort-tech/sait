@@ -20,7 +20,7 @@
 
 -- ===== 1. Support Tickets =====
 CREATE TABLE IF NOT EXISTS public.support_tickets (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   number TEXT UNIQUE NOT NULL,
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   assigned_to UUID REFERENCES auth.users(id) ON DELETE SET NULL,
@@ -50,7 +50,7 @@ CREATE INDEX idx_tickets_priority ON public.support_tickets(priority) WHERE prio
 
 -- ===== 2. Ticket Messages =====
 CREATE TABLE IF NOT EXISTS public.ticket_messages (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   ticket_id UUID NOT NULL REFERENCES public.support_tickets(id) ON DELETE CASCADE,
   sender_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   text TEXT NOT NULL,
@@ -68,7 +68,7 @@ CREATE INDEX idx_ticket_messages_sender ON public.ticket_messages(sender_id);
 
 -- ===== 3. Leads (Kanban) =====
 CREATE TABLE IF NOT EXISTS public.leads (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   -- Источник
   source TEXT NOT NULL DEFAULT 'other', -- website|phone|email|social_media|referral|b2b_inquiry|event|advertising|other
   -- Контакт
@@ -106,7 +106,7 @@ CREATE INDEX idx_leads_created ON public.leads(created_at DESC);
 
 -- ===== 4. Lead Activities =====
 CREATE TABLE IF NOT EXISTS public.lead_activities (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   lead_id UUID NOT NULL REFERENCES public.leads(id) ON DELETE CASCADE,
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   type TEXT NOT NULL, -- call|email|meeting|note|status_change
@@ -124,7 +124,7 @@ CREATE INDEX idx_lead_activities_scheduled ON public.lead_activities(scheduled_a
 
 -- ===== 5. Customer Interactions (timeline) =====
 CREATE TABLE IF NOT EXISTS public.customer_interactions (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   type TEXT NOT NULL, -- order|ticket|chat|call|email|review|referral|payment|refund|dispute|note|other
   description TEXT,
@@ -141,7 +141,7 @@ CREATE INDEX idx_interactions_created ON public.customer_interactions(user_id, c
 
 -- ===== 6. CMS Pages =====
 CREATE TABLE IF NOT EXISTS public.cms_pages (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   slug TEXT UNIQUE NOT NULL,
   title TEXT NOT NULL,
   description TEXT,
@@ -170,7 +170,7 @@ CREATE INDEX idx_cms_pages_parent ON public.cms_pages(parent_id);
 
 -- ===== 7. CMS Banners =====
 CREATE TABLE IF NOT EXISTS public.cms_banners (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   title TEXT NOT NULL,
   image_url TEXT,
   link_url TEXT,
@@ -200,7 +200,7 @@ CREATE INDEX idx_banners_dates ON public.cms_banners(starts_at, ends_at);
 
 -- ===== 8. CMS Nav Menu =====
 CREATE TABLE IF NOT EXISTS public.cms_nav_menu (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   location TEXT NOT NULL DEFAULT 'header', -- header|footer|mobile
   label TEXT NOT NULL,
   url TEXT NOT NULL,
@@ -239,7 +239,7 @@ CREATE INDEX idx_settings_public ON public.cms_site_settings(is_public) WHERE is
 
 -- ===== 10. Promo Codes =====
 CREATE TABLE IF NOT EXISTS public.promo_codes (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   code TEXT UNIQUE NOT NULL,
   description TEXT,
   -- Тип скидки
@@ -268,7 +268,7 @@ CREATE INDEX idx_promo_active ON public.promo_codes(is_active) WHERE is_active =
 
 -- ===== 11. Promo Code Usages =====
 CREATE TABLE IF NOT EXISTS public.promo_code_usages (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   promo_code_id UUID NOT NULL REFERENCES public.promo_codes(id) ON DELETE CASCADE,
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   order_id UUID REFERENCES public.orders(id) ON DELETE SET NULL,
@@ -283,7 +283,7 @@ CREATE INDEX idx_promo_usages_user ON public.promo_code_usages(user_id);
 
 -- ===== 12. Moderation Queue =====
 CREATE TABLE IF NOT EXISTS public.moderation_queue (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   content_type TEXT NOT NULL, -- product|product_review|confectioner_review|chat_message|broadcast|venue|service_product|event|user_profile|comment
   content_id UUID NOT NULL,
   -- Автор
@@ -311,7 +311,7 @@ CREATE INDEX idx_moderation_pending ON public.moderation_queue(created_at) WHERE
 
 -- ===== 13. Content Reports (жалобы) =====
 CREATE TABLE IF NOT EXISTS public.content_reports (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   reporter_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   content_type TEXT NOT NULL,
   content_id UUID NOT NULL,
@@ -332,7 +332,7 @@ CREATE INDEX idx_reports_content ON public.content_reports(content_type, content
 
 -- ===== 14. Scheduled Jobs (замена n8n) =====
 CREATE TABLE IF NOT EXISTS public.scheduled_jobs (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name TEXT NOT NULL UNIQUE,
   description TEXT,
   -- Тип задачи

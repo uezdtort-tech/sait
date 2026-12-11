@@ -1,0 +1,2 @@
+#!/bin/bash
+docker exec conditera-web node -e "const {Client} = require("pg"); const c = new Client({host: "pgbouncer", port: 5432, user: "conditera", database: "conditera"}); c.connect().then(() => c.query("SELECT 1 AS ok").then(r => console.log("PGBOUNCER_5432_OK:", JSON.stringify(r.rows))).catch(e => console.log("PGBOUNCER_5432_ERR:", e.message)).finally(() => c.end())).catch(e => console.log("CONN_ERR:", e.message));" 2>&1

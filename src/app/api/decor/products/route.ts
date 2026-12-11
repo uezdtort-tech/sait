@@ -7,11 +7,25 @@
  * images — jsonb (массив URL-строк). price — рубли (число).
  */
 import { NextRequest, NextResponse } from "next/server";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { Pool } from "pg";
 
-export const runtime = "nodejs";
+const globalForPool = globalThis as unknown as { __conditeraPgPool?: Pool };
 
-interface SupabaseError { message: string }
+function getPool(): Pool {
+  if (globalForPool.__conditeraPgPool) return globalForPool.__conditeraPgPool;
+  const connectionString = process.env.DATABASE_URL;
+  if (!connectionString) {
+    throw new Error("DATABASE_URL is not set");
+  }
+  const pool = new Pool({
+    connectionString,
+    max: 10,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 10_000,
+  });
+  globalForPool.__conditeraPgPool = pool;
+  return pool;
+}
 
 interface DecorProductRow {
   id: string;
@@ -30,7 +44,6 @@ function normalizeImages(raw: unknown): string[] {
   if (Array.isArray(raw)) {
     return raw.filter((i): i is string => typeof i === "string" && i.length > 0);
   }
-  // jsonb может прийти строкой — пробуем распарсить
   if (typeof raw === "string" && raw.startsWith("[")) {
     try {
       const parsed = JSON.parse(raw);
@@ -50,34 +63,24 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const shopId = sp.get("shopId");
     const limit = Math.min(Math.max(parseInt(sp.get("limit") || "60", 10) || 60, 1), 200);
 
-    let query = supabaseAdmin
-      .from("decor_products")
-      .select("*")
-      .eq("is_active", true)
-      .order("created_at", { ascending: false })
-      .limit(limit);
+    const pool = getPool();
+    let queryText = "SELECT * FROM decor_products WHERE is_active = true ORDER BY created_at DESC LIMIT $1";
+    const params: any[] = [limit];
 
-    if (shopId) query = query.eq("shop_id", shopId);
-
-    const { data, error } = await query as {
-      data: DecorProductRow[] | null;
-      error: SupabaseError | null;
-    };
-
-    if (error) {
-      console.error("[decor/products] GET error:", error.message);
-      return NextResponse.json(
-        { error: "Не удалось загрузить товары декора", products: [], total: 0 },
-        { status: 500 }
-      );
+    if (shopId) {
+      queryText = "SELECT * FROM decor_products WHERE is_active = true AND shop_id = $2 ORDER BY created_at DESC LIMIT $1";
+      params.push(shopId);
     }
 
-    const products = (data || []).map((row) => ({
+    const result = await pool.query(queryText, params);
+    const rows: DecorProductRow[] = result.rows as unknown as DecorProductRow[];
+
+    const products = rows.map((row) => ({
       id: row.id,
       shopId: row.shop_id,
       title: row.title,
       description: row.description || "",
-      price: Number(row.price ?? 0), // рубли
+      price: Number(row.price ?? 0),
       images: normalizeImages(row.images),
       category: row.category || null,
       inStock: row.in_stock !== false,

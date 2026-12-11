@@ -15,7 +15,7 @@
 -- обновляет остаток; при сбое update строка журнала остаётся (acceptably).
 
 CREATE TABLE IF NOT EXISTS public.inventory_movements (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   item_id UUID NOT NULL REFERENCES public.inventory_items(id) ON DELETE CASCADE,
   user_id UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
   type TEXT NOT NULL CHECK (type IN ('IN', 'OUT', 'ADJUST')),

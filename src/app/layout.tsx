@@ -8,6 +8,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as SonnerToaster } from "@/components/ui/sonner";
 import { QueryProvider } from "@/components/query-provider";
 import { SupabaseAuthSync } from "@/components/layout/supabase-auth-sync";
+import { StoreHydrator } from "@/components/layout/store-hydrator";
 import { BrandThemeApplier } from "@/components/cms/brand-theme-applier";
 import { PushNotificationManager } from "@/components/pwa/push-notification-manager";
 import { ServiceWorkerRegister } from "@/components/pwa/service-worker-register";
@@ -270,6 +271,11 @@ export default function RootLayout({
             Схемы (data-theme) переключаются независимо в theme-scheme.ts. */}
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
           <QueryProvider>
+            {/* StoreHydrator (origin/main): Zustand localStorage-гидрация до
+                первого рендера клиента. SupabaseAuthSync здесь НЕ дублируем —
+                единственный инстанс ниже (аудит 2026-12-12: двойная
+                синхронизация давала гонки сессии). */}
+            <StoreHydrator />
             <ServiceWorkerRegister />
             <PushNotificationManager />
             {children}

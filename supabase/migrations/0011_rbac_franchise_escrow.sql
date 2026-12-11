@@ -4,7 +4,7 @@
 
 -- ===== 1. Permissions (RBAC) =====
 CREATE TABLE IF NOT EXISTS public.permissions (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name TEXT NOT NULL,
   slug TEXT UNIQUE NOT NULL,
   module TEXT NOT NULL, -- catalog|orders|finance|users|content|delivery|suppliers|services|franchise|analytics|notifications|messaging
@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS public.permissions (
 
 -- ===== 2. Role Permissions =====
 CREATE TABLE IF NOT EXISTS public.role_permissions (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   role TEXT NOT NULL, -- UserRole enum value
   permission_id UUID NOT NULL REFERENCES public.permissions(id) ON DELETE CASCADE,
   created_at TIMESTAMPTZ DEFAULT NOW(),
@@ -26,7 +26,7 @@ CREATE INDEX idx_role_permissions_role ON public.role_permissions(role);
 
 -- ===== 3. Escrow Accounts =====
 CREATE TABLE IF NOT EXISTS public.escrow_accounts (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   order_id UUID NOT NULL REFERENCES public.orders(id) ON DELETE CASCADE,
   held_amount INTEGER NOT NULL, -- в копейках
   confectioner_amount INTEGER NOT NULL DEFAULT 0,
@@ -49,7 +49,7 @@ CREATE INDEX idx_escrow_status ON public.escrow_accounts(status) WHERE status = 
 
 -- ===== 4. Split Payments (детализация сплитования) =====
 CREATE TABLE IF NOT EXISTS public.split_payments (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   payment_id UUID NOT NULL REFERENCES public.payments(id) ON DELETE CASCADE,
   order_id UUID NOT NULL REFERENCES public.orders(id) ON DELETE CASCADE,
   -- Получатели
@@ -78,7 +78,7 @@ CREATE INDEX idx_split_payment_confectioner ON public.split_payments(confectione
 
 -- ===== 5. Franchise Networks =====
 CREATE TABLE IF NOT EXISTS public.franchise_networks (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   franchiser_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   region TEXT,
@@ -101,7 +101,7 @@ CREATE INDEX idx_franchise_networks_franchiser ON public.franchise_networks(fran
 
 -- ===== 6. Franchise Points =====
 CREATE TABLE IF NOT EXISTS public.franchise_points (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   network_id UUID NOT NULL REFERENCES public.franchise_networks(id) ON DELETE CASCADE,
   confectioner_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   status TEXT DEFAULT 'pending', -- pending|active|suspended|left
@@ -114,7 +114,7 @@ CREATE INDEX idx_franchise_points_network ON public.franchise_points(network_id)
 
 -- ===== 7. Royalty Payments =====
 CREATE TABLE IF NOT EXISTS public.royalty_payments (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   network_id UUID NOT NULL REFERENCES public.franchise_networks(id) ON DELETE CASCADE,
   period_month DATE NOT NULL, -- первый день месяца
   total_sales INTEGER NOT NULL DEFAULT 0, -- общая выручка сети за месяц (копейки)
@@ -189,7 +189,7 @@ WITH DATA;
 
 -- ===== 9. System Configs =====
 CREATE TABLE IF NOT EXISTS public.configs (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   key TEXT UNIQUE NOT NULL,
   value TEXT NOT NULL,
   description TEXT,

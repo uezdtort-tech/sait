@@ -26,7 +26,7 @@
 -- 1. Таблица password_reset_tokens
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.password_reset_tokens (
-  id                UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id           UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
   token_hash        TEXT NOT NULL UNIQUE,                 -- sha256(raw_token) hex
   expires_at        TIMESTAMPTZ NOT NULL,                 -- created_at + 60 мин

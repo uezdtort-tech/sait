@@ -1,0 +1,22 @@
+services:
+  supabase-mcp-local:
+    build:
+      context: .
+      dockerfile: Dockerfile.mcp-local
+    container_name: conditera-supabase-mcp-local
+    restart: unless-stopped
+    environment:
+      - PGHOST=${PGHOST}
+      - PGPORT=${PGPORT}
+      - PGUSER=${PGUSER}
+      - PGPASSWORD=${PGPASSWORD}
+      - PGDATABASE=${PGDATABASE}
+      - PORT=${PORT}
+    ports:
+      - "3111:3111"
+    networks:
+      - conditeraru_conditera-net
+
+networks:
+  conditeraru_conditera-net:
+    external: true

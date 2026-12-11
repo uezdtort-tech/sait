@@ -14,7 +14,7 @@
 -- 1. domain_events — append-only лог доменных событий
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.domain_events (
-  id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   type text NOT NULL,                      -- order.created|order.paid|order.status_changed|order.cancelled|media.uploaded|media.approved|media.rejected|inventory.low_stock|chat.unanswered|ops.task_created ...
   entity_type text,                        -- order|product|product_media|inventory_item|chat_channel
   entity_id text,
@@ -42,7 +42,7 @@ END $$;
 -- 2. ops_tasks — очередь задач «Требуют действия»
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.ops_tasks (
-  id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   dedup_key text NOT NULL UNIQUE,          -- '<type>:<entity_id>' или агрегатный 'MEDIA_PENDING:aggregate'
   type text NOT NULL,                      -- ORDER_UNASSIGNED|ORDER_OVERDUE|MEDIA_PENDING|LOW_STOCK|CHAT_UNANSWERED|ORDER_REVIEW_REQUEST
   severity text NOT NULL DEFAULT 'info' CHECK (severity IN ('critical','important','info')),
@@ -84,7 +84,7 @@ END $$;
 -- 3. purchase_drafts / purchase_draft_items — черновики закупок
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.purchase_drafts (
-  id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   owner_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','sent','received','cancelled')),
   source text NOT NULL DEFAULT 'manual',   -- low_stock_auto|order_shortage|manual
@@ -96,7 +96,7 @@ CREATE TABLE IF NOT EXISTS public.purchase_drafts (
 COMMENT ON TABLE public.purchase_drafts IS 'Черновики закупок склада (low_stock_auto|order_shortage|manual)';
 
 CREATE TABLE IF NOT EXISTS public.purchase_draft_items (
-  id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   draft_id uuid NOT NULL REFERENCES public.purchase_drafts(id) ON DELETE CASCADE,
   inventory_item_id uuid REFERENCES public.inventory_items(id) ON DELETE SET NULL,
   name text NOT NULL,
@@ -130,7 +130,7 @@ END $$;
 -- 4. recipe_ingredients — структурированные ингредиенты рецепта
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.recipe_ingredients (
-  id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   recipe_id uuid NOT NULL REFERENCES public.recipes(id) ON DELETE CASCADE,
   name text NOT NULL,
   qty numeric(12,3) NOT NULL,              -- количество в единицах unit НА ОДНУ ЕДИНИЦУ товара (1 порцию/1 шт)

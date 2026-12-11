@@ -109,6 +109,8 @@ services:
     volumes:
       - uyezdny-n8n-dev-data:/home/node/.n8n
       - ./n8n-workflows:/imports
+      - ./scripts/n8n-entrypoint.sh:/usr/local/bin/conditera-n8n-entrypoint.sh:ro
+    command: ["sh", "/usr/local/bin/conditera-n8n-entrypoint.sh"]
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped

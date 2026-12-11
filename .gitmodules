@@ -1,0 +1,3 @@
+[submodule "sait"]
+	path = sait
+	url = https://github.com/uezdtort-tech/sait.git

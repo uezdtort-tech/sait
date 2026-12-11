@@ -19,7 +19,8 @@
  *   - not-configured (dev) → auth:"not-configured", проба НЕ выполняется
  *     (нет fetch на /auth/v1/health), деградация только от env-presence
  *     компонента supabase (прежнее поведение).
- *   Гейт регистрации fail-closed (DEV-18) не обходится и не ослабляется.
+ *   GoTrue остаётся required dependency в production; custom app JWT auth
+ *   сохраняет database fallback, описанный в /api/auth/register.
  *
  * Моки: @/lib/postgrest/pool (SELECT 1) и global fetch (n8n + GoTrue probes) —
  * герметично, без сети.
@@ -44,6 +45,7 @@ const REQUIRED_ENV_KEYS = [
   "SUPABASE_SERVICE_ROLE_KEY",
   "JWT_SECRET",
   "CRON_SECRET",
+  "N8N_BASE_URL",
 ];
 
 const savedEnv: Record<string, string | undefined> = {};
@@ -101,6 +103,21 @@ describe("GET /api/health — когерентность статуса и те�
     expect(json.n8n).toBe("unavailable");
     expect(json.database).toBe("ok");
     expect(json.status).toBe("ok");
+  });
+
+  it("использует настроенный адрес n8n; любой HTTP-ответ подтверждает доступность", async () => {
+    process.env.N8N_BASE_URL = "http://n8n:5678";
+    fetchMock.mockResolvedValue({ status: 404 } as Response);
+
+    const res = await callGet();
+    const json = await res.json();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://n8n:5678",
+      expect.objectContaining({ method: "GET" })
+    );
+    expect(json.n8n).toBe("ok");
+    expect(res.status).toBe(200);
   });
 
   it("required env отсутствует (БД жива) → 200 + status:'degraded' (env-деградация не гейтит readiness)", async () => {
@@ -207,8 +224,8 @@ describe("GET /api/health — GoTrue reachability probe (v4.1 Этап 3.1 / C-1
     expect(json.status).toBe("degraded");
     const dep = gotrueDep(json);
     expect(dep!.reachability).toBe("unreachable");
-    // Прод-details явно называет следствие fail-closed (DEV-18)
-    expect(dep!.details).toContain("fail-closed");
+    expect(dep!.details).toContain("database fallback");
+    expect(dep!.details).toContain("GoTrue unreachable");
   });
 
   it("production + configured + GoTrue 501 (сигнатура заглушки) → не считается reachable: status:'degraded'", async () => {
@@ -232,7 +249,7 @@ describe("GET /api/health — GoTrue reachability probe (v4.1 Этап 3.1 / C-1
     const dep = gotrueDep(json);
     expect(dep!.reachability).toBe("unreachable");
     expect(dep!.details).toContain("dev/local runtime");
-    expect(dep!.details).not.toContain("fail-closed");
+    expect(dep!.details).not.toContain("database fallback");
   });
 
   it("not-configured (dev) → auth:'not-configured', проба НЕ выполняется (нет fetch на /auth/v1/health), деградация только от env-presence supabase", async () => {

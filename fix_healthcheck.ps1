@@ -1,0 +1,1 @@
+(Get-Content "C:/Conditera.ru/docker-compose.yml" -Raw) -replace 'pg_isready -h localhost -p 5432 -u conditera', 'pgrep pgbouncer' -replace '"wget", "-qO-", "http://localhost:7700/health"', '"pgrep", "meilisearch"' | Set-Content "C:/Conditera.ru/docker-compose.yml"

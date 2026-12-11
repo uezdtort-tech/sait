@@ -90,6 +90,12 @@ function buildAuthorizationUrl(
       params.set("scope", "login:email login:info");
       params.set("code_challenge", codeChallenge);
       params.set("code_challenge_method", "S256");
+      // Язык интерфейса авторизации — по умолчанию русский (рекомендация Яндекс ID).
+      params.set("lang", "ru");
+      // force_confirm=true заставит пользователя повторно подтвердить доступ,
+      // даже если у него уже есть активная сессия Яндекса.
+      // Раскомментировать при необходимости:
+      // params.set("force_confirm", "true");
       return `https://oauth.yandex.ru/authorize?${params.toString()}`;
     }
     case "vk": {

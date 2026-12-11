@@ -331,8 +331,10 @@ export async function PATCH(
       // Освобождаем best-effort (release идемпотентен; для READY/CANCELLED
       // освобождение безвредно — заказ остался в PREPARING без удержания).
       if (needsInventoryGuard) {
-        // Z-TS: PromiseLike<undefined> после .then() не имеет .catch —
-        // оборачиваем best-effort в async-IIFE с try/catch.
+        // Z-TS (merge: эквивалентный фикс в origin/main, оставлен неблокирующий
+        // вариант): PromiseLike<undefined> после .then() не имеет .catch —
+        // обёртка в async-IIFE с try/catch. Release остаётся best-effort:
+        // ответ 409 уходит клиенту сразу, даже если PG тормозит/висит.
         void (async () => {
           try {
             await supabaseAdmin.rpc("release_order_reservations", {

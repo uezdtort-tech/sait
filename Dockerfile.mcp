@@ -1,0 +1,10 @@
+FROM node:20-alpine
+RUN npm install -g @supabase/mcp-server-supabase@0.21.0
+ARG SUPABASE_ACCESS_TOKEN
+ENV SUPABASE_ACCESS_TOKEN=${SUPABASE_ACCESS_TOKEN}
+ARG SUPABASE_PROJECT_REF=
+ENV SUPABASE_PROJECT_REF=${SUPABASE_PROJECT_REF}
+COPY entrypoint.sh /entrypoint.sh
+COPY mcp-proxy.js /mcp-proxy.js
+RUN chmod +x /entrypoint.sh
+ENTRYPOINT ["/entrypoint.sh"]

@@ -30,7 +30,7 @@
 -- 1. Таблица knowledge_base
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.knowledge_base (
-  id          UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   title       TEXT NOT NULL,                       -- уникальный человекочитаемый заголовок
   category    TEXT NOT NULL DEFAULT 'faq',         -- faq | policy | howto | platform | care
   content     TEXT NOT NULL,                       -- текст ответа/статьи (подставляется в контекст LLM)
@@ -57,7 +57,7 @@ COMMENT ON TABLE public.knowledge_base IS
 -- 2. Таблица telegram_user_links — профиль сайта ↔ chat_id бота
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.telegram_user_links (
-  id         UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   "userId"   UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
   "chatId"   TEXT NOT NULL,                       -- Telegram chat_id (число, но храним TEXT — супер-группы с -100)
   username   TEXT,                                -- @username для логов/админки
@@ -77,7 +77,7 @@ COMMENT ON TABLE public.telegram_user_links IS
 -- 3. Таблица telegram_link_codes — одноразовые коды привязки
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.telegram_link_codes (
-  id          UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   code        TEXT NOT NULL,                      -- 8 символов A-Z0-9, без похожих (0/O/1/I)
   "userId"    UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
   "expiresAt" TIMESTAMPTZ NOT NULL,

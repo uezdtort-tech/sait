@@ -1,0 +1,5 @@
+GRANT CREATE ON DATABASE supabase TO supabase;
+GRANT CREATE ON SCHEMA public TO supabase;
+GRANT CREATE ON SCHEMA auth TO supabase;
+CREATE EXTENSION IF NOT EXISTS pgcrypto SCHEMA public;
+

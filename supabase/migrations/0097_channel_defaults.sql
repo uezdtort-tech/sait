@@ -25,7 +25,7 @@ BEGIN
     SELECT 1 FROM information_schema.columns
     WHERE table_schema = 'public' AND table_name = 'channel_posts' AND column_name = 'id'
   ) THEN
-    ALTER TABLE public."channel_posts" ALTER COLUMN "id" SET DEFAULT uuid_generate_v4()::text;
+    ALTER TABLE public."channel_posts" ALTER COLUMN "id" SET DEFAULT gen_random_uuid()::text;
   END IF;
   IF EXISTS (
     SELECT 1 FROM information_schema.columns
@@ -44,7 +44,7 @@ BEGIN
     SELECT 1 FROM information_schema.columns
     WHERE table_schema = 'public' AND table_name = 'channel_stories' AND column_name = 'id'
   ) THEN
-    ALTER TABLE public."channel_stories" ALTER COLUMN "id" SET DEFAULT uuid_generate_v4()::text;
+    ALTER TABLE public."channel_stories" ALTER COLUMN "id" SET DEFAULT gen_random_uuid()::text;
   END IF;
   IF EXISTS (
     SELECT 1 FROM information_schema.columns
