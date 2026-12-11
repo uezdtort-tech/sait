@@ -276,36 +276,40 @@ def test_static_compilation():
             log_fail(f"Модуль {name}", "не найден в server bundle")
 
 
-def test_prisma_schema():
-    """Тест 11: Prisma-схема содержит все нужные модели."""
-    log_section("ТЕСТ 11: Prisma-схема")
-    schema = Path("/home/z/my-project/prisma/schema.prisma").read_text(encoding="utf-8")
-    required_models = [
-        "model User",
-        "model Confectioner",
-        "model Order",
-        "model Product",
-        "model ChatRoom",
-        "model ChatMessage",
-        "model PromoCode",
-        "model TwoFactorChallenge",
-        "model OrderFraudLog",
-        "model OperatorEscalation",
-        "model PushSubscription",
-    ]
-    for model in required_models:
-        if model in schema:
-            log_pass(f"{model}", "присутствует")
-        else:
-            log_fail(f"{model}", "отсутствует")
+def test_supabase_migrations():
+    """Тест 11: supabase/migrations (единственный источник истины схемы) содержит нужные таблицы.
 
-    # Проверка полей модерации
-    required_fields = ["verificationStatus", "verifiedBy", "verifiedAt", "rejectionReason"]
-    for field in required_fields:
-        if field in schema:
-            log_pass(f"Confectioner.{field}", "присутствует")
+    История: раньше проверялся prisma/schema.prisma (v1.0, Prisma-модели в camelCase);
+    Prisma удалена в v2.0, папка prisma/ архивирована в archive/prisma-v1/.
+    """
+    log_section("ТЕСТ 11: Supabase-миграции")
+    migrations_dir = Path("/home/z/my-project/supabase/migrations")
+    if not migrations_dir.is_dir():
+        log_fail("supabase/migrations", "директория не найдена")
+        return
+    schema = "\n".join(
+        p.read_text(encoding="utf-8", errors="ignore")
+        for p in sorted(migrations_dir.glob("*.sql"))
+    )
+    # snake_case, как в реальной БД (v2.0 Supabase)
+    required_tables = [
+        "users",
+        "confectioners",
+        "orders",
+        "products",
+        "chat_rooms",
+        "chat_messages",
+        "promo_codes",
+        "two_factor_challenges",
+        "order_fraud_logs",
+        "operator_escalations",
+        "push_subscriptions",
+    ]
+    for table in required_tables:
+        if f"CREATE TABLE IF NOT EXISTS public.{table}" in schema:
+            log_pass(f"public.{table}", "миграция присутствует")
         else:
-            log_fail(f"Confectioner.{field}", "отсутствует")
+            log_fail(f"public.{table}", "не найдена в supabase/migrations")
 
 
 def test_env_file():
@@ -353,7 +357,7 @@ def main():
     # Статические тесты — всегда
     test_sentiment_module()
     test_static_compilation()
-    test_prisma_schema()
+    test_supabase_migrations()
     test_env_file()
 
     # Итог

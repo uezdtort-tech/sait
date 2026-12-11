@@ -13,13 +13,12 @@
 # Что сохраняется (не затирается):
 #   - .env.local, .env.production       (ваши секреты и ID счётчиков)
 #   - backups/                           (ваши бэкапы БД)
-#   - db/                               (если используете PGlite)
 #   - public/uploads/                   (загруженные пользователями файлы)
 #   - upload/                            (для simplex)
-#   - prisma/dev.db, prisma/*.db        (локальные SQLite если есть)
 #
 # Что обновляется:
-#   - src/, supabase/, prisma/, scripts/, public/ (кроме uploads), docs/
+#   - src/, supabase/, scripts/, public/ (кроме uploads), docs/
+#   (prisma/ удалена в v2.0 — архив: archive/prisma-v1/)
 #   - package.json, package-lock.json (с последующим npm install)
 #   - next.config.ts, tsconfig.json, tailwind.config.ts
 #   - .env.local.example, .env.production.example (шаблоны обновляются)
@@ -134,8 +133,8 @@ new_env_vars=0
 new_migrations=0
 new_deps=0
 
-# Список критичных директорий
-DIRS=("src" "supabase" "prisma" "scripts" "public" "docs")
+# Список критичных директорий (prisma удалена в v2.0 — Supabase)
+DIRS=("src" "supabase" "scripts" "public" "docs")
 
 for dir in "${DIRS[@]}"; do
   if [ ! -d "$NEW_SRC/$dir" ]; then continue; fi

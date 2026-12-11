@@ -109,3 +109,4 @@ conditera-v2/
 
 # Supabase MCP local secrets (never commit)
 /.env.mcp
+__pycache__/

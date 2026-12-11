@@ -58,11 +58,12 @@ const eslintConfig = [...nextCoreWebVitals, ...nextTypescript, {
     "scripts/**", // build/utility scripts (CommonJS allowed)
     ".merge-ws/**", // чужой git-worktree (merge/pub-20261124) — вне lint-гейта
     "archive/mobile-app/**",
+    "archive/prisma-v1/**", // v1.0 Prisma-схема и prisma-safe-select — архив (prisma/ удалена в v2.0)
+    "archive/scripts-v1/**", // v1.0 pglite/py-скрипты и regression-воркфлоу — архив, вне lint-гейта
     "mobile-app/**", // дубликат archive/mobile-app (74c12f0: NOT MAINTAINED, ZV31-015 CLOSED) — вне lint-гейта
     "mini-services/**",
     "backups/**",
     "tests/**",
-    "prisma/migrations/**",
     "upload/**", // markdown/TZ files
     "tool-results/**",
     "supabase/functions/**", // Deno Edge Functions (different runtime)

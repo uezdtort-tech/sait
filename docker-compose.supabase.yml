@@ -74,9 +74,16 @@ services:
       - supabase_db_data:/var/lib/postgresql/data
       # Не перекрывать /docker-entrypoint-initdb.d целиком: в образе Supabase
       # там находятся обязательные системные миграции и init-scripts.
-      # Подключаем только наш скрипт отдельным файлом, после системного migrate.sh.
+      # 00-role-passwords — пароли ролей, ТОЛЬКО на первом initdb.
+      # Прикладные миграции здесь НЕ применяем (Z-fix 2026-12-12, дубль пути
+      # устранён): единая точка применения — one-shot контейнер
+      # supabase-app-migrator ниже, с корректным порядком (db healthy +
+      # storage healthy). Прежний initdb-запуск конфликтовал: (а) гонка с
+      # Storage API — миграция 0026 создаёт RLS на storage.objects, которых
+      # при initdb ещё нет (fail-fast abort приводил к падению ВСЕЙ инициализации
+      # БД); (б) дублировал standalone-мигратор — тот всегда «весил пустым»
+      # (журнал уже заполнен), что порождало путаницу и лишнюю точку отказа.
       - ./supabase/init-scripts/00-service-role-passwords.sh:/docker-entrypoint-initdb.d/zz-conditera-00-role-passwords.sh:ro
-      - ./supabase/init-scripts/01-apply-migrations.sh:/docker-entrypoint-initdb.d/zz-conditera-apply-migrations.sh:ro
       - ./supabase/migrations:/conditera-migrations:ro
       - ./supabase/seed.sql:/docker-entrypoint-initdb.d/seed/01-seed.sql:ro
       - ./supabase/seed_cms_crm.sql:/docker-entrypoint-initdb.d/seed/02-seed_cms_crm.sql:ro

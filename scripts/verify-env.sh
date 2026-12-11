@@ -79,7 +79,7 @@ fi
 echo ""
 if [ "$errors" -eq 0 ]; then
   echo "🎉 Всё готово! Можно запускать:"
-  echo "   npx prisma db push        # создать таблицы"
+  echo "   bun run db:setup          # создать схему (supabase-миграции, v2.0)"
   echo "   npm run dev:local         # запустить Next.js на http://localhost:3000"
 else
   echo "❌ Найдено $errors проблем. Исправьте их перед запуском."

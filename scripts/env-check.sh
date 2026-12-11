@@ -146,10 +146,11 @@ if [ "$MODE_LABEL" = "production" ]; then
 fi
 echo ""
 
-# Специфичная проверка: DATABASE_URL не должен быть file: (prisma.config.ts бросит)
+# Специфичная проверка: DATABASE_URL не должен быть file: (Prisma удалена в v2.0;
+# psql и bun-скрипты ожидают postgresql://)
 DB_URL=$(get_env "DATABASE_URL")
 if [[ "$DB_URL" == file:* ]]; then
-  err "DATABASE_URL начинается с 'file:' — prisma.config.ts отклонит. Замените на postgresql://"
+  err "DATABASE_URL начинается с 'file:' — в v2.0 ожидается postgresql:// (локальный PG: postgresql://postgres@127.0.0.1:54329/conditera)"
 fi
 echo ""
 
