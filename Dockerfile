@@ -54,7 +54,7 @@ RUN npm run build
 # Запускается перед web, применяет SQL миграции через psql и завершается.
 # Использует postgres:18-alpine чтобы был psql клиент (merge с origin/main,
 # Dependabot PR #4: 16 → 18; зеркало ECR сохранено).
-FROM public.ecr.aws/docker/library/postgres:18-alpine AS migrator
+FROM public.ecr.aws/docker/library/postgres:19-alpine AS migrator
 WORKDIR /migrations
 
 # Копируем все SQL миграции
