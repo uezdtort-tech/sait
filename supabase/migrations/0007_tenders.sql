@@ -4,7 +4,7 @@
 
 -- ===== 1. Tenders =====
 CREATE TABLE IF NOT EXISTS public.tenders (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   customer_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   title TEXT NOT NULL,
   description TEXT,
@@ -38,7 +38,7 @@ CREATE INDEX idx_tenders_end_date ON public.tenders(end_date) WHERE status = 'ac
 
 -- ===== 2. Tender Offers =====
 CREATE TABLE IF NOT EXISTS public.tender_offers (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   tender_id UUID NOT NULL REFERENCES public.tenders(id) ON DELETE CASCADE,
   confectioner_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   offer_price INTEGER NOT NULL, -- в копейках
@@ -60,7 +60,7 @@ CREATE INDEX idx_tender_offers_winner ON public.tender_offers(tender_id) WHERE i
 
 -- ===== 3. Tender Invitations (закрытые тендеры) =====
 CREATE TABLE IF NOT EXISTS public.tender_invitations (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   tender_id UUID NOT NULL REFERENCES public.tenders(id) ON DELETE CASCADE,
   confectioner_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   status TEXT DEFAULT 'pending', -- pending|accepted|declined
@@ -75,7 +75,7 @@ CREATE INDEX idx_tender_invitations_confectioner ON public.tender_invitations(co
 
 -- ===== 4. Tender Reviews =====
 CREATE TABLE IF NOT EXISTS public.tender_reviews (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   tender_id UUID NOT NULL REFERENCES public.tenders(id) ON DELETE CASCADE,
   reviewer_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   target_user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,

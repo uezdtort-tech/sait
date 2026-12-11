@@ -79,7 +79,7 @@ services:
 
   # ===== Edge Functions (internal service-role only) =====
   - name: functions-v1
-    url: http://127.0.0.1:9000/
+    url: http://supabase-edge-functions:9000/
     routes:
       - name: functions-v1-all
         strip_path: true

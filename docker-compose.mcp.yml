@@ -1,0 +1,19 @@
+services:
+  supabase-mcp:
+    build:
+      context: .
+      dockerfile: Dockerfile.mcp
+    container_name: conditera-supabase-mcp
+    restart: unless-stopped
+    environment:
+      - SUPABASE_ACCESS_TOKEN=${SUPABASE_ACCESS_TOKEN}
+      - SUPABASE_PROJECT_REF=${SUPABASE_PROJECT_REF}
+    command: sh -c "npx -y @supabase/mcp-server-supabase@latest --http --port 3112 & sleep 4 && node /mcp-proxy.js && wait"
+    ports:
+      - "3111:3111"
+    networks:
+      - conditeraru_conditera-net
+
+networks:
+  conditeraru_conditera-net:
+    external: true

@@ -1,0 +1,4 @@
+ALTER DATABASE supabase OWNER TO postgres;
+GRANT ALL ON SCHEMA public TO postgres;
+CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public;
+

@@ -327,20 +327,20 @@ export function N8nAutomationDashboard() {
           <li className="flex gap-2">
             <span className="font-semibold text-amber-700 dark:text-amber-400">3.</span>
             <span>
-              Импортируйте JSON-файлы (25 воркфлоу) из папки <code className="bg-amber-100 dark:bg-amber-900/40 px-1.5 py-0.5 rounded text-xs">/n8n-workflows</code> через меню Workflows → Import from File, или скачайте их кнопкой «JSON» на карточках выше
+              После обновления Compose воркфлоу импортируются из <code className="bg-amber-100 dark:bg-amber-900/40 px-1.5 py-0.5 rounded text-xs">/n8n-workflows</code> автоматически; вручную импортируйте JSON только при отдельном восстановлении
             </span>
           </li>
           <li className="flex gap-2">
             <span className="font-semibold text-amber-700 dark:text-amber-400">4.</span>
             <span>
-              Установите переменные окружения в n8n:{" "}
+              Задайте интеграционные переменные окружения в Compose:{" "}
               <code className="bg-amber-100 dark:bg-amber-900/40 px-1.5 py-0.5 rounded text-xs">APP_URL</code>,{" "}
               <code className="bg-amber-100 dark:bg-amber-900/40 px-1.5 py-0.5 rounded text-xs">CRON_SECRET</code>; в приложении задайте <code className="bg-amber-100 dark:bg-amber-900/40 px-1.5 py-0.5 rounded text-xs">N8N_WEBHOOK_BASE_URL</code> и <code className="bg-amber-100 dark:bg-amber-900/40 px-1.5 py-0.5 rounded text-xs">N8N_WEBHOOK_SECRET</code>
             </span>
           </li>
           <li className="flex gap-2">
             <span className="font-semibold text-amber-700 dark:text-amber-400">5.</span>
-            <span>Активируйте воркфлоу кнопкой Active в правом верхнем углу</span>
+            <span>Включайте только сценарии с настроенными интеграциями и проверенными действиями</span>
           </li>
         </ol>
       </Card>

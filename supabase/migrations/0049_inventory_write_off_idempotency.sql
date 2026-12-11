@@ -15,7 +15,7 @@
 -- не дедуплицируются (нет бизнес-ключа) — поведение как раньше.
 
 CREATE TABLE IF NOT EXISTS public.inventory_write_offs (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   owner_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
   order_id UUID,
   signature TEXT NOT NULL,

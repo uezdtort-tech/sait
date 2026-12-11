@@ -43,7 +43,7 @@ END $$;
 
 -- 2) Каноническая таблица «принятые к производству рецепты»
 CREATE TABLE IF NOT EXISTS public.recipe_acceptances (
-  id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   recipe_id       UUID NOT NULL REFERENCES public.recipes(id) ON DELETE CASCADE,
   confectioner_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   -- Ценовой диапазон, за который кондитер готов печь по рецепту

@@ -37,7 +37,7 @@
 -- 1. recipe_steps — шаги приготовления (§F.5)
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.recipe_steps (
-  id            UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   recipe_id     UUID NOT NULL REFERENCES public.recipes(id) ON DELETE CASCADE,
   position      INT  NOT NULL,
   title         TEXT,
@@ -97,7 +97,7 @@ CREATE INDEX IF NOT EXISTS idx_recipe_steps_recipe ON public.recipe_steps (recip
 -- 2. recipe_media — единая медиа-сущность (§F.2, RA.16)
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.recipe_media (
-  id           UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   recipe_id    UUID NOT NULL REFERENCES public.recipes(id) ON DELETE CASCADE,
   type         TEXT NOT NULL
                CHECK (type IN ('cover','gallery','result_photo','cross_section','step','video','ai_preview')),
@@ -200,7 +200,7 @@ CREATE INDEX IF NOT EXISTS idx_recipe_media_ai_generated
 -- 3. recipe_ingredient_substitutes — замены ингредиента (§F.4)
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.recipe_ingredient_substitutes (
-  id            UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   ingredient_id UUID NOT NULL REFERENCES public.recipe_ingredients(id) ON DELETE CASCADE,
   name          TEXT NOT NULL,
   qty           NUMERIC(12,3),
@@ -260,7 +260,7 @@ CREATE INDEX IF NOT EXISTS idx_recipe_ingredient_substitutes_ingredient
 -- 4. recipe_variants — варианты рецепта (§F.6, прагматичное JSONB-ядро)
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.recipe_variants (
-  id          UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   recipe_id   UUID NOT NULL REFERENCES public.recipes(id) ON DELETE CASCADE,
   title       TEXT NOT NULL,
   description TEXT,
@@ -317,7 +317,7 @@ CREATE INDEX IF NOT EXISTS idx_recipe_variants_recipe ON public.recipe_variants 
 --    по умолчанию false — публикация импорта гейтится API-слоем (RECIPE-06)
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.recipe_sources (
-  id                  UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   recipe_id           UUID NOT NULL REFERENCES public.recipes(id) ON DELETE CASCADE,
   source_type         TEXT NOT NULL
                       CHECK (source_type IN ('telegram','vk','site','document','manual')),
@@ -417,7 +417,7 @@ CREATE INDEX IF NOT EXISTS idx_recipe_sources_recipe ON public.recipe_sources (r
 --    INSERT/UPDATE/DELETE политик НЕТ — запись только через service_role
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.recipe_versions (
-  id         UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   recipe_id  UUID NOT NULL REFERENCES public.recipes(id) ON DELETE CASCADE,
   version_no INT  NOT NULL,
   created_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,

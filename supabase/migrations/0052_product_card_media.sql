@@ -20,7 +20,7 @@
 -- ====================================================================
 
 CREATE TABLE IF NOT EXISTS public.product_media (
-  id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   product_id uuid NOT NULL REFERENCES public.products(id) ON DELETE CASCADE,
   media_type text NOT NULL CHECK (media_type IN ('photo','video')),
   storage_path text NOT NULL,

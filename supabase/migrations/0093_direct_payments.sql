@@ -18,7 +18,7 @@ ALTER TYPE payment_method ADD VALUE IF NOT EXISTS 'direct';
 
 -- 2. Прямые платежи: один на заказ (UNIQUE order_id).
 CREATE TABLE IF NOT EXISTS public.direct_payments (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     order_id UUID NOT NULL REFERENCES public.orders(id) ON DELETE CASCADE,
     confectioner_user_id UUID NOT NULL,
     amount NUMERIC(12,2) NOT NULL CHECK (amount > 0),
@@ -48,7 +48,7 @@ CREATE INDEX IF NOT EXISTS idx_direct_payments_order
 
 -- 3. История изменения глобальных настроек способов оплаты (админ).
 CREATE TABLE IF NOT EXISTS public.payment_settings_history (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     changed_by UUID,
     changes JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()

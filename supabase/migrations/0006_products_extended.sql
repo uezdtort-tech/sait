@@ -4,7 +4,7 @@
 
 -- ===== 1. Product Videos =====
 CREATE TABLE IF NOT EXISTS public.product_videos (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   product_id UUID NOT NULL REFERENCES public.products(id) ON DELETE CASCADE,
   video_url TEXT NOT NULL,
   poster_url TEXT,
@@ -25,7 +25,7 @@ CREATE INDEX idx_product_videos_primary ON public.product_videos(product_id) WHE
 
 -- ===== 2. Product Variants (вес, размер, вкус) =====
 CREATE TABLE IF NOT EXISTS public.product_variants (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   product_id UUID NOT NULL REFERENCES public.products(id) ON DELETE CASCADE,
   name TEXT NOT NULL, -- '1 кг' | '2 кг' | 'Большой'
   weight_grams INTEGER,
@@ -44,7 +44,7 @@ CREATE INDEX idx_product_variants_default ON public.product_variants(product_id)
 
 -- ===== 3. Order Status History =====
 CREATE TABLE IF NOT EXISTS public.order_status_history (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   order_id UUID NOT NULL REFERENCES public.orders(id) ON DELETE CASCADE,
   status_from TEXT,
   status_to TEXT NOT NULL,
@@ -58,7 +58,7 @@ CREATE INDEX idx_order_status_history_order ON public.order_status_history(order
 
 -- ===== 4. Delivery Tracking (геолокация курьера в realtime) =====
 CREATE TABLE IF NOT EXISTS public.delivery_tracking (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   delivery_id UUID REFERENCES public.deliveries(id) ON DELETE CASCADE,
   order_id UUID NOT NULL REFERENCES public.orders(id) ON DELETE CASCADE,
   courier_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
@@ -77,7 +77,7 @@ CREATE INDEX idx_delivery_tracking_created ON public.delivery_tracking(order_id,
 
 -- ===== 5. Repeat Order Templates =====
 CREATE TABLE IF NOT EXISTS public.repeat_order_templates (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   order_id UUID NOT NULL REFERENCES public.orders(id) ON DELETE CASCADE,
   name TEXT, -- 'Торт на день рождения Маши'
@@ -89,7 +89,7 @@ CREATE INDEX idx_repeat_templates_user ON public.repeat_order_templates(user_id)
 
 -- ===== 6. Favorite Confectioners (избранные кондитеры) =====
 CREATE TABLE IF NOT EXISTS public.favorite_confectioners (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   confectioner_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   created_at TIMESTAMPTZ DEFAULT NOW(),

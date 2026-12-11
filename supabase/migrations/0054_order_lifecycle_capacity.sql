@@ -61,7 +61,7 @@ END $$;
 --    не пересекаются среди активных (reserved|confirmed) резервов.
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.capacity_reservations (
-  id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   order_id uuid NOT NULL REFERENCES public.orders(id) ON DELETE CASCADE,
   confectioner_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   reserved_date date NOT NULL,
@@ -154,7 +154,7 @@ END $$;
 -- 4. order_production_checklist — производственный чеклист заказа (ТЗ §17-18)
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.order_production_checklist (
-  id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   order_id uuid NOT NULL REFERENCES public.orders(id) ON DELETE CASCADE,
   stage_key text NOT NULL,                 -- ingredients_prepared|baking|cooling|filling|assembly|decoration|quality_check|packaging|ready_photo|handoff
   label text NOT NULL,
@@ -187,7 +187,7 @@ END $$;
 --    НЕ витринный контент (в очереди модерации не участвует).
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.order_media (
-  id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   order_id uuid NOT NULL REFERENCES public.orders(id) ON DELETE CASCADE,
   kind text NOT NULL DEFAULT 'ready_photo', -- ready_photo | handoff_photo
   media_type text NOT NULL DEFAULT 'photo' CHECK (media_type IN ('photo')),

@@ -2224,6 +2224,9 @@ export const useAppStore = create<AppState>()(
         chatMessages: (state.chatMessages || []).slice(-500), // последние 500 сообщений
         activeChatRoom: state.activeChatRoom,
       }),
+      // SSR must render the same initial state as the browser's first render.
+      // Rehydrate from localStorage after mount through StoreHydrator.
+      skipHydration: true,
     }
   )
 );

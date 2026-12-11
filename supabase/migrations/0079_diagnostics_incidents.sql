@@ -40,7 +40,7 @@
 -- 1. app_error_events — сырые диагностические события
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.app_error_events (
-  id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   -- Стабильный event_id, генерируется приложением (клиент может прислать свой
   -- id для корреляции с локальным логом; коллизии исключены UNIQUE-гватом).
   event_id text NOT NULL UNIQUE,
@@ -114,7 +114,7 @@ END $$;
 -- 2. app_incidents — реестр инцидентов (агрегация по fingerprint)
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.app_incidents (
-  id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   fingerprint text NOT NULL UNIQUE,
   title text NOT NULL,
   component text NOT NULL DEFAULT 'api',
@@ -199,7 +199,7 @@ END $$;
 -- 3. app_incident_history — журнал смены статусов
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.app_incident_history (
-  id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   incident_id uuid NOT NULL REFERENCES public.app_incidents(id) ON DELETE CASCADE,
   from_status text,
   to_status text NOT NULL,

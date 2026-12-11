@@ -331,13 +331,14 @@ export async function PATCH(
       // Освобождаем best-effort (release идемпотентен; для READY/CANCELLED
       // освобождение безвредно — заказ остался в PREPARING без удержания).
       if (needsInventoryGuard) {
-        void supabaseAdmin
-          .rpc("release_order_reservations", {
+        try {
+          await supabaseAdmin.rpc("release_order_reservations", {
             p_order_id: orderId,
             p_reason: `patch-race-cleanup:${order.status}->${newStatus}`,
-          })
-          .then(() => undefined)
-          .catch(() => undefined);
+          });
+        } catch {
+          // best-effort release, ignore errors
+        }
       }
       return NextResponse.json(
         { error: "Статус заказа изменён другим запросом. Обновите данные и повторите действие." },

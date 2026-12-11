@@ -7,7 +7,7 @@
 
 -- ===== 1. Confectioner Geo =====
 CREATE TABLE IF NOT EXISTS public.confectioner_geo (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   confectioner_id UUID NOT NULL UNIQUE REFERENCES auth.users(id) ON DELETE CASCADE,
   -- Координаты (простые DECIMAL, без PostGIS)
   lat DECIMAL(10, 7),
@@ -31,7 +31,7 @@ CREATE INDEX idx_confectioner_geo_city ON public.confectioner_geo(city) WHERE is
 
 -- ===== 2. Ateliers (студии для мастер-классов) =====
 CREATE TABLE IF NOT EXISTS public.ateliers (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   confectioner_geo_id UUID NOT NULL REFERENCES public.confectioner_geo(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   description TEXT,
@@ -53,7 +53,7 @@ CREATE INDEX idx_ateliers_active ON public.ateliers(is_active) WHERE is_active =
 
 -- ===== 3. Tastings (дегустации) =====
 CREATE TABLE IF NOT EXISTS public.tastings (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   atelier_id UUID NOT NULL REFERENCES public.ateliers(id) ON DELETE CASCADE,
   date DATE NOT NULL,
   start_time TIME NOT NULL,
@@ -72,7 +72,7 @@ CREATE INDEX idx_tastings_date ON public.tastings(date) WHERE status = 'schedule
 
 -- ===== 4. Tasting Bookings =====
 CREATE TABLE IF NOT EXISTS public.tasting_bookings (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   tasting_id UUID NOT NULL REFERENCES public.tastings(id) ON DELETE CASCADE,
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   participants_count INTEGER DEFAULT 1,
@@ -87,7 +87,7 @@ CREATE INDEX idx_tasting_bookings_user ON public.tasting_bookings(user_id);
 
 -- ===== 5. Delivery Zones =====
 CREATE TABLE IF NOT EXISTS public.delivery_zones (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   confectioner_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   name TEXT NOT NULL, -- 'Центр Москвы' | 'СПб'
   cities TEXT[] DEFAULT '{}',

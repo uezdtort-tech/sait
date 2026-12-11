@@ -6,7 +6,7 @@
 
 -- ===== 1. Fillings (45 начинок с группами вкуса) =====
 CREATE TABLE IF NOT EXISTS public.fillings (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name TEXT NOT NULL,
   description TEXT,
   base_sponge TEXT NOT NULL DEFAULT 'classic', -- milk|chocolate|classic|caramel
@@ -28,7 +28,7 @@ CREATE INDEX idx_fillings_active ON public.fillings(is_active) WHERE is_active =
 
 -- ===== 2. Coatings & Decor =====
 CREATE TABLE IF NOT EXISTS public.coatings (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name TEXT NOT NULL,
   description TEXT,
   type TEXT NOT NULL DEFAULT 'cream', -- mastic|cream|ganache|mirror_glaze|velvet|chocolate
@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS public.coatings (
 );
 
 CREATE TABLE IF NOT EXISTS public.decor_items (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name TEXT NOT NULL,
   description TEXT,
   type TEXT NOT NULL DEFAULT 'edible', -- edible|tool|ingredient|packaging
@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS public.decor_items (
 
 -- ===== 3. Subscriptions =====
 CREATE TABLE IF NOT EXISTS public.subscriptions (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   type TEXT NOT NULL DEFAULT 'monthly', -- weekly|biweekly|monthly
   product_template JSONB, -- параметры торта для повторения
@@ -74,7 +74,7 @@ CREATE INDEX idx_subscriptions_active ON public.subscriptions(status) WHERE stat
 
 -- ===== 4. Gift Certificates =====
 CREATE TABLE IF NOT EXISTS public.gift_certificates (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   code TEXT UNIQUE NOT NULL,
   purchaser_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   recipient_email TEXT,
@@ -104,7 +104,7 @@ CREATE INDEX idx_gift_certs_purchaser ON public.gift_certificates(purchaser_id);
 
 -- ===== 5. Recipes (блог/рецепты) =====
 CREATE TABLE IF NOT EXISTS public.recipes (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   author_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   title TEXT NOT NULL,
   description TEXT,
@@ -144,7 +144,7 @@ CREATE INDEX idx_recipes_tags ON public.recipes USING GIN(tags);
 
 -- ===== 6. Recipe Acceptances (отметки о приготовлении) =====
 CREATE TABLE IF NOT EXISTS public.recipe_acceptances (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   recipe_id UUID NOT NULL REFERENCES public.recipes(id) ON DELETE CASCADE,
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   rating INTEGER CHECK (rating >= 1 AND rating <= 5),
@@ -158,7 +158,7 @@ CREATE INDEX idx_recipe_acceptances_recipe ON public.recipe_acceptances(recipe_i
 
 -- ===== 7. Lessons (мастер-классы) =====
 CREATE TABLE IF NOT EXISTS public.lessons (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   confectioner_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   atelier_id UUID REFERENCES public.ateliers(id) ON DELETE SET NULL,
   title TEXT NOT NULL,
@@ -187,7 +187,7 @@ CREATE INDEX idx_lessons_scheduled ON public.lessons(scheduled_at) WHERE status 
 
 -- ===== 8. Lesson Enrollments =====
 CREATE TABLE IF NOT EXISTS public.lesson_enrollments (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   lesson_id UUID NOT NULL REFERENCES public.lessons(id) ON DELETE CASCADE,
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   status TEXT DEFAULT 'pending', -- pending|confirmed|cancelled|completed
@@ -200,7 +200,7 @@ CREATE INDEX idx_lesson_enrollments_lesson ON public.lesson_enrollments(lesson_i
 
 -- ===== 9. Holiday Reminders =====
 CREATE TABLE IF NOT EXISTS public.holiday_reminders (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   type TEXT NOT NULL, -- birthday|anniversary|nameday|holiday|custom
@@ -216,7 +216,7 @@ CREATE INDEX idx_holiday_reminders_date ON public.holiday_reminders(date);
 
 -- ===== 10. Inventory Items (склад) =====
 CREATE TABLE IF NOT EXISTS public.inventory_items (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   owner_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   category TEXT, -- ingredients|packaging|equipment|tools
@@ -234,7 +234,7 @@ CREATE INDEX idx_inventory_owner ON public.inventory_items(owner_id);
 
 -- ===== 11. Stock Movements =====
 CREATE TABLE IF NOT EXISTS public.stock_movements (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   inventory_id UUID NOT NULL REFERENCES public.inventory_items(id) ON DELETE CASCADE,
   type TEXT NOT NULL, -- purchase|consumption|adjustment|writeoff
   quantity DECIMAL(10,2) NOT NULL,
@@ -246,7 +246,7 @@ CREATE INDEX idx_stock_movements_inventory ON public.stock_movements(inventory_i
 
 -- ===== 12. Loyalty Transactions =====
 CREATE TABLE IF NOT EXISTS public.loyalty_transactions (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   type TEXT NOT NULL, -- earn|redeem|expire|refund|adjust|welcome|birthday|referral
   amount INTEGER NOT NULL,
@@ -260,7 +260,7 @@ CREATE INDEX idx_loyalty_user ON public.loyalty_transactions(user_id);
 
 -- ===== 13. Gamification =====
 CREATE TABLE IF NOT EXISTS public.badges (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   code TEXT UNIQUE NOT NULL,
   name TEXT NOT NULL,
   description TEXT,
@@ -271,7 +271,7 @@ CREATE TABLE IF NOT EXISTS public.badges (
 );
 
 CREATE TABLE IF NOT EXISTS public.user_badges (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   badge_id UUID NOT NULL REFERENCES public.badges(id) ON DELETE CASCADE,
   awarded_at TIMESTAMPTZ DEFAULT NOW(),
@@ -279,7 +279,7 @@ CREATE TABLE IF NOT EXISTS public.user_badges (
 );
 
 CREATE TABLE IF NOT EXISTS public.challenges (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name TEXT NOT NULL,
   description TEXT,
   type TEXT, -- order_count|spend_amount|review_count|referral_count
@@ -292,7 +292,7 @@ CREATE TABLE IF NOT EXISTS public.challenges (
 );
 
 CREATE TABLE IF NOT EXISTS public.user_challenges (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   challenge_id UUID NOT NULL REFERENCES public.challenges(id) ON DELETE CASCADE,
   progress INTEGER DEFAULT 0,
@@ -304,7 +304,7 @@ CREATE TABLE IF NOT EXISTS public.user_challenges (
 
 -- ===== 14. Notifications =====
 CREATE TABLE IF NOT EXISTS public.notifications (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   type TEXT NOT NULL, -- order_created|order_status_changed|new_message|promotion|etc
   title TEXT NOT NULL,
@@ -321,7 +321,7 @@ CREATE INDEX idx_notifications_unread ON public.notifications(user_id, status) W
 
 -- ===== 15. Financial Audit Log =====
 CREATE TABLE IF NOT EXISTS public.financial_audit_log (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
   action TEXT NOT NULL, -- payout_request|refund_processed|tax_report|commission_change
   entity_type TEXT,
@@ -338,7 +338,7 @@ CREATE INDEX idx_audit_log_created ON public.financial_audit_log(created_at DESC
 
 -- ===== 16. Operator Escalations =====
 CREATE TABLE IF NOT EXISTS public.operator_escalations (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   ticket_id UUID NOT NULL REFERENCES public.support_tickets(id) ON DELETE CASCADE,
   operator_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   reason TEXT NOT NULL,
@@ -351,7 +351,7 @@ CREATE TABLE IF NOT EXISTS public.operator_escalations (
 
 -- ===== 17. Canned Responses =====
 CREATE TABLE IF NOT EXISTS public.canned_responses (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   title TEXT NOT NULL,
   body TEXT NOT NULL,
   category TEXT,
@@ -363,7 +363,7 @@ CREATE TABLE IF NOT EXISTS public.canned_responses (
 
 -- ===== 18. Moderation Rules =====
 CREATE TABLE IF NOT EXISTS public.moderation_rules (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   type TEXT NOT NULL, -- regex|keywords|url_pattern|email_pattern
   pattern TEXT NOT NULL,
   action TEXT NOT NULL DEFAULT 'flag', -- reject|flag|warn
@@ -374,7 +374,7 @@ CREATE TABLE IF NOT EXISTS public.moderation_rules (
 
 -- ===== 19. Organization Verification =====
 CREATE TABLE IF NOT EXISTS public.organization_verifications (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
   inn TEXT NOT NULL,
   ogrn TEXT,
@@ -391,7 +391,7 @@ CREATE TABLE IF NOT EXISTS public.organization_verifications (
 
 -- ===== 20. Maintenance Log =====
 CREATE TABLE IF NOT EXISTS public.maintenance_log (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   type TEXT NOT NULL, -- backup_full|backup_incremental|cleanup_logs|cleanup_sessions|cleanup_notifications|cleanup_carts|vacuum
   status TEXT DEFAULT 'queued', -- queued|running|success|failed|partial
   started_at TIMESTAMPTZ DEFAULT NOW(),
@@ -406,7 +406,7 @@ CREATE TABLE IF NOT EXISTS public.maintenance_log (
 
 -- ===== 21. Push Subscriptions =====
 CREATE TABLE IF NOT EXISTS public.push_subscriptions (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   endpoint TEXT NOT NULL,
   keys JSONB NOT NULL,

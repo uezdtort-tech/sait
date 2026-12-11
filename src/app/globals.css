@@ -1,5 +1,19 @@
-@import "tailwindcss";
+@import "tailwindcss" source("../../src");
 /* tw-animate-css removed — not compatible with Turbopack */
+/* source("../../src"): детекция утилит ограничена каталогом src/. Без этого
+   Tailwind сканирует ВСЁ дерево (supervisord.conf, package.json, agent-ctx/*.md,
+   scripts/, archive/) и генерирует из токенов вида [program:kong],
+   [rpcinterface:supervisor], [cron:escrow] пустые мусорные селекторы —
+   раздувание CSS-чанка и ~36 ошибок W3C CSS Validator. Реальные классы
+   живут только в src/** (вне src — лишь archive/mobile-app). */
+
+/* Лог-префиксы вида [prefix:name] в src (console.*, HTTP-методы) Tailwind
+   трактует как кандидатов и эммитит пустые селекторы .\[cron\:escrow\] и т.п.
+   (ошибки W3C CSS Validator). Исключаем явно — это не классы, а метки логов. */
+@source not inline("[cart:{GET,POST,PUT,PATCH,DELETE}]");
+@source not inline("[cron:{escrow,payment-reminders,org-recheck,sitemap-refresh,auto-approve}]");
+@source not inline("[email:confectioner]");
+@source not inline("[notify:{email,push,sms,telegram}]");
 
 @custom-variant dark (&:is(.dark *));
 

@@ -103,7 +103,7 @@
 -- 1. Таблица inventory_reservations
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.inventory_reservations (
-  id                    UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                    UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   -- Владелец склада (кондитер; паритет inventory_items.owner_id)
   owner_id              UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   -- Держатель — ровно один (ck_inventory_reservations_holder):

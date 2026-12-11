@@ -1,0 +1,17 @@
+services:
+  supabase-mcp-postgres:
+    build:
+      context: .
+      dockerfile: Dockerfile.mcp-postgres
+    container_name: conditera-supabase-mcp-postgres
+    restart: unless-stopped
+    environment:
+      - DATABASE_URL=postgresql://conditera:${PGPASSWORD}@conditera-db:5432/conditera
+    ports:
+      - "3111:3111"
+    networks:
+      - conditeraru_conditera-net
+
+networks:
+  conditeraru_conditera-net:
+    external: true

@@ -500,6 +500,8 @@ export function ReportUserButton({ targetUserId, targetName, targetRole }: {
             <div>
               <Label>Тип нарушения</Label>
               <select
+                id="report-type-select"
+                name="report-type"
                 value={type}
                 onChange={(e) => setType(e.target.value as ReportType)}
                 className="w-full h-10 rounded-md border border-border bg-card px-3 text-sm mt-1"

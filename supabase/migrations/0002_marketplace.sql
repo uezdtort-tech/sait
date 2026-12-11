@@ -19,7 +19,7 @@
 
 -- ===== 1. Product Categories =====
 CREATE TABLE IF NOT EXISTS public.product_categories (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   slug TEXT UNIQUE NOT NULL,
   name TEXT NOT NULL,
   icon TEXT,
@@ -39,7 +39,7 @@ CREATE INDEX idx_categories_parent ON public.product_categories(parent_id);
 
 -- ===== 2. Products =====
 CREATE TABLE IF NOT EXISTS public.products (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   confectioner_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   category_id UUID REFERENCES public.product_categories(id) ON DELETE SET NULL,
   slug TEXT UNIQUE NOT NULL,
@@ -88,7 +88,7 @@ CREATE INDEX IF NOT EXISTS idx_products_title_trgm ON public.products USING GIN(
 
 -- ===== 3. Product Images =====
 CREATE TABLE IF NOT EXISTS public.product_images (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   product_id UUID NOT NULL REFERENCES public.products(id) ON DELETE CASCADE,
   url TEXT NOT NULL,
   alt_text TEXT,
@@ -103,7 +103,7 @@ CREATE INDEX idx_product_images_primary ON public.product_images(product_id) WHE
 
 -- ===== 4. Product Attributes =====
 CREATE TABLE IF NOT EXISTS public.product_attributes (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   product_id UUID NOT NULL REFERENCES public.products(id) ON DELETE CASCADE,
   name TEXT NOT NULL, -- 'Вес', 'Размер', 'Вкус'
   value TEXT NOT NULL, -- '1 кг', 'Большой', 'Шоколад'
@@ -117,7 +117,7 @@ CREATE INDEX idx_product_attributes_product ON public.product_attributes(product
 
 -- ===== 5. Product Reviews =====
 CREATE TABLE IF NOT EXISTS public.product_reviews (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   product_id UUID NOT NULL REFERENCES public.products(id) ON DELETE CASCADE,
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   rating INTEGER NOT NULL CHECK (rating >= 1 AND rating <= 5),
@@ -143,7 +143,7 @@ CREATE INDEX idx_reviews_status ON public.product_reviews(status) WHERE status =
 
 -- ===== 6. Product Favorites (Wishlist) =====
 CREATE TABLE IF NOT EXISTS public.product_favorites (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   product_id UUID NOT NULL REFERENCES public.products(id) ON DELETE CASCADE,
   created_at TIMESTAMPTZ DEFAULT NOW(),
@@ -157,7 +157,7 @@ CREATE INDEX idx_favorites_product ON public.product_favorites(product_id);
 -- ===== 7. Cart Items =====
 -- ВАЖНО: cart может быть анонимной (через session_id) или привязанной к user
 CREATE TABLE IF NOT EXISTS public.cart_items (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE, -- может быть null для анонимов
   session_id TEXT, -- для анонимных корзин (cookie)
   product_id UUID NOT NULL REFERENCES public.products(id) ON DELETE CASCADE,
@@ -177,7 +177,7 @@ CREATE INDEX idx_cart_product ON public.cart_items(product_id);
 
 -- ===== 8. Orders =====
 CREATE TABLE IF NOT EXISTS public.orders (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   number TEXT UNIQUE NOT NULL, -- 'ORD-2026-0001'
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE RESTRICT,
   confectioner_id UUID REFERENCES auth.users(id) ON DELETE RESTRICT,
@@ -222,7 +222,7 @@ CREATE INDEX idx_orders_created ON public.orders(created_at DESC);
 
 -- ===== 9. Order Items =====
 CREATE TABLE IF NOT EXISTS public.order_items (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   order_id UUID NOT NULL REFERENCES public.orders(id) ON DELETE CASCADE,
   product_id UUID REFERENCES public.products(id) ON DELETE SET NULL,
   -- Snapshot данных товара на момент заказа
@@ -251,7 +251,7 @@ DO $$ BEGIN
 END $$;
 
 CREATE TABLE IF NOT EXISTS public.payments (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   order_id UUID NOT NULL REFERENCES public.orders(id) ON DELETE CASCADE,
   -- Yookassa
   yookassa_payment_id TEXT UNIQUE,
@@ -282,7 +282,7 @@ CREATE INDEX idx_payments_yookassa_id ON public.payments(yookassa_payment_id);
 
 -- ===== 11. Deliveries =====
 CREATE TABLE IF NOT EXISTS public.deliveries (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   order_id UUID NOT NULL REFERENCES public.orders(id) ON DELETE CASCADE,
   courier_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
   -- Статус

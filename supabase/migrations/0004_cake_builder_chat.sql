@@ -20,7 +20,7 @@
 
 -- ===== 1. Cake Builder Options =====
 CREATE TABLE IF NOT EXISTS public.cake_builder_options (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   category TEXT NOT NULL, -- 'base' | 'filling' | 'coating' | 'decoration' | 'dietary' | 'event_type'
   key TEXT NOT NULL, -- 'vanilla' | 'chocolate' | 'mascarpone' | ...
   name TEXT NOT NULL, -- 'Ванильный бисквит'
@@ -41,7 +41,7 @@ CREATE INDEX idx_cake_options_active ON public.cake_builder_options(category) WH
 
 -- ===== 2. Cake Builder Drafts (черновики) =====
 CREATE TABLE IF NOT EXISTS public.cake_builder_drafts (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   -- Все 8 шагов конструктора
   event_type TEXT, -- 'wedding' | 'birthday' | 'corporate' | ...
@@ -71,7 +71,7 @@ CREATE INDEX idx_drafts_updated ON public.cake_builder_drafts(updated_at DESC);
 
 -- ===== 3. Inquiries (запросы) =====
 CREATE TABLE IF NOT EXISTS public.inquiries (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   -- Snapshot проекта торта
   event_type TEXT,
@@ -107,7 +107,7 @@ CREATE INDEX idx_inquiries_expires ON public.inquiries(expires_at) WHERE status 
 
 -- ===== 4. Negotiations (переговоры) =====
 CREATE TABLE IF NOT EXISTS public.negotiations (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   inquiry_id UUID NOT NULL REFERENCES public.inquiries(id) ON DELETE CASCADE,
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   confectioner_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
@@ -142,7 +142,7 @@ CREATE INDEX idx_negotiations_status ON public.negotiations(status);
 
 -- ===== 5. Negotiation Revisions (история предложений) =====
 CREATE TABLE IF NOT EXISTS public.negotiation_revisions (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   negotiation_id UUID NOT NULL REFERENCES public.negotiations(id) ON DELETE CASCADE,
   -- Snapshot предложения на момент изменения
   quoted_price INTEGER,
@@ -163,7 +163,7 @@ CREATE INDEX idx_revisions_negotiation ON public.negotiation_revisions(negotiati
 
 -- ===== 6. Negotiation Messages (realtime) =====
 CREATE TABLE IF NOT EXISTS public.negotiation_messages (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   negotiation_id UUID NOT NULL REFERENCES public.negotiations(id) ON DELETE CASCADE,
   sender_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   text TEXT NOT NULL,
@@ -180,7 +180,7 @@ CREATE INDEX idx_neg_messages_created ON public.negotiation_messages(created_at 
 
 -- ===== 7. Chat Channels =====
 CREATE TABLE IF NOT EXISTS public.chat_channels (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   type TEXT NOT NULL DEFAULT 'direct', -- 'direct' | 'group' | 'support' | 'negotiation'
   name TEXT, -- для group channels
   -- Связь с другими сущностями
@@ -203,7 +203,7 @@ CREATE INDEX idx_channels_last_message ON public.chat_channels(last_message_at D
 
 -- ===== 8. Chat Channel Members =====
 CREATE TABLE IF NOT EXISTS public.chat_channel_members (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   channel_id UUID NOT NULL REFERENCES public.chat_channels(id) ON DELETE CASCADE,
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   role TEXT DEFAULT 'member', -- 'admin' | 'member' | 'viewer'
@@ -223,7 +223,7 @@ CREATE INDEX idx_channel_members_user ON public.chat_channel_members(user_id);
 
 -- ===== 9. Chat Messages =====
 CREATE TABLE IF NOT EXISTS public.chat_messages (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   channel_id UUID NOT NULL REFERENCES public.chat_channels(id) ON DELETE CASCADE,
   sender_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   -- Содержание
@@ -264,7 +264,7 @@ END $$;
 
 -- ===== 10. Chat Message Reads (для unread count) =====
 CREATE TABLE IF NOT EXISTS public.chat_message_reads (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   message_id UUID NOT NULL REFERENCES public.chat_messages(id) ON DELETE CASCADE,
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   read_at TIMESTAMPTZ DEFAULT NOW(),
@@ -279,7 +279,7 @@ CREATE INDEX idx_message_reads_user ON public.chat_message_reads(user_id);
 -- ВАЖНО: эта таблица НЕ хранится долго — записи удаляются через 3 секунды
 -- через trigger. Realtime broadcast events используются как альтернатива.
 CREATE TABLE IF NOT EXISTS public.chat_typing (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   channel_id UUID NOT NULL REFERENCES public.chat_channels(id) ON DELETE CASCADE,
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   created_at TIMESTAMPTZ DEFAULT NOW(),

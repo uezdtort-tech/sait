@@ -51,6 +51,9 @@ function validateWorkflow(file, raw) {
   if (typeof wf.name !== 'string' || wf.name.trim() === '') {
     errors.push(`${file}: поле "name" отсутствует или пустое`);
   }
+  if (typeof wf.id !== 'string' || wf.id.trim() === '') {
+    errors.push(`${file}: отсутствует стабильный id workflow (обязателен для импорта/синхронизации)`);
+  }
   if (!Array.isArray(wf.nodes)) {
     errors.push(`${file}: поле "nodes" отсутствует или не массив`);
   }
@@ -176,6 +179,7 @@ try {
 console.log(`Валидация n8n-воркфлоу: ${WORKFLOWS_DIR} (${files.length} файл(ов))\n`);
 
 let failed = 0;
+const workflowIds = new Map();
 for (const file of files) {
   let raw;
   try {
@@ -187,6 +191,16 @@ for (const file of files) {
     continue;
   }
   const errors = validateWorkflow(file, raw);
+  try {
+    const id = JSON.parse(raw).id;
+    if (typeof id === 'string' && id.trim() !== '') {
+      const previous = workflowIds.get(id);
+      if (previous) errors.push(`${file}: id workflow повторяется с ${previous}`);
+      else workflowIds.set(id, file);
+    }
+  } catch {
+    // validateWorkflow reports the JSON syntax error.
+  }
   if (errors.length === 0) {
     console.log(`OK   ${file}`);
   } else {

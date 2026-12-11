@@ -202,6 +202,8 @@ function AICakeFinderDialog({
         {/* Input */}
         <div className="p-3 border-t flex gap-2">
           <input
+            id="ai-cake-finder-input"
+            name="ai-cake-finder-input"
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {

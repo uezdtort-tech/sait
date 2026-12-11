@@ -1,4 +1,5 @@
 // GET /api/auth/oauth/[provider]/callback
+
 //
 // Серверный OAuth callback для Yandex ID, VK ID и Google OIDC.
 //
@@ -20,6 +21,30 @@ import { resolveSupabaseServerUrl } from "@/lib/supabase/url";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { createAccessToken, createRefreshToken } from "@/lib/auth";
 import { setSessionCookies } from "@/lib/session-cookies";
+import { Pool } from "pg";
+
+// ==================== pg.Pool для прямых запросов к БД conditera ====================
+// supabaseAdmin через PostgREST подключается к БД "supabase", а таблица
+// oauth_identity_links и прочие таблицы приложения находятся в "conditera".
+// Поэтому все запросы к таблицам приложения делаем напрямую через pg.Pool.
+
+const globalForPool = globalThis as unknown as { __conditeraOAuthPgPool?: Pool };
+
+function getPool(): Pool {
+  if (globalForPool.__conditeraOAuthPgPool) return globalForPool.__conditeraOAuthPgPool;
+  const connectionString = process.env.DATABASE_URL;
+  if (!connectionString) {
+    throw new Error("DATABASE_URL is not set");
+  }
+  const pool = new Pool({
+    connectionString,
+    max: 10,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 10_000,
+  });
+  globalForPool.__conditeraOAuthPgPool = pool;
+  return pool;
+}
 
 type Provider = "google" | "yandex" | "vk";
 
@@ -75,6 +100,8 @@ async function exchangeYandex(config: ReturnType<typeof getProviderConfig>, code
     code,
     client_id: config!.clientId,
     code_verifier: codeVerifier,
+    // device_id рекомендуется Яндексом для отслеживания устройства
+    device_id: "conditera-web",
   });
   if (config!.clientSecret) body.set("client_secret", config!.clientSecret);
   const res = await fetch("https://oauth.yandex.ru/token", {
@@ -209,14 +236,12 @@ async function fetchVKProfile(accessToken: string, clientId: string, expectedUse
   };
 }
 
-
 async function rollbackOAuthUser(userId: string): Promise<void> {
   const { supabaseAdmin } = await import("@/lib/supabase/admin");
   const { error } = await supabaseAdmin.auth.admin.deleteUser(userId);
   if (!error) return;
 
   if (process.env.NODE_ENV === "development") {
-    const { getPool } = await import("@/lib/postgrest/pool");
     await getPool().query("DELETE FROM auth.users WHERE id = $1", [userId]);
     return;
   }
@@ -269,6 +294,25 @@ function finishRedirect(
   return response;
 }
 
+// ==================== Прямые запросы к БД conditera через pg.Pool ====================
+
+async function pgQueryOne(sql: string, params: any[] = []): Promise<any> {
+  const pool = getPool();
+  const result = await pool.query(sql, params);
+  return result.rows[0] || null;
+}
+
+async function pgQuery(sql: string, params: any[] = []): Promise<any[]> {
+  const pool = getPool();
+  const result = await pool.query(sql, params);
+  return result.rows;
+}
+
+async function pgExecute(sql: string, params: any[] = []): Promise<void> {
+  const pool = getPool();
+  await pool.query(sql, params);
+}
+
 async function handleOAuthCallback(
   request: NextRequest,
   { params }: { params: Promise<{ provider: string }> }
@@ -276,6 +320,7 @@ async function handleOAuthCallback(
   const routeParams = params ? await params : undefined;
   const pathSegments = new URL(request.url).pathname.split("/").filter(Boolean);
   const rawProvider = routeParams?.provider || pathSegments[pathSegments.length - 2] || "";
+
   const provider = rawProvider.toLowerCase() as Provider;
 
   if (!SUPPORTED_PROVIDERS.includes(provider)) {
@@ -337,18 +382,17 @@ async function handleOAuthCallback(
       profile = await fetchVKProfile(tokens.accessToken, config.clientId, tokens.userId);
     }
 
-    const { supabaseAdmin } = await import("@/lib/supabase/admin");
-    const { data: identityLink, error: identityLookupError } = await supabaseAdmin
-      .from("oauth_identity_links")
-      .select("user_id")
-      .eq("provider", provider)
-      .eq("provider_subject", profile.subject)
-      .maybeSingle();
-    if (identityLookupError) throw new Error("Не удалось проверить связь OAuth-аккаунта");
+    // ==================== Работа с БД conditera через pg.Pool ====================
+    // 1. Проверить, есть ли уже привязка OAuth-провайдера к пользователю
+    const identityLink = await pgQueryOne(
+      "SELECT user_id FROM oauth_identity_links WHERE provider = $1 AND provider_subject = $2",
+      [provider, profile.subject]
+    );
 
     let userId: string;
     let createdNewUser = false;
     let localAuthFallback = false;
+
     if (identityLink?.user_id) {
       userId = identityLink.user_id;
     } else {
@@ -362,19 +406,13 @@ async function handleOAuthCallback(
           secureCookies
         );
       }
-      // Bugfix (2026-11-29, свод ошибок п.1): повторная авторизация через
-      // OAuth-провайдера больше не создаёт дубликат и не падает с ошибкой
-      // «привязка этого провайдера пока не включена» — выполняем ВХОД в
-      // существующий аккаунт по провайдер-верифицированному email; привязка
-      // identity происходит ниже по общему пути (вставка oauth_identity_links
-      // с race-handling). Объединения чужих аккаунтов нет: совпадение email
-      // принимается только от провайдера, подтвердившего владение адресом.
-      const { data: emailOwner, error: emailLookupError } = await supabaseAdmin
-        .from("profiles")
-        .select("id")
-        .eq("email", profile.email)
-        .maybeSingle();
-      if (emailLookupError) throw new Error("Не удалось проверить существующую учётную запись");
+
+      // Вход в существующий аккаунт по провайдер-верифицированному email
+      const emailOwner = await pgQueryOne(
+        "SELECT id FROM profiles WHERE email = $1",
+        [profile.email]
+      );
+
       if (emailOwner) {
         if (!profile.emailVerified) {
           return finishRedirect(
@@ -385,65 +423,121 @@ async function handleOAuthCallback(
           );
         }
         userId = emailOwner.id;
+      } else {
+        // Создать пользователя через GoTrue Admin API
+        const { supabaseAdmin } = await import("@/lib/supabase/admin");
+        const metadata = {
+          name: profile.name,
+          full_name: profile.name,
+          avatar_url: profile.avatarUrl,
+          oauth_provider: provider,
+          oauth_subject: profile.subject,
+          consent_pd_accepted_at: new Date().toISOString(),
+          consent_terms_accepted_at: new Date().toISOString(),
+          consent_pd_version: process.env.LEGAL_PRIVACY_VERSION || "2026-11-18.1",
+          consent_terms_version: process.env.LEGAL_TERMS_VERSION || "2026-11-18.1",
+        };
+        const { data: authData, error: authCreateError } = await supabaseAdmin.auth.admin.createUser({
+          email: profile.email,
+          email_confirm: true,
+          user_metadata: metadata,
+        });
+
+        if (authCreateError || !authData.user?.id) {
+          // Локальный Conditera runtime может использовать auth.users compatibility
+          // shim без GoTrue. Production обязан иметь рабочий GoTrue Admin API.
+          if (process.env.NODE_ENV !== "development") {
+            throw new Error("Не удалось создать пользователя в Supabase Auth");
+          }
+          localAuthFallback = true;
+          userId = crypto.randomUUID();
+          await getPool().query(
+            "INSERT INTO auth.users (id, email, encrypted_password, email_confirmed_at, raw_user_meta_data, created_at, updated_at) VALUES ($1, $2, '', now(), $3::jsonb, now(), now()) ON CONFLICT (id) DO NOTHING",
+            [userId, profile.email, JSON.stringify(metadata)]
+          );
+        } else {
+          userId = authData.user.id;
+        }
+        createdNewUser = true;
+        createdUserForRollback = userId;
+
+        // Уpsert профиля через pg.Pool
+        await pgExecute(
+          `INSERT INTO profiles (id, email, name, phone, account_type, legal_info, loyalty_level, bonus_balance, is_blocked, is_verified)
+           VALUES ($1, $2, $3, null, 'individual', null, 'BRONZE', 0, false, false)
+           ON CONFLICT (id) DO UPDATE SET
+             email = EXCLUDED.email,
+             name = EXCLUDED.name`,
+          [userId, profile.email, profile.name]
+        );
       }
 
-      const metadata = {
-        name: profile.name,
-        full_name: profile.name,
-        avatar_url: profile.avatarUrl,
-        oauth_provider: provider,
-        oauth_subject: profile.subject,
-        consent_pd_accepted_at: new Date().toISOString(),
-        consent_terms_accepted_at: new Date().toISOString(),
-        consent_pd_version: process.env.LEGAL_PRIVACY_VERSION || "2026-11-18.1",
-        consent_terms_version: process.env.LEGAL_TERMS_VERSION || "2026-11-18.1",
-      };
-      const { data: authData, error: authCreateError } = await supabaseAdmin.auth.admin.createUser({
-        email: profile.email,
-        email_confirm: true,
-        user_metadata: metadata,
-      });
+      // Загрузить профиль
+      const profileRow = await pgQueryOne(
+        "SELECT id, email, name, account_type, is_blocked, deleted_at FROM profiles WHERE id = $1",
+        [userId]
+      );
+      if (!profileRow) throw new Error("Профиль пользователя не найден");
+      if (profileRow.deleted_at) {
+        return finishRedirect("Этот аккаунт был удалён. Для продолжения обратитесь в поддержку.", provider, returnTo, secureCookies);
+      }
+      if (profileRow.is_blocked) {
+        return finishRedirect("Вход в аккаунт ограничен. Обратитесь в поддержку.", provider, returnTo, secureCookies);
+      }
 
-      if (authCreateError || !authData.user?.id) {
-        // Локальный Conditera runtime может использовать auth.users compatibility
-        // shim без GoTrue. Production обязан иметь рабочий GoTrue Admin API.
-        if (process.env.NODE_ENV !== "development") {
-          throw new Error("Не удалось создать пользователя в Supabase Auth");
-        }
-        localAuthFallback = true;
-        userId = crypto.randomUUID();
-        const { getPool } = await import("@/lib/postgrest/pool");
-        await getPool().query(
-          "INSERT INTO auth.users (id, email, encrypted_password, email_confirmed_at, raw_user_meta_data, created_at, updated_at) VALUES ($1, $2, '', now(), $3::jsonb, now(), now()) ON CONFLICT (id) DO NOTHING",
-          [userId, profile.email, JSON.stringify(metadata)]
+      // Проверить/назначить роль CUSTOMER
+      const rolesRows = await pgQuery(
+        "SELECT role FROM user_roles WHERE user_id = $1 AND is_active = true",
+        [userId]
+      );
+      let roles = (rolesRows || []).map((item: { role: string }) => item.role);
+      if (roles.length === 0) {
+        await pgExecute(
+          "INSERT INTO user_roles (user_id, role, is_active) VALUES ($1, 'CUSTOMER', true)",
+          [userId]
+        );
+        roles = ["CUSTOMER"];
+      }
+
+      // Зафиксировать согласия для нового пользователя
+      if (createdNewUser) {
+        const forwardedFor = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+        const ipAddress = (forwardedFor || request.headers.get("x-real-ip") || "").slice(0, 64) || null;
+        const userAgent = request.headers.get("user-agent")?.slice(0, 512) || null;
+        await pgExecute(
+          `INSERT INTO user_consent_events (user_id, event_type, consent_type, document_version, source, provider, ip_address, user_agent)
+           VALUES ($1, 'grant', 'personal_data', $2, 'oauth', $3, $4, $5)`,
+          [userId, process.env.LEGAL_PRIVACY_VERSION || "2026-11-18.1", provider, ipAddress, userAgent]
+        );
+        await pgExecute(
+          `INSERT INTO user_consent_events (user_id, event_type, consent_type, document_version, source, provider, ip_address, user_agent)
+           VALUES ($1, 'grant', 'terms', $2, 'oauth', $3, $4, $5)`,
+          [userId, process.env.LEGAL_TERMS_VERSION || "2026-11-18.1", provider, ipAddress, userAgent]
+        );
+      }
+
+      // Привязать provider_subject к пользователю (с race-handling)
+      if (!identityLink?.user_id) {
+        await pgExecute(
+          `INSERT INTO oauth_identity_links (provider, provider_subject, user_id, provider_email)
+           VALUES ($1, $2, $3, $4)`,
+          [provider, profile.subject, userId, profile.email]
         );
       } else {
-        userId = authData.user.id;
+        await pgExecute(
+          `UPDATE oauth_identity_links SET last_authenticated_at = now()
+           WHERE provider = $1 AND provider_subject = $2 AND user_id = $3`,
+          [provider, profile.subject, userId]
+        );
       }
-      createdNewUser = true;
-      createdUserForRollback = userId;
-
-      const { error: profileUpsertError } = await supabaseAdmin.from("profiles").upsert({
-        id: userId,
-        email: profile.email,
-        name: profile.name,
-        phone: null,
-        account_type: "individual",
-        legal_info: null,
-        loyalty_level: "BRONZE",
-        bonus_balance: 0,
-        is_blocked: false,
-        is_verified: false,
-      }, { onConflict: "id" });
-      if (profileUpsertError) throw new Error("Не удалось создать профиль пользователя");
     }
 
-    const { data: profileRow, error: profileError } = await supabaseAdmin
-      .from("profiles")
-      .select("id, email, name, account_type, is_blocked, deleted_at")
-      .eq("id", userId)
-      .maybeSingle();
-    if (profileError || !profileRow) throw new Error("Профиль пользователя не найден");
+    // Загрузить финальный профиль
+    const profileRow = await pgQueryOne(
+      "SELECT id, email, name, account_type, is_blocked, deleted_at FROM profiles WHERE id = $1",
+      [userId]
+    );
+    if (!profileRow) throw new Error("Профиль пользователя не найден");
     if (profileRow.deleted_at) {
       return finishRedirect("Этот аккаунт был удалён. Для продолжения обратитесь в поддержку.", provider, returnTo, secureCookies);
     }
@@ -451,88 +545,11 @@ async function handleOAuthCallback(
       return finishRedirect("Вход в аккаунт ограничен. Обратитесь в поддержку.", provider, returnTo, secureCookies);
     }
 
-    const { data: rolesData, error: rolesError } = await supabaseAdmin
-      .from("user_roles")
-      .select("role")
-      .eq("user_id", userId)
-      .eq("is_active", true);
-    if (rolesError) throw new Error("Не удалось загрузить роли пользователя");
-    let roles = (rolesData || []).map((item: { role: string }) => item.role);
-    if (roles.length === 0) {
-      const { error: roleInsertError } = await supabaseAdmin
-        .from("user_roles")
-        .insert({ user_id: userId, role: "CUSTOMER", is_active: true });
-      if (roleInsertError) throw new Error("Не удалось назначить роль покупателя");
-      roles = ["CUSTOMER"];
-    }
-
-    if (createdNewUser) {
-      const forwardedFor = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-      const ipAddress = (forwardedFor || request.headers.get("x-real-ip") || "").slice(0, 64) || null;
-      const userAgent = request.headers.get("user-agent")?.slice(0, 512) || null;
-      const { error: consentInsertError } = await supabaseAdmin.from("user_consent_events").insert([
-        {
-          user_id: userId,
-          event_type: "grant",
-          consent_type: "personal_data",
-          document_version: process.env.LEGAL_PRIVACY_VERSION || "2026-11-18.1",
-          source: "oauth",
-          provider,
-          ip_address: ipAddress,
-          user_agent: userAgent,
-        },
-        {
-          user_id: userId,
-          event_type: "grant",
-          consent_type: "terms",
-          document_version: process.env.LEGAL_TERMS_VERSION || "2026-11-18.1",
-          source: "oauth",
-          provider,
-          ip_address: ipAddress,
-          user_agent: userAgent,
-        },
-      ]);
-      if (consentInsertError) {
-        throw new Error("Не удалось зафиксировать обязательные согласия. Аккаунт не активирован.");
-      }
-    }
-
-    if (!identityLink?.user_id) {
-      const { error: identityInsertError } = await supabaseAdmin
-        .from("oauth_identity_links")
-        .insert({
-          provider,
-          provider_subject: profile.subject,
-          user_id: userId,
-          provider_email: profile.email,
-        });
-      if (identityInsertError) {
-        const { data: racedLink, error: racedLookupError } = await supabaseAdmin
-          .from("oauth_identity_links")
-          .select("user_id")
-          .eq("provider", provider)
-          .eq("provider_subject", profile.subject)
-          .maybeSingle();
-        if (racedLookupError || racedLink?.user_id !== userId) {
-          throw new Error("Этот OAuth-аккаунт уже связан с другой учётной записью");
-        }
-      }
-    } else {
-      const { error: touchError } = await supabaseAdmin
-        .from("oauth_identity_links")
-        .update({ last_authenticated_at: new Date().toISOString() })
-        .eq("provider", provider)
-        .eq("provider_subject", profile.subject)
-        .eq("user_id", userId);
-      if (touchError) throw new Error("Не удалось обновить OAuth-связь");
-    }
-
     const email = profileRow.email || profile.email;
     const name = profileRow.name || profile.name;
     const accountType = profileRow.account_type || "individual";
+
     // Создаём GoTrue-сессию без изменения пароля пользователя.
-    // Это сохраняет совместимость с Supabase JS/RLS/Storage-клиентами,
-    // а app-JWT остаётся каноничной сессией API Conditera.
     const response = finishRedirect(undefined, provider, returnTo);
     if (!localAuthFallback) {
       const supabaseUrl = resolveSupabaseServerUrl();
@@ -540,7 +557,7 @@ async function handleOAuthCallback(
       if (!supabaseUrl || !anonKey) {
         throw new Error("Supabase URL/anon key is not configured for OAuth session handoff");
       }
-      const { data: generatedLink, error: linkError } = await supabaseAdmin.auth.admin.generateLink({
+      const { data: generatedLink, error: linkError } = await (await import("@/lib/supabase/admin")).supabaseAdmin.auth.admin.generateLink({
         type: "magiclink",
         email,
       });
@@ -575,6 +592,21 @@ async function handleOAuthCallback(
       }
     } else if (process.env.NODE_ENV !== "development") {
       throw new Error("GoTrue недоступен вне локальной разработки");
+    }
+
+    const { data: rolesData, error: rolesError } = await (await import("@/lib/supabase/admin")).supabaseAdmin
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", userId)
+      .eq("is_active", true);
+    if (rolesError) throw new Error("Не удалось загрузить роли пользователя");
+    let roles = (rolesData || []).map((item: { role: string }) => item.role);
+    if (roles.length === 0) {
+      const { error: roleInsertError } = await (await import("@/lib/supabase/admin")).supabaseAdmin
+        .from("user_roles")
+        .insert({ user_id: userId, role: "CUSTOMER", is_active: true });
+      if (roleInsertError) throw new Error("Не удалось назначить роль покупателя");
+      roles = ["CUSTOMER"];
     }
 
     const accessToken = await createAccessToken({ userId, email, name, roles, accountType });

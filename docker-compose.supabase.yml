@@ -3,26 +3,15 @@
 # ====================================================================
 # Запуск: docker-compose -f docker-compose.supabase.yml up -d
 #
-# Включает 10 сервисов Supabase (mini-stack):
-#   - supabase-db (PostgreSQL 15 с расширениями: pgsodium, pg_cron, pg_trgm)
-#   - supabase-kong (API gateway на :8000)
-#   - supabase-auth (GoTrue — auth сервис)
-#   - supabase-rest (PostgREST — auto REST API)
-#   - supabase-realtime (WebSocket подписки)
-#   - supabase-storage (S3-совместимое хранилище)
-#   - supabase-imgproxy (обработка изображений)
-#   - supabase-studio (web UI на :3000 → конфликтует с Next.js!)
-#   - supabase-meta (postgres-meta)
-#   - supabase-analytics (Logflare)
+# Включает стек Supabase: Postgres, Kong, Auth, REST, Realtime, Storage,
+# Edge Runtime, Supavisor, Studio, postgres-meta, imgproxy, Logflare и Vector.
 #
 # ПОРТЫ (изменены чтобы не конфликтовать с Next.js на :3000):
 #   - 8000: Kong (главный API gateway для web)
-#   - 8100: Supabase Studio (web UI, опционально)
+#   - 8100: Supabase Studio (только localhost; админка)
 #
 # Минимальные требования: 4 GB RAM, 20 GB SSD
 # ====================================================================
-
-version: "3.8"
 
 x-logging: &default-logging
   driver: "json-file"
@@ -85,10 +74,10 @@ services:
       resources:
         limits:
           cpus: '1.0'
-          memory: 1G
+          memory: 4G
         reservations:
           cpus: '0.25'
-          memory: 256M
+          memory: 1G
     logging: *default-logging
     networks:
       - conditera-net
@@ -101,7 +90,7 @@ services:
     restart: unless-stopped
     environment:
       KONG_DATABASE: "off"
-      KONG_DECLARATIVE_CONFIG: /var/lib/kong/kong.yml
+      KONG_DECLARATIVE_CONFIG: /tmp/kong.yml
       KONG_DNS_ORDER: LAST
       # rate-limiting ОБЯЗАТЕЛЕН: используется в supabase/kong.yml (сервис auth-v1).
       # KONG_PLUGINS полностью ЗАМЕНЯЕТ bundled-список — если плагина нет в списке,
@@ -137,7 +126,8 @@ services:
     volumes:
       # Монтируем КАК ШАБЛОН: финальный kong.yml генерируется в command ниже
       # (в репозитории файл содержит ${ANON_KEY}/${SERVICE_ROLE_KEY} плейсхолдеры)
-      - ./supabase/kong.yml:/var/lib/kong/kong.yml.template:ro
+      - ./supabase/kong.yml:/tmp/kong.yml.template:ro
+      - kong_config:/var/lib/kong
     command:
       - /bin/sh
       - -c
@@ -151,10 +141,22 @@ services:
         sed \
           -e 's|$${ANON_KEY}|'"$$ANON_KEY"'|g' \
           -e 's|$${SERVICE_ROLE_KEY}|'"$$SERVICE_ROLE_KEY"'|g' \
-          /var/lib/kong/kong.yml.template > /var/lib/kong/kong.yml
+          /tmp/kong.yml.template > /tmp/kong.yml
         exec /docker-entrypoint.sh kong docker-start
     depends_on:
       supabase-db:
+        condition: service_healthy
+      supabase-auth:
+        condition: service_healthy
+      supabase-rest:
+        condition: service_started
+      supabase-realtime:
+        condition: service_healthy
+      supabase-storage:
+        condition: service_healthy
+      supabase-meta:
+        condition: service_started
+      supabase-edge-functions:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "kong", "health"]
@@ -166,7 +168,7 @@ services:
       resources:
         limits:
           cpus: '0.3'
-          memory: 256M
+          memory: 1G
         reservations:
           cpus: '0.1'
           memory: 64M
@@ -241,7 +243,7 @@ services:
       resources:
         limits:
           cpus: '0.3'
-          memory: 256M
+          memory: 1G
         reservations:
           cpus: '0.1'
           memory: 64M
@@ -252,7 +254,6 @@ services:
   # ===== PostgREST (auto REST API из PostgreSQL) =====
   supabase-rest:
     image: postgrest/postgrest:v12.2.0
-    container_name: conditera-supabase-rest
     restart: unless-stopped
     environment:
       PGRST_DB_URI: postgres://supabase:${POSTGRES_PASSWORD}@supabase-db:5432/supabase
@@ -310,7 +311,7 @@ services:
       resources:
         limits:
           cpus: '0.5'
-          memory: 256M
+          memory: 1G
         reservations:
           cpus: '0.1'
           memory: 64M
@@ -359,7 +360,7 @@ services:
       resources:
         limits:
           cpus: '0.3'
-          memory: 256M
+          memory: 1G
         reservations:
           cpus: '0.1'
           memory: 64M
@@ -412,7 +413,7 @@ services:
       IMGPROXY_USE_ETAG: "true"
       IMGPROXY_ENABLE_WEBP_DETECTION: "true"
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:5001/health || exit 1"]
+      test: ["CMD", "imgproxy", "health"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -457,12 +458,54 @@ services:
     networks:
       - conditera-net
 
+  # ===== Edge Runtime (Supabase Edge Functions) =====
+  supabase-edge-functions:
+    image: supabase/edge-runtime:v1.79.2
+    container_name: conditera-supabase-edge-functions
+    restart: unless-stopped
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET required}
+      SUPABASE_URL: http://supabase-kong:8000
+      SUPABASE_PUBLIC_URL: ${API_EXTERNAL_URL:-http://localhost:8000}
+      SUPABASE_ANON_KEY: ${ANON_KEY:?ANON_KEY required}
+      SUPABASE_SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY:?SERVICE_ROLE_KEY required}
+      SUPABASE_DB_URL: postgresql://supabase:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}@supabase-db:5432/supabase
+      VERIFY_JWT: "true"
+    command:
+      - start
+      - --main-service
+      - /home/deno/functions/main
+    volumes:
+      - ./supabase/functions:/home/deno/functions:ro
+      - supabase_deno_cache:/root/.cache/deno
+    expose:
+      - "9000"
+    depends_on:
+      supabase-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "timeout 1 bash -c '</dev/tcp/127.0.0.1/9000'"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 2G
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+    logging: *default-logging
+    networks:
+      - conditera-net
+
   # ===== Supabase Studio (web UI — админка для БД/Auth/Storage) =====
   # ВАЖНО: порт 8100 (не 3000 — конфликтует с Next.js)
   supabase-studio:
     image: supabase/studio:2026.11.02-sha-a05e7ec
     container_name: conditera-supabase-studio
-    profiles: ["studio"]
     restart: unless-stopped
     environment:
       STUDIO_PG_META_URL: http://supabase-meta:8080
@@ -481,7 +524,7 @@ services:
       NEXT_PUBLIC_LOCALE: ru
       STUDIO_DEFAULT_PROJECT: "Conditera Production"
     ports:
-      - "8100:3000"  # Studio web UI → http://localhost:8100
+      - "127.0.0.1:8100:3000"  # Studio web UI (не публикуем админку наружу)
     depends_on:
       supabase-db:
         condition: service_healthy
@@ -497,7 +540,7 @@ services:
       resources:
         limits:
           cpus: '0.3'
-          memory: 256M
+          memory: 1G
         reservations:
           cpus: '0.1'
           memory: 64M
@@ -570,7 +613,7 @@ services:
       supabase-analytics:
         condition: service_started
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:9001/health || exit 1"]
+      test: ["CMD", "vector", "validate", "/etc/vector/vector.yaml"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -587,10 +630,68 @@ services:
     networks:
       - conditera-net
 
+  # ===== Supavisor (Supabase Postgres connection pooler) =====
+  supabase-pooler:
+    image: supabase/supavisor:2.10.2
+    container_name: conditera-supabase-pooler
+    restart: unless-stopped
+    env_file:
+      - .env.supabase-pooler
+    environment:
+      PORT: 4000
+      POSTGRES_HOST: supabase-db
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: supabase
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
+      DATABASE_URL: ecto://supabase_admin:${POSTGRES_PASSWORD}@supabase-db:5432/_supabase
+      CLUSTER_POSTGRES: "true"
+      SECRET_KEY_BASE: ${SECRET_KEY_BASE:?SECRET_KEY_BASE required}
+      API_JWT_SECRET: ${JWT_SECRET:?JWT_SECRET required}
+      METRICS_JWT_SECRET: ${JWT_SECRET:?JWT_SECRET required}
+      REGION: local
+      ERL_AFLAGS: -proto_dist inet_tcp
+      POOLER_TENANT_ID: ${POOLER_TENANT_ID:-conditera}
+      POOLER_DEFAULT_POOL_SIZE: ${POOLER_DEFAULT_POOL_SIZE:-20}
+      POOLER_MAX_CLIENT_CONN: ${POOLER_MAX_CLIENT_CONN:-200}
+      POOLER_POOL_MODE: transaction
+      DB_POOL_SIZE: ${POOLER_DB_POOL_SIZE:-5}
+    command:
+      - /bin/sh
+      - -c
+      - /app/bin/migrate && /app/bin/supavisor eval "$$(cat /etc/pooler/pooler.exs)" && /app/bin/server
+    volumes:
+      - ./supabase/pooler.exs:/etc/pooler/pooler.exs:ro
+    expose:
+      - "5432"
+      - "6543"
+      - "4000"
+    depends_on:
+      supabase-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sSfL --head -o /dev/null http://127.0.0.1:4000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+        reservations:
+          cpus: '0.1'
+          memory: 64M
+    logging: *default-logging
+    networks:
+      - conditera-net
+
 volumes:
   supabase_db_data:
   supabase_storage_data:
   supabase_vector_data:
+  supabase_deno_cache:
+  kong_config:
 
 networks:
   conditera-net:

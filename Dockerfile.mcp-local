@@ -1,0 +1,12 @@
+FROM node:20-alpine
+WORKDIR /app
+COPY mcp-postgres-server.js .
+RUN npm init -y && npm install pg
+ENV PGHOST=${PGHOST}
+ENV PGPORT=${PGPORT}
+ENV PGUSER=${PGUSER}
+ENV PGPASSWORD=${PGPASSWORD}
+ENV PGDATABASE=${PGDATABASE}
+ENV PORT=${PORT}
+EXPOSE 3111
+CMD ["node", "mcp-postgres-server.js"]

@@ -18,7 +18,7 @@
     {
       "parameters": {
         "method": "GET",
-        "url": "http://localhost:3000/api/cron/auto-approve",
+        "url": "={{ $env.APP_URL }}/api/cron/auto-approve",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [

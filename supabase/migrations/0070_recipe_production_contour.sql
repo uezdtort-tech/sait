@@ -30,7 +30,7 @@
 -- 1. recipe_production_cards — производственные карты (§F.9)
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.recipe_production_cards (
-  id                UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   owner_id          UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   recipe_id         UUID NOT NULL REFERENCES public.recipes(id) ON DELETE RESTRICT,
   -- Версия рецепта, на нормы которой опирается карта («норма зафиксирована»);
@@ -104,7 +104,7 @@ CREATE INDEX IF NOT EXISTS idx_recipe_production_cards_recipe
 -- 2. recipe_production_ingredients — нормы сырья карты (§F.10)
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.recipe_production_ingredients (
-  id                   UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                   UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   card_id              UUID NOT NULL REFERENCES public.recipe_production_cards(id) ON DELETE CASCADE,
   -- Публичный ингредиент-прототип (связь с рецептом; nullable)
   source_ingredient_id UUID REFERENCES public.recipe_ingredients(id) ON DELETE SET NULL,
@@ -172,7 +172,7 @@ CREATE INDEX IF NOT EXISTS idx_recipe_production_ingredients_card
 -- 3. recipe_production_card_versions — неизменяемые версии карты (RB.15)
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.recipe_production_card_versions (
-  id          UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   card_id     UUID NOT NULL REFERENCES public.recipe_production_cards(id) ON DELETE CASCADE,
   version_no  INT  NOT NULL,
   -- Полный снимок карты+норм на момент approve (история воспроизводима,
@@ -222,7 +222,7 @@ CREATE INDEX IF NOT EXISTS idx_recipe_production_card_versions_card
 --    BIGINT) задокументирована в отчёте.
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.recipe_card_cost_history (
-  id                UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   card_id           UUID NOT NULL REFERENCES public.recipe_production_cards(id) ON DELETE CASCADE,
   card_version_id   UUID NOT NULL REFERENCES public.recipe_production_card_versions(id) ON DELETE RESTRICT,
   computed_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -269,7 +269,7 @@ CREATE INDEX IF NOT EXISTS idx_recipe_card_cost_history_version
 -- 5. recipe_production_batches — производственные партии (RA.11.1 — дословно)
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.recipe_production_batches (
-  id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   card_version_id UUID NOT NULL REFERENCES public.recipe_production_card_versions(id) ON DELETE RESTRICT,
   owner_id        UUID NOT NULL REFERENCES auth.users(id) ON DELETE RESTRICT,
   order_id        UUID REFERENCES public.orders(id) ON DELETE SET NULL,

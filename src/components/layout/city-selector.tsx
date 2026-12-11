@@ -16,7 +16,7 @@
  */
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { MapPin, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -39,6 +39,7 @@ import { CitySelectorContent } from "@/components/layout/city-selector-content";
 
 export function CitySelector() {
   const { city, isDetecting } = useCurrentCity();
+  const [mounted, setMounted] = useState(false);
   const selectorOpen = useCityStore((s) => s.selectorOpen);
   const setSelectorOpen = useCityStore((s) => s.setSelectorOpen);
   const isMobile = useIsMobile();
@@ -48,9 +49,15 @@ export function CitySelector() {
   // ошибок; вызов идемпотентен.
   useEffect(() => {
     useCityStore.getState().initFromCookies();
+    setMounted(true);
   }, []);
 
-  const label = city ? city.name : "Выберите город";
+  // Shared city state can change while a streamed boundary is still hydrating
+  // (CityConfirmBanner starts detection in its own effect). Keep the SSR and
+  // first client tree structurally identical, then reveal the live state.
+  const hydratedCity = mounted ? city : null;
+  const showDetecting = mounted && isDetecting;
+  const label = hydratedCity ? hydratedCity.name : "Выберите город";
 
   return (
     <>
@@ -61,10 +68,10 @@ export function CitySelector() {
             variant="ghost"
             size="sm"
             className="hidden md:flex gap-1.5 text-sm text-muted-foreground hover:text-foreground px-2 h-9"
-            aria-label={city ? `Ваш город: ${city.name}. Изменить` : "Выбрать город"}
+            aria-label={hydratedCity ? `Ваш город: ${hydratedCity.name}. Изменить` : "Выбрать город"}
           >
             <MapPin className="h-4 w-4 text-primary shrink-0" aria-hidden="true" />
-            {isDetecting && !city ? (
+            {showDetecting && !hydratedCity ? (
               <Skeleton className="h-4 w-24" aria-label="Определяем город" />
             ) : (
               <span className="max-w-[150px] truncate" suppressHydrationWarning>
@@ -92,10 +99,10 @@ export function CitySelector() {
             variant="ghost"
             size="sm"
             className="md:hidden flex gap-1 text-sm text-muted-foreground hover:text-foreground px-1.5 h-11 min-w-11"
-            aria-label={city ? `Ваш город: ${city.name}. Изменить` : "Выбрать город"}
+            aria-label={hydratedCity ? `Ваш город: ${hydratedCity.name}. Изменить` : "Выбрать город"}
           >
             <MapPin className="h-4 w-4 text-primary shrink-0" aria-hidden="true" />
-            {isDetecting && !city ? (
+            {showDetecting && !hydratedCity ? (
               <Skeleton className="h-4 w-14" aria-label="Определяем город" />
             ) : (
               <span className="max-w-[56px] sm:max-w-[80px] truncate" suppressHydrationWarning>
