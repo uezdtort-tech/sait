@@ -1,9 +1,12 @@
 {
-  "name": "conditera-n8n-receiver",
-  "version": "1.0.0",
+  "name": "conditera-smtp-server",
+  "private": true,
   "type": "module",
   "scripts": {
     "dev": "bun --hot index.ts",
     "start": "bun index.ts"
+  },
+  "dependencies": {
+    "pg": "^8.13.0"
   }
 }

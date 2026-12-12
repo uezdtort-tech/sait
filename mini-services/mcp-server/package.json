@@ -1,0 +1,11 @@
+{
+  "name": "conditera-mcp-server",
+  "private": true,
+  "dependencies": {
+    "pg": "^8.23.0"
+  },
+  "scripts": {
+    "dev": "bun --hot index.ts",
+    "start": "bun index.ts"
+  }
+}

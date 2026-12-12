@@ -14,14 +14,19 @@
    - 👤 Новая регистрация пользователя
    - ❌ Ошибки приложения
 
-2. **Telegram-бот** — команды для клиентов и админов:
+2. **Telegram-бот** — команды для клиентов и админов (реализация:
+   `src/lib/telegram-bot.ts` + `src/app/api/telegram/webhook/route.ts`):
    - `/start` — приветствие
    - `/help` — список команд
    - `/catalog` — ссылка на каталог
-   - `/orders` — мои заказы
-   - `/track UK-2025-0234` — отследить заказ
+   - `/orders` — последние заказы привязанного пользователя
+   - `/track UK-2025-0234` — отследить заказ по номеру
    - `/support` — контакты поддержки
    - `/contacts` — контакты кондитеров
+   - `/link КОД` — привязать аккаунт (код из профиля на сайте)
+   - `/unlink` — отвязать аккаунт от Telegram
+   - Свободные вопросы (без слэша) — ответ по базе знаний (RAG,
+     `knowledge_base`, миграция 0096; LLM недоступен → текст статьи)
    - `/stats` (админ) — статистика платформы
    - `/health` (админ) — статус сервисов
    - `/broadcast` (админ) — рассылка в канал
@@ -78,16 +83,62 @@
 2. Бот пришлёт ваш ID (например `123456789`)
 3. Это ваш `TELEGRAM_ADMIN_CHAT_IDS` (можно несколько через запятую)
 
-### Шаг 6: Заполнить .env.production
+### Шаг 6: Заполнить .env.local (dev) / .env.production (prod)
 
 ```env
-# Telegram Bot
+# Telegram Bot — обязательно для бота
 TELEGRAM_BOT_TOKEN=7891234567:AAEhBP-3Xy7vMn2KqLp5R8sT6uW9xYzAbCdEf
+
+# Секрет webhook-роута: Telegram присылает его в каждом update в заголовке
+# X-Telegram-Bot-Api-Secret-Token; роут сверяет timing-safe. Формат:
+# 1-256 символов [A-Za-z0-9_-]; в production placeholder (CHANGE_ME/dev_)
+# отклоняется (fail-closed 503). Обязателен в ОБОИХ режимах (webhook и
+# long-polling), потому что проверяет его сам /api/telegram/webhook.
+TELEGRAM_WEBHOOK_SECRET=сгенерируйте_случайную_строку_например_openssl_rand_hex_32
+
+# Куда бот шлёт уведомления о заказах/лидах/тикетах
 TELEGRAM_CHANNEL_ID=-1001234567890
+
+# chat_id админов для /stats, /health, /broadcast (через запятую)
 TELEGRAM_ADMIN_CHAT_IDS=123456789,987654321
+
+# Базовый URL приложения (для ссылок в сообщениях бота)
+NEXT_PUBLIC_APP_URL=https://conditera.ru
 ```
 
-### Шаг 7: Зарегистрировать webhook
+### Шаг 7: Выбрать режим приёма обновлений — ИХ ДВА
+
+Обновления (`/start`, `/link КОД`, вопросы) попадают в один и тот же роут
+`POST /api/telegram/webhook` — различается только КТО их туда доставляет:
+
+#### Режим A — Long-polling воркер (dev/песочница/стейдж; НЕ требует публичного URL)
+
+Мини-сервис `mini-services/telegram-poller` сам забирает апдейты у Telegram
+(`getUpdates`, long poll до 25 с — пустой интервал не грузит CPU) и POST-ит их
+на `${APP_URL}/api/telegram/webhook` с тем же секрет-заголовком. Offset
+двигается только после 2xx — при падении Next.js ничего не теряется; сетевые
+ошибки — экспоненциальный backoff 1с→60с.
+
+```bash
+cd mini-services/telegram-poller && bun run dev
+# или bun run start
+```
+
+- Без `TELEGRAM_BOT_TOKEN` воркер честно завершается: «TELEGRAM_BOT_TOKEN не
+  задан — poller не запущен (задай токен в .env.local)».
+- Health-эндпоинт: `GET http://127.0.0.1:3032/health` →
+  `{status, tokenSet, lastUpdateId, updatesProcessed, ...}`
+  (порт — `TG_POLLER_HEALTH_PORT`, дефолт 3032).
+- env воркера: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`,
+  `APP_URL` (куда POST-ить апдейты, дефолт `http://127.0.0.1:3000`),
+  `TG_POLLER_HEALTH_PORT`. Как и в cron-runner, значения читаются из
+  `process.env`, а если пусто — парсятся из корневого `.env.local`.
+- Уточнение для dev: если запускаете воркер и рядом нет Next — задайте
+  `APP_URL=http://127.0.0.1:3000` явно.
+- Проверка без токена: `/tmp/test-telegram-flow.sh` (мок-тест логики бота
+  через dev dry-run webhook-роута — ответы бота возвращаются в `dev_replies`).
+
+#### Режим B — Webhook на проде (нужен публичный HTTPS-URL)
 
 После деплоя выполните:
 
@@ -100,6 +151,11 @@ curl -X POST https://conditera.ru/api/telegram/setup-webhook \
 curl -X POST https://conditera.ru/api/telegram/setup-webhook \
   -H "Authorization: Bearer <admin-jwt>"
 ```
+
+Роут параллельно: `getMe` (проверка токена) + `setWebhook(url, secret_token)` +
+`setMyCommands` + тестовое сообщение в канал. **Внимание:** webhook и
+long-polling нельзя держать одновременно — Telegram удалит `getUpdates`-очередь
+при `setWebhook` (и наоборот). Один бот — один активный режим.
 
 **Ответ:**
 ```json
@@ -123,8 +179,10 @@ curl -X POST https://conditera.ru/api/telegram/setup-webhook \
 1. **Отправьте боту** `/start` — должны получить приветствие
 2. **Отправьте** `/help` — список команд
 3. **Отправьте** `/track UK-2025-0001` — статус заказа
-4. **Проверьте канал** — туда должны прийти уведомления о новых заказах/лидах/тикетах
-5. **Админ-команды** (только для ID из TELEGRAM_ADMIN_CHAT_IDS):
+4. **Привяжите аккаунт**: Профиль → «Привязать Telegram» → код → `/link КОД`
+5. **Проверьте канал** — туда должны прийти уведомления о новых заказах/лидах/тикетах
+6. **Задайте вопрос без команды** («как оплатить заказ?») — ответ по базе знаний (RAG)
+7. **Админ-команды** (только для ID из TELEGRAM_ADMIN_CHAT_IDS):
    - `/stats` — статистика платформы
    - `/health` — статус сервисов
    - `/broadcast Привет!` — сообщение в канал
@@ -213,10 +271,13 @@ URL: https://conditera.ru/api/orders
 | `/start` | Приветствие + список команд | `/start` |
 | `/help` | Подробный список команд | `/help` |
 | `/catalog` | Ссылка на каталог | `/catalog` |
-| `/orders` | Ссылка на мои заказы (нужен логин) | `/orders` |
+| `/orders` | Последние 3 заказа (нужна привязка) | `/orders` |
 | `/track <номер>` | Отследить заказ | `/track UK-2025-0234` |
 | `/support` | Контакты поддержки | `/support` |
 | `/contacts` | Контакты кондитеров | `/contacts` |
+| `/link <КОД>` | Привязать аккаунт (код из профиля, 8 симв., 30 мин) | `/link A2B4C6D8` |
+| `/unlink` | Отвязать аккаунт от Telegram | `/unlink` |
+| свободный текст | Вопрос о платформе → RAG по базе знаний | `как оплатить заказ?` |
 
 ### Только для админов (TELEGRAM_ADMIN_CHAT_IDS)
 
@@ -230,19 +291,29 @@ URL: https://conditera.ru/api/orders
 
 ## 🔒 Безопасность
 
-- **Webhook** принимает POST только от Telegram (IP allowlist можно добавить в Caddy)
+- **Secret token**: роут `/api/telegram/webhook` сверяет заголовок
+  `X-Telegram-Bot-Api-Secret-Token` с `TELEGRAM_WEBHOOK_SECRET` (timing-safe):
+  несовпадение → 401; в production без валидного секрета → 503 (fail-closed);
+  в dev без секрета — accept с warn. Long-polling воркер шлёт тот же заголовок.
+- **CSRF exempt**: `/api/telegram/webhook` в `CSRF_EXEMPT_PATHS` (`src/proxy.ts`) —
+  Telegram не отправляет CSRF-токен; компенсация — secret-заголовок выше.
 - **Админ-команды** проверяются по `TELEGRAM_ADMIN_CHAT_IDS`
-- **Бот-токен** хранится в `.env.production` (не в коде)
-- **CSRF exempt**: `/api/telegram/webhook` добавлен в список exempt paths (Telegram не отправляет CSRF-токен)
+- **Бот-токен** хранится в `.env.local` / `.env.production` (не в коде; в логи
+  poller печатает только `tokenSet: true`, не значение)
 
 ---
 
 ## 🛠️ Troubleshooting
 
 ### Бот не отвечает на команды
-1. Проверьте что webhook установлен: `curl https://api.telegram.org/bot<TOKEN>/getWebhookInfo`
-2. Проверьте что `TELEGRAM_BOT_TOKEN` задан в `.env.production`
-3. Проверьте логи: `docker compose logs web | grep telegram`
+1. **Какой режим активен?** Long-polling воркер запущен?
+   `curl http://127.0.0.1:3032/health` — должно быть `{"status":"running","tokenSet":true,...}`
+2. Webhook-режим: проверьте установку — `curl https://api.telegram.org/bot<TOKEN>/getWebhookInfo`
+3. Проверьте что `TELEGRAM_BOT_TOKEN` задан в `.env.local` (или экспортирован в env)
+4. Проверьте логи: воркер печатает каждый апдейт (`update: #<id> message chat=<id> "<текст>"`),
+   Next — `[telegram dev-dry-run]` (без токена ответы не отправляются, но логика работает)
+5. Воркер пишет `webhook недоступен/отклонил update` — Next на `APP_URL` не отвечает;
+   HTTP 401 в ответе = рассинхрон `TELEGRAM_WEBHOOK_SECRET` между env воркера и Next
 
 ### Уведомления не приходят в канал
 1. Проверьте что `TELEGRAM_CHANNEL_ID` задан правильно
@@ -259,6 +330,8 @@ URL: https://conditera.ru/api/orders
 1. Проверьте что домен `conditera.ru` доступен
 2. Проверьте что Caddy проксирует `/api/telegram/webhook` на web:3000
 3. Проверьте логи: `docker compose logs web | grep webhook`
+4. Альтернатива без публичного URL: запустите long-polling воркер (Режим A выше) —
+   он не требует TLS/домена и работает за NAT
 
 ---
 

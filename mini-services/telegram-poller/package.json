@@ -1,0 +1,8 @@
+{
+  "name": "conditera-telegram-poller",
+  "private": true,
+  "scripts": {
+    "dev": "bun --hot index.ts",
+    "start": "bun index.ts"
+  }
+}
