@@ -532,7 +532,15 @@ function ensureEnvKeys() {
     console.log(`  + ${key}: ${maskSecret(value)}`);
   };
 
-  add("DATABASE_URL", DATABASE_URL);
+  // DATABASE_URL: платформенный плейсхолдер file:… (песочница) — НЕ валидный
+  // postgres-URL; в .env.local записываем резолвнутый postgres-URL, чтобы
+  // дочерние bun/node-процессы (db:push, тесты) видели ту же БД, что и setup.
+  if (process.env.DATABASE_URL && /^postgres(ql)?:\/\//i.test(process.env.DATABASE_URL.trim())) {
+    console.log("  = DATABASE_URL: supplied by process environment");
+  } else {
+    additions.push(`DATABASE_URL=${DATABASE_URL}`);
+    console.log(`  + DATABASE_URL: ${maskUrl(DATABASE_URL)} (резолвнутый; process env не postgres)`);
+  }
   add("JWT_SECRET", jwtSecret);
   add("JWT_REFRESH_SECRET", jwtRefresh);
   add("CRON_SECRET", crypto.randomBytes(32).toString("hex"));
