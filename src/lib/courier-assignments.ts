@@ -2,7 +2,7 @@
  * courier-assignments.ts — серверный источник истины по назначению курьеров.
  *
  * Первопричина (P1, courier-path audit): HTTP/Socket-код курьера был написан
- * против фантомной колонки orders.courier_id (удалённая Prisma-схема). В
+ * против фантомной колонки orders.courier_id (из старой удалённой схемы). В
  * реальной БД назначение — строка в deliveries (order_id + courier_id, FK
  * на orders/auth.users). Ссылки на orders.courier_id давали PGRST204/42703
  * (500) на каждом запросе курьерского API.

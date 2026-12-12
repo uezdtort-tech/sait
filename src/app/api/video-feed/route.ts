@@ -40,7 +40,7 @@ interface VideoFeedItemRow {
   created_at: string;
 }
 
-/** Форма строки в БД — схема Prisma-стиля с camelCase-колонками (см. 0001_full_schema.sql). */
+/** Форма строки в БД — camelCase-колонки (см. 0001_full_schema.sql). */
 interface VideoFeedItemDbRow {
   id: string;
   confectionerId: string;

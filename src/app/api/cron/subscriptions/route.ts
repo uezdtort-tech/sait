@@ -78,7 +78,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     let failed = 0;
 
     // Найти активные подписки с просроченной next_delivery_at
-    // Используем supabase-js напрямую (вместо db.findMany Prisma-shim)
+    // Используем supabase-js напрямую
     const { data: subs, error: subsErr } = await supabaseAdmin
       .from("cake_subscriptions")
       .select("*")

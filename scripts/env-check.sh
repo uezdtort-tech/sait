@@ -146,7 +146,7 @@ if [ "$MODE_LABEL" = "production" ]; then
 fi
 echo ""
 
-# Специфичная проверка: DATABASE_URL не должен быть file: (Prisma удалена в v2.0;
+# Специфичная проверка: DATABASE_URL не должен быть file: (SQLite-эпоха закрыта в v2.0;
 # psql и bun-скрипты ожидают postgresql://)
 DB_URL=$(get_env "DATABASE_URL")
 if [[ "$DB_URL" == file:* ]]; then

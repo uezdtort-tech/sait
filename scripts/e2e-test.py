@@ -256,7 +256,7 @@ def test_static_compilation():
         ("sendConfectionerVerificationEmail", "email-confectioner"),
         ("notifyNewConfectionerPending", "telegram-bot"),
         ("ensureOrderChatRoom", "chat-automation"),
-        ("operatorEscalation", "Prisma: operatorEscalation"),
+        ("operatorEscalation", "operatorEscalation"),
     ]
 
     for kw, name in modules_to_check:
@@ -279,8 +279,7 @@ def test_static_compilation():
 def test_supabase_migrations():
     """Тест 11: supabase/migrations (единственный источник истины схемы) содержит нужные таблицы.
 
-    История: раньше проверялся prisma/schema.prisma (v1.0, Prisma-модели в camelCase);
-    Prisma удалена в v2.0, папка prisma/ архивирована в archive/prisma-v1/.
+    (v1.0-схема ORM удалена в v2.0; источник истины — SQL-миграции.)
     """
     log_section("ТЕСТ 11: Supabase-миграции")
     migrations_dir = Path("/home/z/my-project/supabase/migrations")

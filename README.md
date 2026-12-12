@@ -145,7 +145,6 @@ npm run dev            # → http://localhost:3000
 
 ```bash
 # Вариант А (без Docker): дев-приёмник webhook-событий
-node mini-services/n8n-receiver/    # порт 5678
 
 # Вариант Б (Docker, полный n8n): см. раздел «Self-hosted Docker-топология»
 ```
@@ -318,7 +317,6 @@ docker-compose logs -f web
 │       └── geocoder.ts        # 180+ городов + DaData + Yandex
 ├── mini-services/
 │   ├── chat-server/           # Socket.IO (порт 3030)
-│   ├── n8n-receiver/          # приёмник webhook-событий (:5678, dev-эмуляция n8n)
 │   └── simplex-bridge/        # SimpleX bot-мост
 ├── n8n-workflows/             # 25 workflow JSON + 26-conditera-event-bus (9/9 событий)
 ├── archive/

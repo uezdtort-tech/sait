@@ -8,7 +8,7 @@
  * Auth: X-Cron-Secret header (CRON_SECRET env var)
  *
  * Соответствует таблице: site_settings (миграция 0001)
- * Использует supabase-js напрямую (v2.0, без Prisma shim).
+ * Использует supabase-js напрямую (v2.0).
  */
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";

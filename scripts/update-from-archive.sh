@@ -18,7 +18,6 @@
 #
 # Что обновляется:
 #   - src/, supabase/, scripts/, public/ (кроме uploads), docs/
-#   (prisma/ удалена в v2.0 — архив: archive/prisma-v1/)
 #   - package.json, package-lock.json (с последующим npm install)
 #   - next.config.ts, tsconfig.json, tailwind.config.ts
 #   - .env.local.example, .env.production.example (шаблоны обновляются)
@@ -133,7 +132,7 @@ new_env_vars=0
 new_migrations=0
 new_deps=0
 
-# Список критичных директорий (prisma удалена в v2.0 — Supabase)
+# Список критичных директорий (источник схемы — supabase/migrations)
 DIRS=("src" "supabase" "scripts" "public" "docs")
 
 for dir in "${DIRS[@]}"; do
@@ -162,7 +161,7 @@ done
 
 # Корневые файлы
 for f in package.json next.config.ts tsconfig.json tailwind.config.ts postcss.config.mjs \
-         components.json eslint.config.mjs prisma.config.ts .env.local.example .env.production.example; do
+         components.json eslint.config.mjs .env.local.example .env.production.example; do
   if [ ! -f "$NEW_SRC/$f" ]; then continue; fi
   if [ ! -f "./$f" ]; then
     echo -e "  ${GREEN}+${NC}  $f  (новый)"
@@ -305,7 +304,7 @@ done
 
 # Корневые файлы
 for f in package.json next.config.ts tsconfig.json tailwind.config.ts postcss.config.mjs \
-         components.json eslint.config.mjs prisma.config.ts .env.local.example .env.production.example; do
+         components.json eslint.config.mjs .env.local.example .env.production.example; do
   if [ -f "$NEW_SRC/$f" ]; then
     # .env.local.example и .env.production.example обновляем (это шаблоны)
     cp "$NEW_SRC/$f" "./$f"

@@ -207,16 +207,6 @@
       "fixed": "3.3.12"
     },
     {
-      "id": "GHSA-4c35-wcg5-mm9h",
-      "package": "next-intl",
-      "fixed": "4.9.2"
-    },
-    {
-      "id": "GHSA-8f24-v5vv-gm5j",
-      "package": "next-intl",
-      "fixed": "4.9.1"
-    },
-    {
       "id": "GHSA-2x7j-588g-ccc2",
       "package": "nodemailer",
       "fixed": "9.1.0"

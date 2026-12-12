@@ -33,11 +33,6 @@ updates:
       # Next.js major — ручное обновление (нужна проверка совместимости)
       - dependency-name: "next"
         update-types: ["version-update:semver-major"]
-      # Prisma — major обновления требуют миграций схемы
-      - dependency-name: "prisma"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "@prisma/client"
-        update-types: ["version-update:semver-major"]
       # React 19 — major обновление требует проверки всех компонентов
       - dependency-name: "react"
         update-types: ["version-update:semver-major"]

@@ -3,7 +3,7 @@
  * scripts/db-push.mjs — `bun run db:push` (v2.1, единый путь миграций Supabase).
  *
  * Единый источник истины схемы — supabase/migrations/*.sql. Параллельные
- * описания схемы (Prisma-эпоха) удалены; SQLite как хранилище данных
+ * описания схемы (ORM-эпоха) удалены; SQLite как хранилище данных
  * НЕ используется (это только контракт-заглушка упаковки песочницы).
  *
  * Поведение:
@@ -21,7 +21,7 @@
  *
  * История (deploy-fix, worklog «deploy-fix-round»): деплой-пайплайн платформы
  * (.zscripts/database-runtime-build.sh) и IDE-старт (.zscripts/dev.sh) вызывают
- * `bun run db:push`; `prisma db push` падал "command not found" (set -e) →
+ * `bun run db:push`; устаревший ORM-клиент падал "command not found" (set -e) →
  * «Sorry, there was a problem deploying the code».
  */
 import { spawnSync } from "node:child_process";

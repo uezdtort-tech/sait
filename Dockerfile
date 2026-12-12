@@ -7,9 +7,9 @@
 #   3. migrator — отдельный образ для прогона SQL миграций (одноразовый)
 #   4. runner   — production-образ (только standalone + prod-deps)
 #
-# ВАЖНО: Начиная с v2.0 проект использует Supabase (а не Prisma).
+# ВАЖНО: Начиная с v2.0 проект использует Supabase.
 # Миграции — это SQL файлы в supabase/migrations/*.sql
-# Применяются через psql, а не через prisma migrate.
+# Применяются через psql.
 # ====================================================================
 
 # --- Этап 1: Dependencies (all, including dev) ---

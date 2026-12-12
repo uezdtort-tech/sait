@@ -228,7 +228,7 @@ export async function detectSuspiciousActivity(userId: string): Promise<{
 }> {
   const dayAgoIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 
-  // Supabase не поддерживает distinct в select как Prisma, но можно получить
+  // Supabase (PostgREST) не поддерживает distinct в select, но можно получить
   // все записи за период и посчитать уникальные ip_hash на клиенте.
   // Для оптимизации используем raw SQL через RPC, если есть.
   // Здесь берём только ip_hash — небольшой объём данных.

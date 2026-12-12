@@ -343,7 +343,7 @@ export interface AIAssistantLog {
 
 /**
  * Schema: public.confectioners (migration 0017_sync_missing_tables.sql)
- * Колонки в camelCase (Prisma-совместимые), RLS включена миграцией 0026.
+ * Колонки в camelCase (совместимы с исторической схемой), RLS включена миграцией 0026.
  */
 export interface ConfectionerRow {
   id: string;                          // TEXT PK

@@ -111,7 +111,7 @@ if (!isPostgresUrl(DATABASE_URL)) {
   databaseUrlSource = "default (embedded)";
 }
 
-// Sanitize legacy .env: Prisma-era `DATABASE_URL=file:...` ломает bun/next env
+// Sanitize legacy .env: легаси `DATABASE_URL=file:...` (SQLite-эпоха) ломает bun/next env
 // priority (bun читает .env с приоритетом выше .env.local) — заменяем на PG-URL.
 try {
   if (existsSync(ENV_FILE)) {

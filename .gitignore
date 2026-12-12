@@ -39,9 +39,7 @@ yarn-error.log*
 /mailu.env
 .merge-ws/
 !.env.supabase-runtime.example
-# MCP: секреты доступа Supabase MCP-сервера — только локально (см. docs/MCP_SETUP.md)
-/.env.mcp
-!.env.mcp.example
+# MCP: локальный conditera-local-mcp не требует секретов кроме DATABASE_URL (см. docs/MCP_SETUP.md)
 
 # vercel
 .vercel
@@ -68,8 +66,8 @@ server.log
 /skills/
 
 # Local PostgreSQL (PGlite WASM) dev database
-/db/pglite-dev/
-/db/custom.db
+# db/ генерируется в рантайме scripts/db-push.mjs (контракт-заглушка SQLite) — не коммитить
+/db/
 /.pgsql/test-results/
 
 # Playwright artifacts
