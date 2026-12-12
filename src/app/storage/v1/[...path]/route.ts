@@ -1,5 +1,16 @@
 /**
- * /storage/v1/[...path] — минимальный Storage-шим (локальное файловое хранилище).
+ * /storage/v1/[...path] — Storage-маршрут с прозрачным upstream-прокси.
+ *
+ * РЕЖИМ 1 (прод, STORAGE_UPSTREAM_URL задан): прозрачный прокси в реальный
+ * supabase-storage (docker-compose.supabase.yml, сервис supabase-storage,
+ * порт 5000). Локальный шим ниже НЕ применяется — весь трафик /storage/v1
+ * уходит в реальный контейнер как есть (метод, авторизационные заголовки,
+ * Range, тело). Так браузер может продолжать ходить по same-origin
+ * /storage/v1/* (см. src/lib/supabase/url.ts), а данные живут в реальном
+ * Supabase Storage.
+ *
+ * РЕЖИМ 2 (локально, STORAGE_UPSTREAM_URL не задан): минимальный шим
+ * (локальное файловое хранилище).
  *
  * Покрывает фактическое использование supabase-js storage в проекте:
  *   • upload(path, file, {contentType})      → PUT/POST /storage/v1/object/{bucket}/{path}
@@ -21,6 +32,71 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const UPLOAD_ROOT = path.join(process.cwd(), "upload", "storage");
+
+/**
+ * Прокси в реальный supabase-storage (STORAGE_UPSTREAM_URL).
+ * Возвращает ответ upstream «как есть» (status + ключевые заголовки + поток
+ * тела). Транспортная ошибка (upstream недоступен/DNS) → 502 с JSON.
+ * HTTP-ошибки самого storage (4xx/5xx) пробрасываются без изменений —
+ * это легитимные ответы API, а не сбой прокси.
+ */
+async function proxyToUpstream(
+  req: NextRequest,
+  upstreamBase: string,
+  segments: string[]
+): Promise<NextResponse> {
+  // segments уже декодированы — кодируем каждый сегмент заново, слэши
+  // остаются разделителями пути (в отличие от кодирования всей строки).
+  const target = `${upstreamBase.replace(/\/+$/, "")}/storage/v1/${segments
+    .map((s) => encodeURIComponent(s))
+    .join("/")}`;
+
+  const headers: Record<string, string> = {};
+  for (const name of ["authorization", "apikey", "content-type", "range"]) {
+    const value = req.headers.get(name);
+    if (value) headers[name] = value;
+  }
+
+  const method = req.method.toUpperCase();
+  const hasBody = method === "POST" || method === "PUT";
+  const body = hasBody ? await req.arrayBuffer() : undefined;
+
+  try {
+    const upstream = await fetch(target, {
+      method,
+      headers,
+      body,
+      redirect: "manual",
+    });
+
+    const responseHeaders: Record<string, string> = {};
+    for (const name of [
+      "content-type",
+      "content-length",
+      "content-range",
+      "accept-ranges",
+      "cache-control",
+      "etag",
+      "last-modified",
+      "location",
+    ]) {
+      const value = upstream.headers.get(name);
+      if (value) responseHeaders[name] = value;
+    }
+
+    return new NextResponse(upstream.body, {
+      status: upstream.status,
+      headers: responseHeaders,
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "upstream storage error";
+    console.warn("[storage-proxy] upstream failed:", message);
+    return NextResponse.json(
+      { code: "STORAGE_UPSTREAM_ERROR", message: `Upstream storage недоступен: ${message}` },
+      { status: 502 }
+    );
+  }
+}
 
 const MIME: Record<string, string> = {
   ".png": "image/png",
@@ -67,6 +143,14 @@ async function handle(req: NextRequest, ctx: Ctx): Promise<NextResponse> {
     }
   });
 
+  // РЕЖИМ 1: STORAGE_UPSTREAM_URL задан → прозрачный прокси в реальный
+  // supabase-storage (единственное место решения о режиме — здесь).
+  const upstream = (process.env.STORAGE_UPSTREAM_URL || "").trim();
+  if (upstream) {
+    return proxyToUpstream(req, upstream, segments);
+  }
+
+  // РЕЖИМ 2: локальный шим (без STORAGE_UPSTREAM_URL поведение не меняется).
   try {
     // /storage/v1/object/public/{bucket}/{path...} | /storage/v1/object/{bucket}/{path...}
     if (segments[0]?.toLowerCase() !== "object") {

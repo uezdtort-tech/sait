@@ -31,6 +31,10 @@ jobs:
         env:
           POSTGRES_PASSWORD: ci-only-postgres-password
           APP_DATABASE_PASSWORD: ci-only-app-db-password
+          # ADR 0001: базовый docker-compose.yml интерполирует SUPABASE_DATABASE_URL
+          # (единый Supabase-стек); overlay подменяет DATABASE_URL для web, но
+          # интерполяция требует наличия переменной даже для dummy-конфига.
+          SUPABASE_DATABASE_URL: postgresql://supabase:ci-only-postgres-password@supabase-db:5432/supabase
           JWT_SECRET: ci-only-jwt-secret-at-least-32-characters
           ENCRYPTOR_KEY: ci-only-encryptor-key-32-chars
           SECRET_KEY_BASE: ci-only-secret-key-base-64-characters-long

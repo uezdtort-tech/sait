@@ -3,14 +3,17 @@
 /**
  * n8n workflow visualizer + automation dashboard.
  *
- * Shows 3 workflows (abandoned cart, weekly digest, expiring bonuses) with:
- *   - Visual node graph (boxes + arrows)
- *   - Schedule + stats per workflow
- *   - Simulate button (calls the API endpoint with the cron secret to preview results)
- *   - Recent runs log
- *   - Import instructions for actual n8n
+ * Данные — РЕАЛЬНЫЕ (раньше тут были 3 хардкод-воркфлоу и моковый
+ * «Recent runs» из MOCK_RECENT_RUNS):
+ *   - каталог воркфлоу — GET /api/admin/n8n-workflows (все JSON из /n8n-workflows
+ *     репозитория: имя, active, триггер, webhook-путь);
+ *   - история запусков — GET /api/admin/n8n-workflows/runs (audit_log,
+ *     action ILIKE 'n8n%', автообновление каждые 30 с);
+ *   - визуальный граф и «Симулировать» — только для воркфлоу, у которых есть
+ *     метаданные в WORKFLOWS (src/lib/n8n-workflows.ts);
+ *   - «Скачать JSON» — настоящий файл через тот же admin-endpoint.
  */
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -43,10 +46,7 @@ import {
 } from "lucide-react";
 import {
   WORKFLOWS,
-  MOCK_RECENT_RUNS,
   type Workflow,
-  type WorkflowNode,
-  type CronRun,
 } from "@/lib/n8n-workflows";
 import { toast } from "sonner";
 
@@ -56,15 +56,72 @@ const WORKFLOW_ICONS: Record<string, React.ElementType> = {
   "expiring-bonuses": Bell,
 };
 
+/** Резюме воркфлоу из GET /api/admin/n8n-workflows (фактический JSON каталога). */
+interface N8nWorkflowSummary {
+  id: string;
+  name: string;
+  active: boolean;
+  /** type первого триггер-узла (n8n-nodes-base.scheduleTrigger / webhook / …). */
+  triggerType: string | null;
+  /** path первого webhook-узла (например conditera-order.created) или null. */
+  webhookPath: string | null;
+  /** Имя файла в каталоге — для скачивания через ?file=». */
+  file: string;
+}
+
+/** Запись запуска из GET /api/admin/n8n-workflows/runs (audit_log, action n8n*). */
+interface N8nRunRecord {
+  id: string;
+  createdAt: string;
+  event: string;
+  entityId: string | null;
+  status: "success" | "failed";
+  details: Record<string, unknown> | null;
+}
+
 export function N8nAutomationDashboard() {
   const [selected, setSelected] = useState<Workflow | null>(null);
   const [simulating, setSimulating] = useState<string | null>(null);
   const [simulateResult, setSimulateResult] = useState<
     Record<string, { users: number; sample?: unknown[] }>
   >({});
+  // Каталог воркфлоу из реального API (null — ещё грузится).
+  const [catalog, setCatalog] = useState<N8nWorkflowSummary[] | null>(null);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  // Последние n8n-записи audit_log (n8n.dead-letter / n8n:<event>).
+  const [runs, setRuns] = useState<N8nRunRecord[]>([]);
+  const [runsState, setRunsState] = useState<"loading" | "ready" | "error">("loading");
   // Z-v20 (честность UI): реальный статус n8n из /api/health вместо
   // захардкоженного «n8n подключён» (n8n может быть не развёрнут).
   const [n8nStatus, setN8nStatus] = useState<"loading" | "ok" | "down">("loading");
+
+  const loadCatalog = useCallback(async () => {
+    setCatalogError(null);
+    try {
+      const res = await fetch("/api/admin/n8n-workflows");
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err?.error || `HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as { catalog?: N8nWorkflowSummary[] };
+      setCatalog(Array.isArray(data.catalog) ? data.catalog : []);
+    } catch (e) {
+      setCatalogError((e as Error).message || "неизвестная ошибка");
+      setCatalog(null);
+    }
+  }, []);
+
+  const loadRuns = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/n8n-workflows/runs?limit=20");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as { runs?: N8nRunRecord[] };
+      setRuns(Array.isArray(data.runs) ? data.runs : []);
+      setRunsState("ready");
+    } catch {
+      setRunsState("error");
+    }
+  }, []);
 
   useEffect(() => {
     fetch("/api/health")
@@ -72,6 +129,18 @@ export function N8nAutomationDashboard() {
       .then((h) => setN8nStatus(h?.n8n === "ok" ? "ok" : "down"))
       .catch(() => setN8nStatus("down"));
   }, []);
+
+  useEffect(() => {
+    loadCatalog();
+  }, [loadCatalog]);
+
+  // Автообновление истории запусков каждые 30 с (как refetchInterval
+  // в соседних вкладках админ-панели).
+  useEffect(() => {
+    loadRuns();
+    const timer = window.setInterval(loadRuns, 30_000);
+    return () => window.clearInterval(timer);
+  }, [loadRuns]);
 
   const handleSimulate = async (wf: Workflow) => {
     setSimulating(wf.id);
@@ -102,11 +171,11 @@ export function N8nAutomationDashboard() {
     }
   };
 
-  const handleDownload = async (wf: Workflow) => {
+  const handleDownloadFile = async (fileName: string) => {
     // Z-v20: скачиваем НАСТОЯЩИЙ JSON из репозитория через админ-endpoint,
     // а не пустую заглушку (nodes: []) под именем реального файла.
     try {
-      const res = await fetch(`/api/admin/n8n-workflows?file=${encodeURIComponent(wf.jsonFile)}`);
+      const res = await fetch(`/api/admin/n8n-workflows?file=${encodeURIComponent(fileName)}`);
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         throw new Error(err?.error || `HTTP ${res.status}`);
@@ -115,14 +184,16 @@ export function N8nAutomationDashboard() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = wf.jsonFile;
+      a.download = fileName;
       a.click();
       URL.revokeObjectURL(url);
-      toast.success(`Файл ${wf.jsonFile} скачан`);
+      toast.success(`Файл ${fileName} скачан`);
     } catch (e) {
       toast.error(`Не удалось скачать: ${(e as Error).message}. Файл лежит в /n8n-workflows репозитория.`);
     }
   };
+
+  const handleDownload = (wf: Workflow) => handleDownloadFile(wf.jsonFile);
 
   return (
     <div className="space-y-6">
@@ -134,9 +205,11 @@ export function N8nAutomationDashboard() {
             Автоматизация (n8n)
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
-            3 cron-воркфлоу удержания с визуализацией (всего в репозитории 25
-            импортируемых JSON). Каждый воркфлоу можно импортировать в n8n или
-            запустить по cron-расписанию.
+            Реальный каталог /n8n-workflows
+            {catalog ? ` — ${catalog.length} воркфлоу, активных: ${catalog.filter((w) => w.active).length}` : ""}
+            . Каждый воркфлоу можно импортировать в n8n (кнопка JSON) или
+            запустить по cron-расписанию. Полная история исполнений — в разделе
+            Executions самого n8n.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -166,140 +239,217 @@ export function N8nAutomationDashboard() {
         </div>
       </div>
 
-      {/* Workflow cards grid */}
-      <div className="grid lg:grid-cols-3 gap-4">
-        {WORKFLOWS.map((wf) => {
-          const Icon = WORKFLOW_ICONS[wf.id] || Zap;
-          const result = simulateResult[wf.id];
-          return (
-            <Card
-              key={wf.id}
-              className="overflow-hidden flex flex-col"
-              style={{ borderTop: `4px solid ${wf.color}` }}
-            >
-              <div className="p-4 flex-1">
-                <div className="flex items-start gap-3 mb-3">
-                  <div
-                    className="w-10 h-10 rounded-lg flex items-center justify-center text-xl"
-                    style={{ background: `${wf.color}20` }}
-                  >
-                    {wf.icon}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <h3 className="font-semibold leading-tight">{wf.name}</h3>
-                    <div className="flex items-center gap-1 text-xs text-muted-foreground mt-1">
-                      <Clock className="h-3 w-3" />
-                      {wf.schedule}
+      {/* Workflow cards grid — реальный каталог из /api/admin/n8n-workflows */}
+      {catalogError && (
+        <Card className="p-4">
+          <div className="flex items-center gap-2 text-sm text-red-700">
+            <AlertTriangle className="h-4 w-4" />
+            Не удалось загрузить каталог воркфлоу: {catalogError}
+          </div>
+          <Button variant="outline" size="sm" className="mt-3" onClick={loadCatalog}>
+            Повторить
+          </Button>
+        </Card>
+      )}
+
+      {!catalog && !catalogError && (
+        <Card className="p-4">
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <div className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+            Загрузка каталога воркфлоу…
+          </div>
+        </Card>
+      )}
+
+      {catalog && (
+        <div className="grid lg:grid-cols-3 gap-4">
+          {catalog.map((entry) => {
+            // Визуальный граф/расписание есть только у воркфлоу с метаданными
+            // в WORKFLOWS (3 cron-сценария удержания); для остальных — честное
+            // резюме из JSON: имя, active, триггер, webhook-путь.
+            const meta = WORKFLOWS.find((m) => m.jsonFile === entry.file);
+            const color = meta?.color ?? "#64748b";
+            const icon = meta?.icon ?? "⚡";
+            const IconComp = WORKFLOW_ICONS[meta?.id ?? ""] || Zap;
+            const result = meta ? simulateResult[meta.id] : undefined;
+            return (
+              <Card
+                key={`${entry.file}-${entry.id}`}
+                className="overflow-hidden flex flex-col"
+                style={{ borderTop: `4px solid ${color}` }}
+              >
+                <div className="p-4 flex-1">
+                  <div className="flex items-start gap-3 mb-3">
+                    <div
+                      className="w-10 h-10 rounded-lg flex items-center justify-center text-xl"
+                      style={{ background: `${color}20` }}
+                    >
+                      {icon}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <h3 className="font-semibold leading-tight">{entry.name}</h3>
+                      <div className="flex flex-wrap items-center gap-1 mt-1">
+                        <Badge
+                          variant="outline"
+                          className={`text-[10px] ${
+                            entry.active
+                              ? "text-emerald-700 border-emerald-200"
+                              : "text-muted-foreground border-border"
+                          }`}
+                        >
+                          <IconComp className="h-3 w-3 mr-1" />
+                          {entry.active ? "Активен" : "Выключен"}
+                        </Badge>
+                        {entry.triggerType && (
+                          <code className="text-[10px] bg-muted px-1 py-0.5 rounded truncate">
+                            {entry.triggerType}
+                          </code>
+                        )}
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                <p className="text-xs text-muted-foreground mb-3 line-clamp-3">
-                  {wf.description}
-                </p>
-
-                <div className="space-y-1.5 text-xs">
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Затронуто:</span>
-                    <span className="font-medium">
-                      {wf.estimatedUsersAffected}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Уведомлений:</span>
-                    <span className="font-medium">
-                      {wf.estimatedNotifications}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Cron:</span>
-                    <code className="text-[10px] bg-muted px-1 py-0.5 rounded">
-                      {wf.scheduleCron}
-                    </code>
-                  </div>
-                </div>
-
-                {result && (
-                  <div className="mt-3 p-2 bg-emerald-50 dark:bg-emerald-950/30 rounded text-xs">
-                    <div className="flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium">
-                      <CheckCircle2 className="h-3 w-3" />
-                      Демо-оценка масштаба
-                    </div>
-                    <div className="mt-1 text-muted-foreground">
-                      Примерно пользователей: <strong>{result.users}</strong>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div className="flex border-t border-border">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="flex-1 rounded-none"
-                  onClick={() => setSelected(wf)}
-                >
-                  <Activity className="h-3.5 w-3.5 mr-1" />
-                  Детали
-                </Button>
-                <Separator orientation="vertical" />
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="flex-1 rounded-none"
-                  onClick={() => handleSimulate(wf)}
-                  disabled={simulating === wf.id}
-                >
-                  {simulating === wf.id ? (
-                    <>
-                      <div className="h-3.5 w-3.5 mr-1 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                      Симуляция...
-                    </>
-                  ) : (
-                    <>
-                      <Play className="h-3.5 w-3.5 mr-1" />
-                      Симулировать
-                    </>
+                  {meta?.description && (
+                    <p className="text-xs text-muted-foreground mb-3 line-clamp-3">
+                      {meta.description}
+                    </p>
                   )}
-                </Button>
-                <Separator orientation="vertical" />
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="flex-1 rounded-none"
-                  onClick={() => handleDownload(wf)}
-                >
-                  <Download className="h-3.5 w-3.5 mr-1" />
-                  JSON
-                </Button>
-              </div>
-            </Card>
-          );
-        })}
-      </div>
 
-      {/* Recent runs */}
+                  <div className="space-y-1.5 text-xs">
+                    {meta?.schedule && (
+                      <div className="flex justify-between gap-2">
+                        <span className="text-muted-foreground">Расписание:</span>
+                        <span className="font-medium text-right">{meta.schedule}</span>
+                      </div>
+                    )}
+                    {meta?.scheduleCron && (
+                      <div className="flex justify-between gap-2">
+                        <span className="text-muted-foreground">Cron:</span>
+                        <code className="text-[10px] bg-muted px-1 py-0.5 rounded">
+                          {meta.scheduleCron}
+                        </code>
+                      </div>
+                    )}
+                    {entry.webhookPath && (
+                      <div className="flex justify-between gap-2">
+                        <span className="text-muted-foreground">Webhook:</span>
+                        <code className="text-[10px] bg-muted px-1 py-0.5 rounded truncate">
+                          {entry.webhookPath}
+                        </code>
+                      </div>
+                    )}
+                  </div>
+
+                  {result && (
+                    <div className="mt-3 p-2 bg-emerald-50 dark:bg-emerald-950/30 rounded text-xs">
+                      <div className="flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium">
+                        <CheckCircle2 className="h-3 w-3" />
+                        Демо-оценка масштаба
+                      </div>
+                      <div className="mt-1 text-muted-foreground">
+                        Примерно пользователей: <strong>{result.users}</strong>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex border-t border-border">
+                  {meta ? (
+                    <>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="flex-1 rounded-none"
+                        onClick={() => setSelected(meta)}
+                      >
+                        <Activity className="h-3.5 w-3.5 mr-1" />
+                        Детали
+                      </Button>
+                      <Separator orientation="vertical" />
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="flex-1 rounded-none"
+                        onClick={() => handleSimulate(meta)}
+                        disabled={simulating === meta.id}
+                      >
+                        {simulating === meta.id ? (
+                          <>
+                            <div className="h-3.5 w-3.5 mr-1 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                            Симуляция...
+                          </>
+                        ) : (
+                          <>
+                            <Play className="h-3.5 w-3.5 mr-1" />
+                            Симулировать
+                          </>
+                        )}
+                      </Button>
+                      <Separator orientation="vertical" />
+                    </>
+                  ) : null}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="flex-1 rounded-none"
+                    onClick={() => handleDownloadFile(entry.file)}
+                  >
+                    <Download className="h-3.5 w-3.5 mr-1" />
+                    JSON
+                  </Button>
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Recent runs — реальные записи audit_log (n8n.*) из /runs-endpoint */}
       <Card className="p-4">
         <div className="flex items-center justify-between mb-3">
           <h3 className="font-semibold flex items-center gap-2">
             <Activity className="h-5 w-5 text-primary" />
             История запусков
           </h3>
-          {/* Z-v20 (честность UI): данные ниже — демонстрационные,
-              а не реальный лог исполнений */}
-          <Badge variant="outline" className="text-amber-700 border-amber-300">
-            Демо-данные
+          <Badge variant="outline" className="text-muted-foreground">
+            audit_log · обновление каждые 30 с
           </Badge>
         </div>
         <p className="text-xs text-muted-foreground mb-3">
-          Реальная история исполнения доступна в n8n (раздел Executions) и в
-          истории cron-запусков после подключения n8n к продакшен-окружению.
+          Реальные n8n-события из audit_log: недоставленные события
+          (n8n.dead-letter) и входящие вебхуки воркфлоу (n8n:&lt;event&gt;).
+          Полная история исполнений — в n8n (раздел Executions).
         </p>
-        <div className="space-y-2">
-          {MOCK_RECENT_RUNS.map((run, i) => (
-            <RunRow key={i} run={run} />
-          ))}
-        </div>
+        {runsState === "loading" && runs.length === 0 && (
+          <div className="flex items-center gap-2 text-sm text-muted-foreground p-2">
+            <div className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+            Загрузка истории…
+          </div>
+        )}
+        {runsState === "error" && (
+          <div className="p-2">
+            <div className="flex items-center gap-2 text-sm text-red-700">
+              <AlertTriangle className="h-4 w-4" />
+              Не удалось загрузить историю запусков из audit_log
+            </div>
+            <Button variant="outline" size="sm" className="mt-2" onClick={loadRuns}>
+              Повторить
+            </Button>
+          </div>
+        )}
+        {runsState === "ready" && runs.length === 0 && (
+          <div className="text-sm text-muted-foreground p-2">
+            Пока нет n8n-записей в audit_log: события пишутся при недоставке в
+            n8n (webhook недоступен) и при входящих вебхуках воркфлоу.
+          </div>
+        )}
+        {runs.length > 0 && (
+          <div className="space-y-2">
+            {runs.map((run) => (
+              <RunRow key={run.id || `${run.event}-${run.createdAt}`} run={run} />
+            ))}
+          </div>
+        )}
       </Card>
 
       {/* Setup instructions */}
@@ -348,7 +498,7 @@ export function N8nAutomationDashboard() {
       {/* Detail dialog */}
       <Dialog open={!!selected} onOpenChange={(open) => !open && setSelected(null)}>
         <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
-          {selected && <WorkflowDetail wf={selected} />}
+          {selected && <WorkflowDetail wf={selected} onDownload={handleDownload} />}
         </DialogContent>
       </Dialog>
     </div>
@@ -357,7 +507,13 @@ export function N8nAutomationDashboard() {
 
 // ===== Workflow detail (visual graph) =====
 
-function WorkflowDetail({ wf }: { wf: Workflow }) {
+function WorkflowDetail({
+  wf,
+  onDownload,
+}: {
+  wf: Workflow;
+  onDownload: (wf: Workflow) => void;
+}) {
   const [activeNode, setActiveNode] = useState<string | null>(null);
   return (
     <>
@@ -487,7 +643,7 @@ function WorkflowDetail({ wf }: { wf: Workflow }) {
           <Copy className="h-4 w-4 mr-1" />
           Скопировать curl
         </Button>
-        <Button variant="outline">
+        <Button variant="outline" onClick={() => onDownload(wf)}>
           <Download className="h-4 w-4 mr-1" />
           Скачать JSON
         </Button>
@@ -683,51 +839,52 @@ function WorkflowGraph({
 
 // ===== Helpers =====
 
-function RunRow({ run }: { run: CronRun }) {
-  const wf = WORKFLOWS.find((w) => w.id === run.workflow);
-  const time = formatRelative(run.timestamp);
+function RunRow({ run }: { run: N8nRunRecord }) {
+  const time = formatRelative(run.createdAt);
+  const details = run.details ?? {};
+  const errorMessage =
+    typeof details.error === "string" && details.error
+      ? details.error
+      : undefined;
+  const eventType =
+    typeof details.type === "string" && details.type
+      ? details.type
+      : run.entityId ?? undefined;
   return (
     <div className="flex items-center gap-3 p-2 rounded hover:bg-muted/50 transition-colors">
       <div
         className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 ${
-          run.status === "success"
-            ? "bg-emerald-100 text-emerald-600"
-            : run.status === "failed"
+          run.status === "failed"
             ? "bg-red-100 text-red-600"
-            : "bg-amber-100 text-amber-600"
+            : "bg-emerald-100 text-emerald-600"
         }`}
       >
-        {run.status === "success" ? (
-          <CheckCircle2 className="h-4 w-4" />
-        ) : run.status === "failed" ? (
+        {run.status === "failed" ? (
           <XCircle className="h-4 w-4" />
         ) : (
-          <div className="h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent" />
+          <CheckCircle2 className="h-4 w-4" />
         )}
       </div>
       <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2">
-          <span className="text-sm font-medium">{wf?.name || run.workflow}</span>
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-sm font-medium">{run.event}</span>
+          {eventType && (
+            <code className="text-[10px] bg-muted px-1 py-0.5 rounded">{eventType}</code>
+          )}
           <Badge
             variant="outline"
             className={`text-[10px] ${
-              run.status === "success"
-                ? "text-emerald-700 border-emerald-200"
-                : run.status === "failed"
+              run.status === "failed"
                 ? "text-red-700 border-red-200"
-                : "text-amber-700 border-amber-200"
+                : "text-emerald-700 border-emerald-200"
             }`}
           >
             {run.status}
           </Badge>
         </div>
-        <div className="text-xs text-muted-foreground">
+        <div className="text-xs text-muted-foreground truncate">
           {time}
-          {run.duration && ` · ${run.duration}ms`}
-          {run.sent !== undefined && ` · отправлено: ${run.sent}`}
-          {run.notified !== undefined && ` · уведомлено: ${run.notified}`}
-          {run.totalPoints !== undefined && ` · баллов: ${run.totalPoints}`}
-          {run.errorMessage && ` · ${run.errorMessage}`}
+          {errorMessage && ` · ${errorMessage}`}
         </div>
       </div>
     </div>

@@ -17,10 +17,10 @@
 #     — подключается владельцем к required checks для PR
 #
 # v2.0 изменения:
-#   • Prisma УДАЛЕНА из проекта — шаги `npx prisma generate` убраны
-#   • Пакетный менеджер — bun (bun.lock — источник истины, package-lock.json удалён)
+#   • Схема БД — только supabase/migrations (ORM v1 удалён)
+#   • Пакетный менеджер — bun (bun.lock — источник истины)
 #   • Playwright E2E вынесен в отдельный workflow e2e.yml (nightly + ручной запуск)
-#   • Job smoke-test-db убран: скрипт использовал Prisma-API, несовместимый с v2.0
+#   • Job smoke-test-db убран: скрипт использовал устаревший ORM-API
 # ============================================================
 
 name: CI
@@ -190,7 +190,10 @@ jobs:
         # создаётся временный dummy из шаблона и удаляется после проверки.
         run: |
           cp .env.production.example .env.production
+          # ADR 0001: docker-compose.yml требует SUPABASE_DATABASE_URL
+          # (единый Supabase-стек) — для валидации достаточно dummy.
           POSTGRES_PASSWORD=ci-dummy \
+          SUPABASE_DATABASE_URL=postgresql://supabase:ci-dummy@supabase-db:5432/supabase \
           MEILI_MASTER_KEY=ci-dummy \
           JWT_SECRET=ci-dummy-jwt-secret-32-chars-aaaaaaaa \
           JWT_REFRESH_SECRET=ci-dummy-jwt-refresh-secret-32-chars-a \

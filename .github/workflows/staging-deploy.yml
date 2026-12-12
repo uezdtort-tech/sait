@@ -10,9 +10,10 @@
 # Условия допуска (§7):
 #   • CI (lint/typecheck/test/build/docker/security/migrations-pg17/deps-audit)
 #     завершился success на том же SHA;
-#   • pre-deploy проверки: миграции применяются ledger-мигратором из ТОГО ЖЕ
-#     SHA, staging-БД отдельная (STAGING_DATABASE_URL — ВЛАДЕЛЕЦ), backup
-#     staging перед апдейтом, конфиг-совместимость (env-check);
+#   • pre-deploy проверки: миграции применяются supabase-app-migrator'ом
+#     (единый Supabase-стек, ADR 0001) из ТОГО ЖЕ SHA, staging-БД отдельная
+#     (SUPABASE_DATABASE_URL staging — ВЛАДЕЛЕЦ), backup staging перед
+#     апдейтом, конфиг-совместимость (env-check);
 #   • post-deploy: smoke tests + health checks + фиксация результата в
 #     run summary; при провале хотя бы одной обязательной проверки релиз
 #     помечается FAILED и НЕ считается готовым (§7, §19).
@@ -111,8 +112,9 @@ jobs:
       - name: Migration dry-run против чистой PG17 (в CI-контейнере)
         run: |
           echo "Миграции уже проверены job'ом migrations-pg17 в CI на том же SHA."
-          echo "Здесь фиксируется требование: staging-БД обновляется ТОЛЬКО ledger-мигратором"
-          echo "из образа того же SHA (см. deploy-step ниже и STAGING_DEPLOYMENT.md §4)."
+          echo "Здесь фиксируется требование: staging-БД обновляется ТОЛЬКО"
+          echo "supabase-app-migrator'ом из образа того же SHA (единый Supabase-стек,"
+          echo "docker-compose.supabase.yml — см. deploy-step ниже и STAGING_DEPLOYMENT.md §4)."
 
   # ===== 3. Deploy на staging (REQUIRES OWNER SECRETS) =====
   deploy:
@@ -124,7 +126,7 @@ jobs:
       # secrets недоступны в step-level if — гейт через job-level env
       STAGING_HOST_SET: ${{ secrets.STAGING_HOST != '' }}
     steps:
-      - name: Deploy via SSH (sha-tagged image + ledger migrator + healthcheck)
+      - name: Deploy via SSH (sha-tagged image + supabase-app-migrator (единый стек) + healthcheck)
         if: ${{ env.STAGING_HOST_SET == 'true' }}
         uses: appleboy/ssh-action@v1.2.5
         with:
@@ -135,15 +137,22 @@ jobs:
             set -e
             SHA="${{ needs.gate.outputs.sha }}"
             echo "Staging deploy SHA=$SHA"
+            # Единый Supabase-стек (ADR 0001): app-сервисы из docker-compose.yml,
+            # СУБД/Storage/мигратор — из docker-compose.supabase.yml (один
+            # проект, общая сеть conditera-net).
+            COMPOSE="docker compose -f docker-compose.yml -f docker-compose.supabase.yml"
             # 1) Backup staging-БД перед апдейтом (pg_dump; §7 pre-deploy)
             cd /opt/conditera-staging
             ./scripts/ops/backup-staging.sh || { echo "FAIL: staging backup"; exit 1; }
-            # 2) Миграции из образа того же SHA (ledger, fail-fast)
-            docker compose pull migrator web || { echo "FAIL: pull"; exit 1; }
-            docker compose run --rm migrator || { echo "FAIL: migrations"; exit 1; }
+            # 2) Миграции из образа того же SHA: supabase-app-migrator применяет
+            #    supabase/migrations по журналу public.schema_migrations
+            #    (init-scripts/01-apply-migrations.sh, fail-fast); его зависимости
+            #    (supabase-db, supabase-storage) compose поднимает сам.
+            $COMPOSE pull web supabase-app-migrator || { echo "FAIL: pull"; exit 1; }
+            $COMPOSE run --rm supabase-app-migrator || { echo "FAIL: migrations"; exit 1; }
             # 3) Rollout web
             WEB_IMAGE="ghcr.io/${{ github.repository }}:sha-${SHA:0:7}" \
-              docker compose up -d --no-deps web
+              $COMPOSE up -d --no-deps web
             # 4) Health: readiness до признания успеха
             for i in $(seq 1 10); do
               if curl -sf http://127.0.0.1:3000/api/health | grep -q '"status":"ok"'; then

@@ -289,62 +289,8 @@ export const WORKFLOWS: Workflow[] = [
   },
 ];
 
-// ===== Cron run logs (in-memory demo, in prod stored in SiteSetting) =====
-export interface CronRun {
-  workflow: string;
-  status: "success" | "failed" | "running";
-  timestamp: string;
-  duration?: number;
-  sent?: number;
-  notified?: number;
-  totalPoints?: number;
-  errorMessage?: string;
-}
-
-// Mock recent runs for preview
-export const MOCK_RECENT_RUNS: CronRun[] = [
-  {
-    workflow: "abandoned-cart",
-    status: "success",
-    timestamp: new Date(Date.now() - 23 * 60 * 1000).toISOString(),
-    duration: 1240,
-    sent: 12,
-  },
-  {
-    workflow: "expiring-bonuses",
-    status: "success",
-    timestamp: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(),
-    duration: 890,
-    notified: 8,
-    totalPoints: 4250,
-  },
-  {
-    workflow: "abandoned-cart",
-    status: "success",
-    timestamp: new Date(Date.now() - 83 * 60 * 1000).toISOString(),
-    duration: 1180,
-    sent: 15,
-  },
-  {
-    workflow: "weekly-digest",
-    status: "success",
-    timestamp: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
-    duration: 4520,
-    sent: 1247,
-  },
-  {
-    workflow: "expiring-bonuses",
-    status: "success",
-    timestamp: new Date(Date.now() - 27 * 60 * 60 * 1000).toISOString(),
-    duration: 920,
-    notified: 11,
-    totalPoints: 6800,
-  },
-  {
-    workflow: "abandoned-cart",
-    status: "failed",
-    timestamp: new Date(Date.now() - 143 * 60 * 1000).toISOString(),
-    duration: 340,
-    errorMessage: "Connection timeout to /api/cron/abandoned-cart",
-  },
-];
+// ===== История запусков — РЕАЛЬНЫЕ данные (task 4-d/1) =====
+// Моки MOCK_RECENT_RUNS/CronRun удалены: список воркфлоу отдаёт
+// GET /api/admin/n8n-workflows (каталог /n8n-workflows/*.json), история
+// запусков — GET /api/admin/n8n-workflows/runs (audit_log, action 'n8n*'
+// от src/lib/n8n.ts dead-letter и /api/webhooks/n8n).

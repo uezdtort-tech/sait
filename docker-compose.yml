@@ -1,6 +1,17 @@
 # ===== Docker Compose для "Уездного кондитера" (production) =====
-# Запуск: docker-compose up -d
-# Требует .env.production со всеми секретами (см. .env.example)
+# Запуск: docker compose -f docker-compose.yml -f docker-compose.supabase.yml up -d
+#
+# ADR 0001 (единый Supabase-стек): этот compose содержит ТОЛЬКО app-сервисы
+# (web, redis, meilisearch, chat-service, n8n, caddy, smp, simplex-bridge, mailu).
+# СУБД/пулер/миграции — в docker-compose.supabase.yml:
+#   • БД: supabase-db (единый Supabase Runtime PG17, том supabase_db_data);
+#   • пулер: supabase-pooler (Supavisor) — conditera-db/pgbouncer УДАЛЕНЫ;
+#   • миграции: supabase-app-migrator (init-scripts/01-apply-migrations.sh,
+#     журнал public.schema_migrations) — единственный путь применения
+#     supabase/migrations в проде (локальный путь — scripts/db/setup.mjs).
+# Требует .env.production со всеми секретами (см. .env.production.example):
+#   SUPABASE_DATABASE_URL — DATABASE_URL от supabase-db/supabase-pooler
+#   (единый Supabase-стек, docker-compose.supabase.yml).
 # ====================================================================
 
 # Общие настройки логирования (ротация логов)
@@ -16,37 +27,6 @@ x-default-restart: &default-restart
   restart: unless-stopped
 
 services:
-  # ===== Migrator (init-контейнер — применяет миграции БД один раз) =====
-  migrator:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      target: migrator
-    container_name: conditera-migrator
-    restart: "no"  # запускается один раз, затем завершается
-    env_file:
-      - .env.production
-    environment:
-      # Миграции идут НАПРЯМУЮ к PostgreSQL (не через PgBouncer!)
-      # PgBouncer в transaction mode не поддерживает DDL операции
-      - DATABASE_URL=postgresql://conditera:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}@db:5432/conditera?schema=public
-      # POSTGRES_USER/DB нужны для init-scripts/01-apply-migrations.sh
-      - POSTGRES_USER=conditera
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
-      - PGPASSWORD=${POSTGRES_PASSWORD}
-      - POSTGRES_DB=conditera
-      # Скрипт мигратора использует libpq; DATABASE_URL сам по себе не читается psql.
-      - PGHOST=db
-      - PGPORT=5432
-      - PGUSER=conditera
-      - PGDATABASE=conditera
-    depends_on:
-      db:
-        condition: service_healthy
-    logging: *default-logging
-    networks:
-      - conditera-net
-
   # ===== Веб-приложение (Next.js) =====
   web:
     build:
@@ -73,10 +53,18 @@ services:
     environment:
       # pay4: версия развёрнутого образа (видна в /api/health)
       - APP_VERSION=${WEB_TAG:-dev}
-      # Подключение через PgBouncer (порт 5432 внутри контейнера pgbouncer)
-      # PgBouncer мультиплексирует соединения к реальной БД (db:5432)
-      - DATABASE_URL=postgresql://conditera:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}@pgbouncer:5432/conditera?schema=public&pgbouncer=true
-      - DIRECT_DATABASE_URL=postgresql://conditera:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}@db:5432/conditera?schema=public
+      # Единый Supabase-стек (docker-compose.supabase.yml): DATABASE_URL от
+      # supabase-db/supabase-pooler (Supavisor) — собственные conditera-db и
+      # pgbouncer удалены (ADR 0001, отказ от split-brain двух PostgreSQL).
+      - DATABASE_URL=${SUPABASE_DATABASE_URL:?set in .env.production}
+      # DIRECT_DATABASE_URL больше не указывает на отдельный «app-Postgres»:
+      # цели та же единая БД Supabase (миграции/DDL — только через
+      # supabase-app-migrator, см. ADR 0001).
+      - DIRECT_DATABASE_URL=${SUPABASE_DATABASE_URL:?set in .env.production}
+      # Реальный supabase-storage как backing для /storage/v1 (прозрачный
+      # upstream-прокси в src/app/storage/v1/[...path]/route.ts; сервис и
+      # внутренний порт 5000 — docker-compose.supabase.yml).
+      - STORAGE_UPSTREAM_URL=${STORAGE_UPSTREAM_URL:-http://supabase-storage:5000}
       - REDIS_URL=redis://redis:6379
       # MEILI_URL — единый контракт с src/lib/meilisearch.ts:33 (раньше здесь был
       # MEILISearch_URL со сломанным регистром — код эту переменную не читал)
@@ -137,10 +125,6 @@ services:
       - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}
       - GOOGLE_OAUTH_REDIRECT=${GOOGLE_OAUTH_REDIRECT:-}
     depends_on:
-      migrator:
-        condition: service_completed_successfully
-      pgbouncer:
-        condition: service_healthy
       redis:
         condition: service_healthy
       meilisearch:
@@ -163,110 +147,16 @@ services:
     networks:
       - conditera-net
 
-  # ===== PostgreSQL (продакшн БД) =====
-  # ВАЖНО: версия PostgreSQL должна совпадать с форматом существующего volume.
-  # НЕЛЬЗЯ удалять volume для "исправления" несовместимости major-версии.
-  # Обновление допускается только через проверенный pg_upgrade/pg_dump+restore
-  # с резервной копией и контрольной сверкой данных.
-  db:
-    image: public.ecr.aws/docker/library/postgres:17-alpine
-    container_name: conditera-db
-    <<: *default-restart
-    environment:
-      POSTGRES_USER: conditera
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
-      POSTGRES_DB: conditera
-    # НЕ пробрасываем порт 5432 наружу — БД доступна только в сети conditera-net
-    expose:
-      - "5432"
-    volumes:
-      - postgres_data_v17:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U conditera -d conditera"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
-    deploy:
-      resources:
-        limits:
-          cpus: '1.0'
-          memory: 1G
-        reservations:
-          cpus: '0.25'
-          memory: 256M
-    logging: *default-logging
-    networks:
-      - conditera-net
-
-  # ===== PgBouncer (connection pooling для PostgreSQL) =====
-  # Мультиплексирует соединения: 200 клиентских → 20 реальных к БД.
-  # Prisma открывает connection per query → без пулера PostgreSQL падает при 100+ юзеров.
-  # Режим transaction: поддерживает все Prisma-операции, но НЕ поддерживает
-  # session-level features (temp tables, SET без транзакции, LISTEN/NOTIFY).
-  # Для Prisma этого достаточно — все запросы в явных транзакциях.
-  pgbouncer:
-    # Пин 1.25 (последняя стабильная линия 1.25.x, 2026-09): `latest` запрещён —
-    # непиннутый тег = непредсказуемый деплой (см. docker-static-review).
-    image: pgbouncer/pgbouncer:1.25
-    container_name: conditera-pgbouncer
-    <<: *default-restart
-    environment:
-      DATABASES_HOST: db
-      DATABASES_PORT: 5432
-      DATABASES_USER: conditera
-      DATABASES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
-      DATABASES_DBNAME: conditera
-      PGBOUNCER_LISTEN_PORT: 5432
-      # Pool mode: transaction (рекомендуется для Prisma)
-      PGBOUNCER_POOL_MODE: transaction
-      # Максимум клиентских соединений к пулеру
-      PGBOUNCER_MAX_CLIENT_CONN: 200
-      # Размер пула реальных соединений к БД
-      PGBOUNCER_DEFAULT_POOL_SIZE: 20
-      # Минимум соединений (держим открытыми)
-      PGBOUNCER_MIN_POOL_SIZE: 5
-      # Reserve pool — для пиковых нагрузок
-      PGBOUNCER_RESERVE_POOL_SIZE: 5
-      PGBOUNCER_RESERVE_POOL_TIMEOUT: 3
-      # Idle timeout — закрывать простаивающие соединения (сек)
-      PGBOUNCER_SERVER_IDLE_TIMEOUT: 240
-      # Query timeout (сек) — убивать долгие запросы
-      PGBOUNCER_QUERY_TIMEOUT: 60
-      # Логирование
-      PGBOUNCER_LOG_CONNECTIONS: "1"
-      PGBOUNCER_LOG_DISCONNECTIONS: "0"
-      PGBOUNCER_LOG_POOLER_ERRORS: "1"
-      PGBOUNCER_LOG_STATS: "0"
-      # Private Compose network; fixed upstream credentials are supplied above.
-      PGBOUNCER_AUTH_TYPE: any
-    expose:
-      - "5432"
-    ports:
-      # v4.6: только localhost — pgAdmin/DBeaver с самой машины;
-      # извне PgBouncer недоступен (учётные данные БД не должны быть
-      # доступны из интернета).
-      - "127.0.0.1:6432:5432"
-    depends_on:
-      db:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "pgrep pgbouncer"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 5s
-    deploy:
-      resources:
-        limits:
-          cpus: '0.3'
-          memory: 128M
-        reservations:
-          cpus: '0.1'
-          memory: 32M
-    logging: *default-logging
-    networks:
-      - conditera-net
+  # ===== PostgreSQL / PgBouncer УДАЛЕНЫ (ADR 0001, консолидация split-brain) =====
+  # Раньше здесь жили conditera-db (db) и conditera-pgbouncer (pgbouncer) —
+  # параллельный PostgreSQL-стек рядом с Supabase (supabase-db). Теперь БД одна:
+  # supabase-db из docker-compose.supabase.yml (единый Supabase Runtime PG17),
+  # пулер — supabase-pooler (Supavisor). Строка подключения — env
+  # SUPABASE_DATABASE_URL в web (см. .env.production).
+  # ВАЖНО про старый том postgres_data_v17: данные conditera-db не удаляются
+  # этим compose-файлом; при консолидации БД переносятся pg_dump/restore в
+  # supabase-db (docs/DEPLOY_RUNBOOK.md). Том объявлен только как dangling
+  # (не используется сервисами) и может быть удалён вручную ПОСЛЕ сверки дампа.
 
   # ===== Meilisearch (full-text search для каталога товаров) =====
   # Мгновенный поиск с опечатками, фильтрами, фасетами.
@@ -476,7 +366,7 @@ services:
   # ВНИМАНИЕ: SimpleX-сервисы (smp-server + simplex-bridge) — опциональны.
   # Они нужны только для E2E-чата PREMIUM-пользователей.
   # Чтобы запустить стек без SimpleX (например для первого деплоя или тестов):
-  #   docker compose up -d web db redis chat-service n8n caddy
+  #   docker compose -f docker-compose.yml -f docker-compose.supabase.yml up -d web redis chat-service n8n caddy
   # Или создать профиль: docker compose --profile simplex up -d
   smp-server:
     image: simplexchat/smp-server:v7.1.0
@@ -601,7 +491,9 @@ services:
       - conditera-net
 
 volumes:
-  postgres_data_v17:
+  # postgres_data_v17 УДАЛЁН из активных томов (conditera-db снесён — ADR 0001):
+  # физический том остаётся в docker до ручного `docker volume rm` — сначала
+  # сверить pg_dump conditera-db → supabase-db (docs/DEPLOY_RUNBOOK.md).
   redis_data:
   caddy_data:
   caddy_config:
@@ -613,5 +505,9 @@ volumes:
   mailu_mail:
 
 networks:
+  # Имя сети совпадает с сетью docker-compose.supabase.yml: при запуске
+  # `docker compose -f docker-compose.yml -f docker-compose.supabase.yml ...
+  # оба файла сливаются в ОДИН проект, и conditera-net — это одна общая сеть
+  # (web видит supabase-db / supabase-storage / supabase-kong напрямую).
   conditera-net:
     driver: bridge
