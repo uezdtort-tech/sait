@@ -44,7 +44,10 @@ COPY . .
 ARG GIT_SHA=unknown
 ENV APP_VERSION=${GIT_SHA}
 ARG NEXT_PUBLIC_SUPABASE_ANON_KEY
-ENV NEXT_PUBLIC_SUPABASE_ANON_KEY=$${NEXT_PUBLIC_SUPABASE_ANON_KEY}
+# ВАЖНО: ${ARG} (не $${...}) — Dockerfile трактует $$ как экранированный $,
+# и в бандл попадал литерал "${NEXT_PUBLIC_SUPABASE_ANON_KEY}" вместо ключа
+# (prod-инцидент 2026-12-13: "stub-anon-key" в чанках .next/static).
+ENV NEXT_PUBLIC_SUPABASE_ANON_KEY=${NEXT_PUBLIC_SUPABASE_ANON_KEY}
 
 # Собираем Next.js со standalone-выходом (см. next.config.ts: output: "standalone")
 ENV NEXT_TELEMETRY_DISABLED=1
@@ -76,7 +79,8 @@ WORKDIR /app
 ARG GIT_SHA=unknown
 ENV APP_VERSION=${GIT_SHA}
 ARG NEXT_PUBLIC_SUPABASE_ANON_KEY
-ENV NEXT_PUBLIC_SUPABASE_ANON_KEY=$${NEXT_PUBLIC_SUPABASE_ANON_KEY}
+# Тот же контракт, что в builder: реальное значение ARG, без экранирования $$.
+ENV NEXT_PUBLIC_SUPABASE_ANON_KEY=${NEXT_PUBLIC_SUPABASE_ANON_KEY}
 
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1

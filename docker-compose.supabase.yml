@@ -1,7 +1,16 @@
 # ====================================================================
 # docker-compose.supabase.yml — Self-hosted Supabase для «Уездный кондитер»
 # ====================================================================
-# Запуск: docker-compose -f docker-compose.supabase.yml up -d
+# ЗАПУСК — ТОЛЬКО ВМЕСТЕ С app-файлом (ADR 0001, один проект = одна сеть):
+#   docker compose -f docker-compose.yml -f docker-compose.supabase.yml up -d
+#
+# ЗАПРЕЩЁН отдельный запуск этого файла («docker compose -f
+# docker-compose.supabase.yml up -d»): проект получит ИМЯ по каталогу и
+# СОБСТВЕННУЮ сеть <проект>_conditera-net, а app-контейнеры останутся в своей
+# сети — DNS-алиасы supabase-kong/supabase-db для web НЕ разрезолвятся.
+# Именно так на проде возник split-brain (2026-12-13): CLI-стек в
+# supabase_network_conditera, web — в conditeraru_conditera-net, и
+# SUPABASE_INTERNAL_URL давал «fetch failed» на регистрации/логине.
 #
 # Включает стек Supabase: Postgres, Kong, Auth, REST, Realtime, Storage,
 # Edge Runtime, Supavisor, Studio, postgres-meta, imgproxy, Logflare и Vector.

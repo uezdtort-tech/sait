@@ -34,7 +34,16 @@ services:
       dockerfile: Dockerfile
       target: runner
       args:
-        - NEXT_PUBLIC_SUPABASE_ANON_KEY=$${NEXT_PUBLIC_SUPABASE_ANON_KEY}
+        # NEXT_PUBLIC_* инлайнятся в бандл НА ЭТАПЕ СБОРКИ: build-args обязаны
+        # передавать РЕАЛЬНЫЕ значения (compose-интерполяция из .env/shell).
+        # ИСТОРИЯ БАГА (prod 2026-12-13): было $${NEXT_PUBLIC_SUPABASE_ANON_KEY}
+        # — compose экранировал $$ в литерал "${...}" → в бандл попадал
+        # фиктивный ключ (fallback "stub-anon-key" из src/lib/supabase/*),
+        # и браузерный supabase-js был неработоспособен.
+        - GIT_SHA=${WEB_TAG:-local}
+        - NEXT_PUBLIC_SUPABASE_ANON_KEY=${NEXT_PUBLIC_SUPABASE_ANON_KEY:-}
+        - NEXT_PUBLIC_SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL:-https://conditera.ru/api}
+        - NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL:-https://conditera.ru}
     # pay4: образ по SHA-тегу из CI (immutable). WEB_IMAGE задаётся деплоем;
     # локально (без CI) образ собирается из build: ниже
     image: ${WEB_IMAGE:-conditera:local}
@@ -73,9 +82,12 @@ services:
       - N8N_WEBHOOK_BASE_URL=http://n8n:5678/webhook
       - N8N_WEBHOOK_SECRET=${N8N_WEBHOOK_SECRET:-}
       - MEILI_MASTER_KEY=${MEILI_MASTER_KEY:?MEILI_MASTER_KEY required}
+      # Единая точка server-side Supabase (auth.admin.*, каталог через PostgREST):
+      # Kong merged-стека (docker-compose.supabase.yml, та же сеть conditera-net).
+      # ВАЖНО (prod 2026-12-13): алиас "kong" / CLI-имена вида supabase_kong_conditera
+      # в этой сети НЕ существуют — "fetch failed" на регистрации/логине.
       - SUPABASE_INTERNAL_URL=http://conditera-supabase-kong:8000
       - NODE_ENV=production
-      - NEXT_PUBLIC_SUPABASE_URL=https://conditera.ru
       # Telegram bot + канал (для уведомлений о заказах, лидах, тикетах)
       - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
       - TELEGRAM_CHANNEL_ID=${TELEGRAM_CHANNEL_ID:-}
@@ -113,7 +125,11 @@ services:
       - NEXT_PUBLIC_LEGAL_ADDRESS=${NEXT_PUBLIC_LEGAL_ADDRESS:-}
       - NEXT_PUBLIC_FOUNDED_YEAR=${NEXT_PUBLIC_FOUNDED_YEAR:-2024}
       - NEXT_PUBLIC_SUPABASE_ANON_KEY=${NEXT_PUBLIC_SUPABASE_ANON_KEY:-}
-      - NEXT_PUBLIC_SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL:-https://conditera.ru}
+      # Канон (Caddyfile + .env.production.example): суффикс /api ОБЯЗАТЕЛЕН —
+      # supabase-js добавляет /auth/v1|/rest/v1 к этому URL, Caddy снимает
+      # префикс /api и передаёт в Kong. Без /api браузер попадает в /auth/v1
+      # мимо Kong → 404 через Next.
+      - NEXT_PUBLIC_SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL:-https://conditera.ru/api}
       - NEXT_PUBLIC_YANDEX_MAPS_API_KEY=${NEXT_PUBLIC_YANDEX_MAPS_API_KEY:-}
       - YANDEX_CLIENT_ID=${YANDEX_CLIENT_ID:-}
       - YANDEX_CLIENT_SECRET=${YANDEX_CLIENT_SECRET:-}
@@ -306,7 +322,13 @@ services:
       - n8n_data:/home/node/.n8n
       - ./n8n-workflows:/imports
       - ./scripts/n8n-entrypoint.sh:/usr/local/bin/conditera-n8n-entrypoint.sh:ro
-    command: ["sh", "/usr/local/bin/conditera-n8n-entrypoint.sh"]
+    # ИСТОРИЯ БАГА (prod 2026-12-13): было command: ["sh", …] — это CMD,
+    # который ДОБАВЛЯЛСЯ к ENTRYPOINT образа ("tini -- /docker-entrypoint.sh"),
+    # и n8n пытался исполнить "sh" как СВОЮ CLI-команду → Error: Command
+    # "sh" not found → рестарт-луп. Скрипт завершается `exec n8n start`,
+    # поэтому entrypoint подменяем целиком, command пуст.
+    entrypoint: ["/bin/sh", "/usr/local/bin/conditera-n8n-entrypoint.sh"]
+    command: []
     depends_on:
       web:
         condition: service_healthy

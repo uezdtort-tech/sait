@@ -10,6 +10,15 @@
 #   3. Для Cloudflare Tunnel: tunnel → http://localhost:80 (Caddy),
 #      НЕ напрямую к web:3000 — иначе при рестарте Next.js будет 502.
 
+# ===== Глобальные настройки =====
+# admin API закреплён ЯВНО: compose-healthcheck контейнера опрашивает
+# http://localhost:2019/config/. Без явного закрепления прод-инстанс отвечал
+# "Connection refused" → контейнер conditera-caddy помечался unhealthy при
+# полностью рабочем сайте (prod-инцидент 2026-12-13).
+{
+        admin localhost:2019
+}
+
 # Основной домен + www-редирект
 conditera.ru, www.conditera.ru {
         # Редирект www → корень (если зашли на www.conditera.ru)

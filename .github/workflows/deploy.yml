@@ -8,9 +8,10 @@
 # (фактический хостинг платформы space-z использует собственный пайплайн
 # .zscripts/, этот workflow — для собственного VPS).
 #
-# Безопасная схема:
-#   1 коммит → 1 образ с immutable SHA-тегом → миграции через ledger-migrator
-#   из ТОГО ЖЕ SHA → controlled rollout → healthcheck → откат на предыдущий SHA.
+# Безопасная схема (ADR 0001, единый Supabase-стек):
+#   1 коммит → 1 образ web с immutable SHA-тегом → миграции через
+#   supabase-app-migrator (merged compose, тот же SHA) → controlled rollout
+#   → healthcheck → откат на предыдущий SHA.
 #
 # ТРЕБОВАНИЯ (один раз, см. docs/DEPLOYMENT.md):
 #   • Secrets: SSH_HOST, SSH_PORT, SSH_USER, SSH_PRIVATE_KEY,
@@ -18,8 +19,8 @@
 #     NEXT_PUBLIC_APP_URL, TELEGRAM_BOT_TOKEN, TELEGRAM_CHANNEL_ID
 #   • .env.production на сервере создаётся ВРУЧНУЮ один раз
 #     (workflow больше НЕ генерирует env-файл и НЕ печатает секреты в логи)
-#   • База может быть пустой (ledger применит 0001..NNNN) или существующей —
-#     тогда заполните schema_migrations (см. DEPLOYMENT.md «База-лайн»)
+#   • На хосте репозиторий /opt/conditera выровнен с деплоируемым SHA
+#     (supabase-app-migrator монтирует ./supabase/migrations из чекаута)
 # ============================================================
 
 name: Deploy to Production
@@ -95,18 +96,7 @@ jobs:
             NEXT_PUBLIC_SUPABASE_ANON_KEY=${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
             NEXT_PUBLIC_APP_URL=${{ secrets.NEXT_PUBLIC_APP_URL }}
 
-      - name: Build and push migrator image
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: ./Dockerfile
-          target: migrator
-          push: true
-          tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:migrator-${{ steps.tag.outputs.sha_tag }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-  # ===== 2. Deploy: миграции → rollout → healthcheck =====
+  # ===== 2. Deploy: миграции (единый стек) → rollout → healthcheck =====
   deploy:
     name: Deploy (migrations, rollout, healthcheck)
     runs-on: ubuntu-latest
@@ -137,36 +127,21 @@ jobs:
 
             echo " Pulling exact version: $SHA_TAG"
             docker pull ${{ env.REGISTRY }}/$IMAGE_NAME:$SHA_TAG
-            docker pull ${{ env.REGISTRY }}/$IMAGE_NAME:migrator-$SHA_TAG
 
-            # Пока приложение и Supabase указывают на разные PostgreSQL,
-            # автоматический деплой запрещён: миграции в одной БД не обновляют другую.
-            if docker inspect conditera-supabase-db >/dev/null 2>&1; then
-              echo "ERROR: найден контейнер conditera-supabase-db (в том числе остановленный). Пока в проекте два независимых PostgreSQL, деплой и миграции запрещены."
-              exit 1
-            fi
-            if ! docker inspect conditera-db >/dev/null 2>&1 || [ "$(docker inspect -f '{{.State.Running}}' conditera-db)" != "true" ]; then
-              echo "ERROR: канонический PostgreSQL conditera-db отсутствует или не запущен."
-              exit 1
-            fi
+            # Единый Supabase-стек (ADR 0001): app-сервисы + СУБД/Storage/мигратор
+            # в ОДНОМ проекте (сеть conditera-net общая). Отдельный запуск
+            # docker-compose.supabase.yml запрещён (split-network split-brain).
+            COMPOSE="docker compose -f docker-compose.yml -f docker-compose.supabase.yml"
 
-            # --- 1. МИГРАЦИИ: one-shot ledger-migrator из ТОГО ЖЕ SHA ---
-            # Скрипт 01-apply-migrations.sh применяет только неотмеченные в
-            # schema_migrations файлы, fail-fast (ON_ERROR_STOP=1).
-            echo " Applying migrations (ledger, fail-fast)..."
-            docker run --rm \
-              --network conditera-net \
-              -e PGHOST=db \
-              -e PGPORT=5432 \
-              -e PGDATABASE=conditera \
-              -e PGUSER=conditera \
-              -e PGPASSWORD="$POSTGRES_PASSWORD" \
-              ${{ env.REGISTRY }}/$IMAGE_NAME:migrator-$SHA_TAG
+            # --- 1. МИГРАЦИИ: supabase-app-migrator (init-scripts/01-apply-migrations.sh,
+            #     журнал public.schema_migrations, fail-fast ON_ERROR_STOP=1).
+            echo " Applying migrations (supabase-app-migrator, fail-fast)..."
+            $COMPOSE run --rm supabase-app-migrator
 
             # --- 2. ROLLOUT: web на immutable SHA-тег (git pull НЕ используется) ---
             echo " Rolling out web@$SHA_TAG..."
             WEB_IMAGE=${{ env.REGISTRY }}/$IMAGE_NAME:$SHA_TAG WEB_TAG=$SHA_TAG \
-              docker compose up -d --no-deps web
+              $COMPOSE up -d --no-deps web
 
             # --- 3. HEALTHCHECK: retry-цикл вместо sleep 30 ---
             echo " Waiting for /api/health (10 x 10s)..."
@@ -194,7 +169,7 @@ jobs:
         run: |
           sleep 10
           BASE="${{ secrets.NEXT_PUBLIC_APP_URL }}"
-          [ -z "$BASE" ] && BASE="https://conditera.space-z.ai"
+          [ -z "$BASE" ] && BASE="https://conditera.ru"
           STATUS=$(curl -sf -o /dev/null -w "%{http_code}" "$BASE/api/health" || echo "000")
           echo "Public health $BASE/api/health → $STATUS"
           if [ "$STATUS" != "200" ]; then

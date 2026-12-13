@@ -56,19 +56,13 @@ const eslintConfig = [...nextCoreWebVitals, ...nextTypescript, {
     "examples/**",
     "skills/**",
     "scripts/**", // build/utility scripts (CommonJS allowed)
-    ".merge-ws/**", // чужой git-worktree (merge/pub-20261124) — вне lint-гейта
-    "archive/mobile-app/**",
-    "archive/prisma-v1/**", // v1.0 Prisma-схема и prisma-safe-select — архив (prisma/ удалена в v2.0)
-    "archive/scripts-v1/**", // v1.0 pglite/py-скрипты и regression-воркфлоу — архив, вне lint-гейта
-    "mobile-app/**", // дубликат archive/mobile-app (74c12f0: NOT MAINTAINED, ZV31-015 CLOSED) — вне lint-гейта
     "mini-services/**",
-    "backups/**",
     "tests/**",
     "upload/**", // markdown/TZ files
+    "download/**", // архивные спецификации/PDF/отчёты — вне кода приложения
     "tool-results/**",
     "supabase/functions/**", // Deno Edge Functions (different runtime)
     "supabase/seed*.sql",
-    "conditera-v2/**", // v2 rebuild (отдельный git-репозиторий, свой lint/tsc; D13: живёт внутри my-project — переживает recycle песочницы)
   ]
 }];
 

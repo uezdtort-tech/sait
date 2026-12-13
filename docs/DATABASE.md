@@ -1,5 +1,21 @@
 # База данных «Уездный кондитер» — разворачивание и управление
 
+> ⚠️ **УСТАРЕЛ — НЕ ИСПОЛЬЗОВАТЬ КАК ИНСТРУКЦИЮ (баннер 2026-12-13).**
+> Снимок актуален на 2026-10-09. С тех пор всё изменилось, и часть советов
+> здесь ОПАСНА:
+>
+> | Утверждение здесь | Факт (проверено 2026-12-13) |
+> |---|---|
+> | PostgreSQL 18 | **PG17** (единый Supabase Runtime `supabase/postgres:17.12.0.006`, ADR 0001) |
+> | 59 миграций / 228 таблиц | **113 миграций** / **265 таблиц** в `public` (журнал `public.schema_migrations` — 113 записей) |
+> | PGlite-вариант | PGlite удалён (`4cb1d9d3`), SQLite `db/custom.db` — только контракт-заглушка упаковки |
+> | «при version mismatch — `down -v` / `volume rm`» | **ЗАПРЕЩЕНО**: `docs/DATABASE_CONSOLIDATION.md` прямо запрещает `docker compose down -v`, `docker volume rm` и перенос PGDATA между мажорными версиями — данные conditera-db не удалять до сверки дампа |
+> | split-brain «Docker dev / Docker Supabase» | устранён ADR 0001: ЕДИНЫЙ merged-стек `docker compose -f docker-compose.yml -f docker-compose.supabase.yml up -d` |
+>
+> Актуальные источники: **docs/adr/0001-supabase-cli-single-stack.md**,
+> **docs/DATABASE_CONSOLIDATION.md**, **docs/DEPLOYMENT.md**,
+> **docs/DOCKER_DEPLOY.md**, **supabase/migrations/** (единственный источник схемы).
+
 ## Обзор
 
 Проект использует **PostgreSQL 18** через **Supabase** как основную БД. Локально
