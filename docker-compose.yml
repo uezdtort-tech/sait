@@ -65,7 +65,7 @@ services:
       # Единый Supabase-стек (docker-compose.supabase.yml): DATABASE_URL от
       # supabase-db/supabase-pooler (Supavisor) — собственные conditera-db и
       # pgbouncer удалены (ADR 0001, отказ от split-brain двух PostgreSQL).
-      - DATABASE_URL=${SUPABASE_DATABASE_URL:?set in .env.production}
+      - DATABASE_URL=postgresql://supabase:6LEzugWjnPkPOq9EOqtqpEehQ6IQoRs8@supabase-db:5432/supabase
       # DIRECT_DATABASE_URL больше не указывает на отдельный «app-Postgres»:
       # цели та же единая БД Supabase (миграции/DDL — только через
       # supabase-app-migrator, см. ADR 0001).
