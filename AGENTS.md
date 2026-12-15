@@ -29,8 +29,9 @@ Next.js 16 App Router + TypeScript 5 + Tailwind 4/shadcn/ui + Supabase-стек
 
 ## 0. Железные правила (читать до любых действий)
 
-1. Ничего не делать с production (conditera.ru, 185.218.111.176) — прод
-   обслуживает владелец. Агент работает только с локальной копией.
+1. Действия с production (conditera.ru, 185.218.111.176) — ТОЛЬКО по явной
+   инструкции владельца и только с прод-хоста, по разделу 8. Без такой
+   инструкции агент ограничивается локальной копией и пушем в main.
 2. Секреты: не печатать значения `.env*`, не коммитить их, токены git
    передавать только в одноразовом URL и не сохранять в файлах.
 3. Схему БД менять ТОЛЬКО миграциями в `supabase/migrations/NNNN_*.sql`
@@ -150,12 +151,67 @@ bun run lint                            # 0 ошибок — обязатель�
 - API-роуты в `src/app/api/**` — обычные Route Handlers; серверный SDK
   (z-ai-web-dev-sdk, supabaseAdmin) — только на сервере, не в клиенте.
 
-## 8. Production (справочно — НЕ для агента)
+## 8. Production-развёртывание (conditera.ru — целевой контур)
 
-Развёртывание прод-контура: `docker-compose.yml` (+ `docker-compose.supabase.yml`),
-reverse-proxy `Caddyfile`, CI `.github/workflows/deploy.yml`. Канонический хост —
-conditera.ru (www → 301 на apex). Регламент cutover и диагностика хоста:
-`docs/PROD_CUTOVER_RUNBOOK_2026-12-13.md`. Любые действия на проде — только
-владельцем; агент ограничивается пушем в `main` (CI поднимает образы).
+Целевой контур — ПОЛНЫЙ прод-стек, а не упрощённый dev-набор.
+
+### 8.0 Топология
+
+- Домен: `conditera.ru` → `185.218.111.176` (DNS у регистратора выполнен).
+  Caddy: авто-HTTPS, `www` → 301 на apex (канонический хост — обязательное
+  условие корректного OAuth/state-cookie).
+- Основной compose `docker-compose.yml`: web, redis, meilisearch, chat,
+  n8n, caddy (+ опциональные профили `simplex`/`mail`: smp, simplex-bridge,
+  mailu).
+- Overlay `docker-compose.supabase.yml` — полный Supabase-стек (9+): db
+  (PG 17), kong, gotrue (auth), postgrest, realtime, storage, imgproxy,
+  postgres-meta, supabase-app-migrator (применяет миграции).
+- Управляющая команда (канон из runbook):
+  `COMPOSE="docker compose -f docker-compose.yml -f docker-compose.supabase.yml"`
+- Регламент cutover/диагностика хоста: `docs/PROD_CUTOVER_RUNBOOK_2026-12-13.md`.
+
+### 8.1 Подготовка окружения
+
+1. `.env.production` из `.env.production.example`: заполнить блоки
+   USER-MUST-FILL (домены, YooKassa live-ключи, SMTP, DaData, Telegram,
+   OAuth-провайдеры).
+2. Секреты Supabase: `scripts/gen-prod-secrets.sh` (JWT secret, service_role,
+   anon и пр.) → в env.
+3. `MEILI_MASTER_KEY` в проде ОБЯЗАТЕЛЕН: без него поиск обслуживается
+   Postgres-fallback'ом (это штатный каскад, но первичный движок — Meili).
+4. В проде `NEXT_PUBLIC_SUPABASE_URL` → публичный Kong-эндпоинт, GoTrue
+   обязателен: health `auth=ok`; configured+unreachable при
+   NODE_ENV=production — критическая деградация (production-gate в /api/health).
+
+### 8.2 AI-провайдер (по выбору владельца)
+
+- Канонический путь AI-агента: `src/lib/ai-config.ts`,
+  `AI_PROVIDER_ORDER=ollama,zai` (допустимы только значения ollama/zai).
+- **Ollama** (self-hosted, рекомендован для прода): `OLLAMA_BASE_URL=http://ollama:11434`
+  (имя сервиса в docker-сети или внешний хост), `OLLAMA_MODEL=<модель>`,
+  `OLLAMA_TIMEOUT_MS=30000`. OLLAMA_BASE_URL не задан → провайдер пропускается.
+- **LM Studio** / другой OpenAI-совместимый сервер — через базовый LLM-блок:
+  `LLM_PROVIDER`, `LLM_MODEL`, `LLM_API_BASE=http://<host>:1234/v1` (LM Studio
+  по умолчанию) или `http://llm:11434/v1` (Ollama), `LLM_API_KEY` при наличии.
+- Платформенный резерв: `AI_ZAI_MODEL=glm-4` (z-ai-web-dev-sdk, только серверно).
+- n8n поднимается основным compose; `N8N_AI_WEBHOOK_URL=https://n8n.conditera.ru`.
+
+### 8.3 Первый запуск
+
+1. env + secrets на прод-хосте (§8.1).
+2. `$COMPOSE up -d` — supabase-app-migrator применит все миграции автоматически.
+3. Проверки: `https://conditera.ru/api/health` → status=ok, database=ok,
+   auth=ok; `/api/search/health` → engines meilisearch=ok; чат `/health`.
+4. Дымовой прогон: вход (email/OAuth), каталог, поиск, карточка товара, чат.
+
+### 8.4 Обновление прода
+
+1. `git pull --ff-only origin main`.
+2. `$COMPOSE build web && $COMPOSE up -d web`; при изменении compose-файлов
+   или Supabase-оверлея — полный `$COMPOSE up -d`.
+3. Менялась схема — `$COMPOSE up supabase-app-migrator` (идемпотентные
+   миграции из supabase/migrations).
+4. Health-проверки §8.3; при деградации — откат на предыдущий образ/тег и
+   доклад владельцу. Ночные watch-обходы (02:00/05:00 +08) следят за живостью.
 
 <!-- END:conditera-agent-guide -->
