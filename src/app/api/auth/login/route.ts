@@ -111,20 +111,69 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       );
     }
 
-    const emailLower = email.toLowerCase();
+    const identifier = email.toLowerCase().trim();
+    // Единый идентификатор: email ИЛИ телефон (модалка входа имеет вкладку
+    // «По телефону» и присылает телефон в том же поле). Раньше телефон
+    // искался по колонке email и всегда давал 401.
+    const isPhoneIdentifier = !identifier.includes("@") && /\d/.test(identifier);
 
-    // 3. Найти пользователя в profiles
-    const { data: user, error } = await supabaseAdmin
-      .from("profiles")
-      .select(
-        `
+    const PROFILE_COLUMNS = `
         id, email, name, phone, password_hash, is_blocked, blocked_reason,
         account_type, city, bonus_balance, loyalty_level, is_verified, deleted_at,
         two_factor_enabled, two_factor_secret, last_login_at
-      `
-      )
-      .eq("email", emailLower)
-      .maybeSingle();
+      `;
+
+    // 3. Найти пользователя в profiles по email (lowercase) или телефону
+    //    (нормализация: сравниваем по «хвосту» из 10 цифр — покрывает
+    //    +7/8/7-форматы и любые разделители «+7 (900) 123-45-67»).
+    let user: Record<string, unknown> | null = null;
+    let error: { message: string } | null = null;
+
+    if (isPhoneIdentifier) {
+      const digits = identifier.replace(/\D/g, "");
+      const phoneTail = digits.length > 10 ? digits.slice(-10) : digits;
+      if (!phoneTail) {
+        return NextResponse.json(
+          { error: "Укажите корректный email или телефон" },
+          { status: 400 }
+        );
+      }
+      // PostgREST `like` не умеет нормализацию («+7 (900) 000-00-01» не
+      // содержит подстроку «9000000001»), поэтому сравниваем по
+      // нормализованному телефону через regexp_replace (pg.Pool — тот же
+      // механизм, что в OAuth callback/register fallback).
+      try {
+        const { getPool } = await import("@/lib/postgrest/pool");
+        const { rows } = await getPool().query(
+          `SELECT id, email, name, phone, password_hash, is_blocked, blocked_reason,
+                  account_type, city, bonus_balance, loyalty_level, is_verified, deleted_at,
+                  two_factor_enabled, two_factor_secret, last_login_at
+           FROM public.profiles
+           WHERE phone IS NOT NULL
+             AND regexp_replace(phone, '\\D', '', 'g') LIKE '%' || $1
+           LIMIT 5`,
+          [phoneTail]
+        );
+        user =
+          rows.find(
+            (p: Record<string, unknown>) =>
+              typeof p.phone === "string" &&
+              p.phone.replace(/\D/g, "").endsWith(phoneTail)
+          ) || null;
+      } catch (phoneEx: unknown) {
+        console.error("[login] phone lookup failed:", phoneEx instanceof Error ? phoneEx.message : phoneEx);
+        error = { message: "phone lookup failed" };
+        user = null;
+      }
+    } else {
+      const { data, error: emailErr } = await supabaseAdmin
+        .from("profiles")
+        .select(PROFILE_COLUMNS)
+        .eq("email", identifier)
+        .maybeSingle();
+      user = data;
+      error = emailErr;
+    }
 
     // 3.a DEV-FALLBACK: Supabase не настроен (isAdminConfigured() === false)
     // — например, локальная dev-среда/preview без запущенного стека.
@@ -132,7 +181,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // механизм, тот же секрет, те же роли). В production с настроенным
     // Supabase эта ветка недостижима (см. src/lib/dev-auth.ts).
     if ((error || !user) && !isAdminConfigured()) {
-      const devUser = findDevFallbackUser(emailLower, password);
+      const devUser = findDevFallbackUser(identifier, password);
       if (devUser) {
         console.warn(
           `[login] DEV-FALLBACK: вход ${devUser.email} без Supabase (dev-сессия).`
@@ -189,6 +238,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       );
     }
 
+    // Канонический email профиля (при входе по телефону идентификатор — не email,
+    // поэтому для GoTrue-сессии берём email из найденного профиля).
+    const canonicalEmail = String(user.email || identifier).toLowerCase();
+
     // 5. verifyPassword (bcryptjs cost 10 — src/lib/auth.ts, см. R4).
     // Переходный период (двойная auth-система): у пользователей, зарегистрированных
     // через SupabaseAuthModal (GoTrue signInWithSignUp), password_hash в profiles нет —
@@ -201,7 +254,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       try {
         const precheck = await getSupabaseServer();
         const { error: gtPreErr } = await precheck.auth.signInWithPassword({
-          email: emailLower,
+          email: canonicalEmail,
           password,
         });
         if (!gtPreErr) {
@@ -248,7 +301,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       try {
         const ssr = await getSupabaseServer();
         const { error: gtErr } = await ssr.auth.signInWithPassword({
-          email: emailLower,
+          email: canonicalEmail,
           password,
         });
         if (gtErr) {
@@ -259,7 +312,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
             const { error: upErr } = await supabaseAdmin.auth.admin
               .updateUserById(user.id, { email_confirm: true });
             if (!upErr) {
-              await ssr.auth.signInWithPassword({ email: emailLower, password });
+              await ssr.auth.signInWithPassword({ email: canonicalEmail, password });
             } else {
               console.warn("[login] GoTrue email confirm update failed:", upErr.message);
             }
@@ -282,7 +335,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
                 healErr.message,
               );
             } else {
-              await ssr.auth.signInWithPassword({ email: emailLower, password });
+              await ssr.auth.signInWithPassword({ email: canonicalEmail, password });
             }
           } else {
             console.warn(

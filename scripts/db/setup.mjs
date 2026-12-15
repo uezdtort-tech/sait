@@ -312,12 +312,12 @@ async function ensureDatabaseExists(url) {
 // 5. Демо-пользователи
 // ============================================================================
 const DEMO_USERS = [
-  { id: "11111111-1111-4111-8111-111111111106", email: "customer@demo.ru", role: "CUSTOMER", name: "Демо Покупатель" },
-  { id: "11111111-1111-4111-8111-111111111101", email: "confectioner@demo.ru", role: "CONFECTIONER", name: "Демо Кондитер (Сахарная печать)", confectionerId: "c0" },
-  { id: "11111111-1111-4111-8111-111111111107", email: "admin@demo.ru", role: "ADMIN", name: "Демо Администратор" },
-  { id: "11111111-1111-4111-8111-111111111108", email: "support@demo.ru", role: "SUPPORT", name: "Демо Поддержка" },
-  { id: "11111111-1111-4111-8111-111111111109", email: "decor@demo.ru", role: "SUPPLIER", name: "Демо Поставщик декора" },
-  { id: "11111111-1111-4111-8111-111111111110", email: "animator@demo.ru", role: "ANIMATOR_AGENCY", name: "Демо Аниматоры" },
+  { id: "11111111-1111-4111-8111-111111111106", email: "customer@demo.ru", role: "CUSTOMER", name: "Демо Покупатель", phone: "+7 (900) 000-00-01" },
+  { id: "11111111-1111-4111-8111-111111111101", email: "confectioner@demo.ru", role: "CONFECTIONER", name: "Демо Кондитер (Сахарная печать)", confectionerId: "c0", phone: "+7 (900) 000-00-02" },
+  { id: "11111111-1111-4111-8111-111111111107", email: "admin@demo.ru", role: "ADMIN", name: "Демо Администратор", phone: "+7 (900) 000-00-03" },
+  { id: "11111111-1111-4111-8111-111111111108", email: "support@demo.ru", role: "SUPPORT", name: "Демо Поддержка", phone: "+7 (900) 000-00-04" },
+  { id: "11111111-1111-4111-8111-111111111109", email: "decor@demo.ru", role: "SUPPLIER", name: "Демо Поставщик декора", phone: "+7 (900) 000-00-05" },
+  { id: "11111111-1111-4111-8111-111111111110", email: "animator@demo.ru", role: "ANIMATOR_AGENCY", name: "Демо Аниматоры", phone: "+7 (900) 000-00-06" },
 ];
 
 async function upsertDemoUsers(client) {
@@ -352,14 +352,15 @@ async function upsertDemoUsers(client) {
       );
 
       await client.query(
-        `INSERT INTO public.profiles (id, email, name, is_verified, password_hash, is_blocked, loyalty_level, bonus_balance)
-         VALUES ($1, $2, $3, true, $4, false, 'BRONZE', 0)
+        `INSERT INTO public.profiles (id, email, name, phone, is_verified, password_hash, is_blocked, loyalty_level, bonus_balance)
+         VALUES ($1, $2, $3, $4, true, $5, false, 'BRONZE', 0)
          ON CONFLICT (id) DO UPDATE SET
            email = EXCLUDED.email,
            name = EXCLUDED.name,
+           phone = EXCLUDED.phone,
            is_verified = true,
            password_hash = EXCLUDED.password_hash`,
-        [u.id, u.email, u.name, passwordHash]
+        [u.id, u.email, u.name, u.phone ?? null, passwordHash]
       );
 
       await client.query(

@@ -13,12 +13,13 @@
  *   • каждый факт использования пишется в лог.
  * В production с настроенным Supabase этот код недостижим.
  *
- * Пароль всех demo-аккаунтов: demo123 (согласован с клиентскими
- * DEMO_ACCOUNTS в auth-modal.tsx и MOCK_USERS).
+ * Пароль всех demo-аккаунтов: Demo123! (согласован с клиентскими
+ * DEMO_ACCOUNTS в auth-modal.tsx и DEMO_PASSWORD в scripts/db/setup.mjs —
+ * единый пароль работает и против сида БД, и против fallback-списка).
  */
 import { timingSafeEqualStr } from "@/lib/secure-compare";
 
-export const DEV_FALLBACK_PASSWORD = "demo123";
+export const DEV_FALLBACK_PASSWORD = "Demo123!";
 
 export interface DevFallbackUser {
   id: string;

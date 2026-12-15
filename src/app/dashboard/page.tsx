@@ -68,10 +68,16 @@ export default function DashboardPage(): React.JSX.Element {
   //     сохраняется (синхронизацию activeRole↔view делает store.setActiveRole).
   const lastUserIdRef = useRef<string | null>(null);
   useEffect(() => {
-    // Если пользователь не авторизован — открываем модалку логина
+    // Если пользователь не авторизован — открываем модалку логина.
+    // STALE-CLOSURE GUARD: снапшот `user` мог устареть — эффект из рендера
+    // «до hydration/auth-sync» выполняется ПОСЛЕ восстановления сессии
+    // (persist-hydration / SupabaseAuthSync уже поставили пользователя и
+    // закрыли модалку). Без проверки актуального состояния store эффект
+    // слепо переоткрывал модалку поверх успешного входа (редирект с главной
+    // на /dashboard показывал «Войдите…» при живой сессии).
     if (!user) {
       lastUserIdRef.current = null;
-      setAuthModalOpen(true);
+      if (!useAppStore.getState().user) setAuthModalOpen(true);
       return;
     }
     const userChanged = lastUserIdRef.current !== user.id;

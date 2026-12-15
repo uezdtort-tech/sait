@@ -8,6 +8,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { createHash, randomBytes } from "crypto";
+import { APP_URL } from "@/lib/app-url";
 
 type Provider = "google" | "yandex" | "vk" | "telegram";
 
@@ -135,6 +136,42 @@ export async function GET(
       },
       { status: 400 }
     );
+  }
+
+  // ===== Canonical-host guard ( defense-in-depth против «неверный state») =====
+  // OAuth-cookies (state/PKCE-verifier) — host-only: если пользователь начал
+  // вход на www.conditera.ru, а callback закреплён за conditera.ru (env
+  // YANDEX_OAUTH_REDIRECT и APP_URL), cookie на callback не попадёт.
+  // Caddy-редирект www→apex — первая линия; этот guard — вторая: любой
+  // не-канонический хост (кроме dev/localhost) уводим на канонический origin
+  // 307-редиректом с сохранением query (mode=check тоже безопасно проходит).
+  {
+    const requestHost = (request.headers.get("x-forwarded-host") || request.nextUrl.host || "").split(":")[0];
+    const appHost = (() => {
+      try {
+        return new URL(APP_URL).hostname;
+      } catch {
+        return "";
+      }
+    })();
+    const isLocalHost =
+      !requestHost ||
+      requestHost === "localhost" ||
+      requestHost === "127.0.0.1" ||
+      requestHost === "0.0.0.0" ||
+      /^\d+\.\d+\.\d+\.\d+$/.test(requestHost) ||
+      requestHost.endsWith(".local");
+    const isCanonical =
+      !appHost ||
+      appHost === requestHost ||
+      appHost === "localhost" ||
+      /^\d+\.\d+\.\d+\.\d+$/.test(appHost);
+    if (!isLocalHost && !isCanonical && requestHost !== appHost) {
+      const canonicalUrl = new URL(request.nextUrl.pathname + request.nextUrl.search, APP_URL);
+      const response = NextResponse.redirect(canonicalUrl, { status: 307 });
+      response.headers.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
+      return response;
+    }
   }
 
   const config = getProviderConfig(provider);

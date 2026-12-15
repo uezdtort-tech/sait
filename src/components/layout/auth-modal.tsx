@@ -50,6 +50,13 @@ import { LEGAL_TYPES } from "@/lib/mock-data-corporate";
 import type { Role, UserLegalInfo } from "@/lib/types";
 import type { User as StoreUser } from "@/lib/types";
 
+/**
+ * Демо-аккаунты — ТОЧНОЕ зеркало сидов scripts/db/setup.mjs (DEMO_USERS,
+ * пароль всех: Demo123!). Раньше кнопки быстрого входа шлли demo123/admin123
+ * и несуществующие email (supplier@demo.ru, courier@demo.ru,
+ * events@technopolis.ru) — против реального сида БД они всегда давали 401.
+ * Любое изменение сида обязано синхронно отражаться здесь (и наоборот).
+ */
 const DEMO_ACCOUNTS: {
   role: Role;
   label: string;
@@ -61,57 +68,57 @@ const DEMO_ACCOUNTS: {
 }[] = [
   {
     role: "CUSTOMER",
-    label: "Покупатель (физлицо)",
+    label: "Покупатель",
     email: "customer@demo.ru",
-    password: "demo123",
+    password: "Demo123!",
     icon: User,
-    description: "Анна Соколова — Москва, уровень Gold, 1240 бонусов",
+    description: "Демо Покупатель — заказы, избранное, бонусы",
     color: "bg-amber-100 text-amber-800",
   },
   {
     role: "CONFECTIONER",
     label: "Кондитер",
     email: "confectioner@demo.ru",
-    password: "demo123",
+    password: "Demo123!",
     icon: Cake,
-    description: "Мария Уездная — Тула, мастер, тариф Premium",
+    description: "Демо Кондитер (Сахарная печать) — кабинет и заказы",
     color: "bg-rose-100 text-rose-800",
   },
   {
     role: "SUPPLIER",
     label: "Поставщик",
-    email: "supplier@demo.ru",
-    password: "demo123",
+    email: "decor@demo.ru",
+    password: "Demo123!",
     icon: Store,
-    description: "Андрей Поляков — Москва, мука и крупы",
+    description: "Демо Поставщик декора — сырье и поставки",
     color: "bg-emerald-100 text-emerald-800",
-  },
-  {
-    role: "COURIER",
-    label: "Курьер",
-    email: "courier@demo.ru",
-    password: "demo123",
-    icon: Truck,
-    description: "Иван Курьеров — Москва, 12 доставок сегодня",
-    color: "bg-blue-100 text-blue-800",
   },
   {
     role: "ADMIN",
     label: "Администратор",
     email: "admin@demo.ru",
-    password: "admin123",
+    password: "Demo123!",
     icon: ShieldCheck,
-    description: "Полный доступ к управлению платформой",
+    description: "Демо Администратор — управление платформой",
     color: "bg-purple-100 text-purple-800",
   },
   {
-    role: "CORPORATE_CLIENT",
-    label: "Корпоративный клиент (юрлицо)",
-    email: "events@technopolis.ru",
-    password: "demo123",
-    icon: Building2,
-    description: "ООО «Технополис» — счета, НДС, тендеры",
-    color: "bg-indigo-100 text-indigo-800",
+    role: "SUPPORT",
+    label: "Поддержка",
+    email: "support@demo.ru",
+    password: "Demo123!",
+    icon: MessageCircle,
+    description: "Демо Поддержка — обращения пользователей",
+    color: "bg-teal-100 text-teal-800",
+  },
+  {
+    role: "ANIMATOR_AGENCY",
+    label: "Аниматоры",
+    email: "animator@demo.ru",
+    password: "Demo123!",
+    icon: Sparkles,
+    description: "Демо Аниматоры — услуги и мероприятия",
+    color: "bg-orange-100 text-orange-800",
   },
 ];
 
@@ -275,13 +282,38 @@ export function AuthModal() {
     }
   }, [authModalOpen]);
 
+  /**
+   * ТЗ: вход по email ведёт в профиль (кондитеры — в кабинет).
+   * Редирект в личный кабинет после успешного входа/регистрации: /dashboard
+   * рендерит кабинет по главной роли (CUSTOMER → профиль покупателя,
+   * CONFECTIONER → кабинет кондитера — dashboardViewForRole). ?returnTo
+   * (внутренние пути только) сохраняет контекст «вернуться куда было».
+   * Полная навигация (не SPA): cookie-сессия и store инициализируются
+   * детерминированно — SupabaseAuthSync читает /api/auth/session на маунте.
+   */
+  const redirectToCabinet = () => {
+    const queryReturnTo = new URLSearchParams(window.location.search).get("returnTo");
+    const target =
+      queryReturnTo &&
+      queryReturnTo.startsWith("/") &&
+      !queryReturnTo.startsWith("//") &&
+      !queryReturnTo.includes("\\") &&
+      !/[\r\n]/.test(queryReturnTo)
+        ? queryReturnTo
+        : "/dashboard";
+    if (window.location.pathname + window.location.search !== target) {
+      window.location.href = target;
+    }
+  };
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     const loginValue = loginMethod === "email" ? email : phone;
     try {
-      // Единый поток входа: POST /api/auth/login — сервер проверяет пароль,
-      // выпускает JWT и ставит httpOnly cookie-сессию (cd_session), которую
-      // понимают ВСЕ API через getUserFromRequest() (единый auth-контракт).
+      // Единый поток входа: POST /api/auth/login — сервер проверяет пароль
+      // (идентификатор: email ИЛИ телефон), выпускает JWT и ставит httpOnly
+      // cookie-сессию (cd_session), которую понимают ВСЕ API через
+      // getUserFromRequest() (единый auth-контракт).
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -327,6 +359,8 @@ export function AuthModal() {
       setEmail("");
       setPhone("");
       setPassword("");
+      // ТЗ: после входа — в профиль/кабинет по роли
+      redirectToCabinet();
     } catch {
       toast.error("Ошибка входа", {
         description: "Сервер недоступен. Попробуйте ещё раз.",
@@ -522,6 +556,8 @@ export function AuthModal() {
               ? `Организация ${companyName} зарегистрирована. Добро пожаловать, ${storeUser.name}!`
               : `Добро пожаловать, ${storeUser.name}!`,
         });
+        // ТЗ: после регистрации с автовходом — в профиль/кабинет по роли
+        redirectToCabinet();
       } else {
         // Регистрация прошла, автовход не удался — не теряем успех,
         // закрываем модалку и просим войти вручную.
@@ -578,6 +614,8 @@ export function AuthModal() {
       toast.success(`Вход выполнен как ${account.label}`, {
         description: account.description,
       });
+      // ТЗ: после входа — в профиль/кабинет по роли
+      redirectToCabinet();
     } catch {
       toast.error("Ошибка входа", { description: "Сервер недоступен" });
     }
@@ -746,6 +784,42 @@ export function AuthModal() {
                 <span className="text-xs">Google</span>
               </Button>
             </div>
+
+            {/* Демо-аккаунты — точное зеркало сида БД (Demo123! для всех).
+                Раньше блок UI был утерян при рефакторинге: массив и
+                quickLogin оставались орфанной логикой без разметки. */}
+            <details className="group rounded-lg border border-dashed border-border bg-muted/20">
+              <summary className="flex cursor-pointer select-none items-center gap-2 px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground">
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                Демо-аккаунты (быстрый вход)
+                <span className="ml-auto text-[10px] group-open:hidden">показать</span>
+              </summary>
+              <div className="grid grid-cols-2 gap-2 px-3 pb-3 pt-1">
+                {DEMO_ACCOUNTS.map((account) => {
+                  const Icon = account.icon;
+                  return (
+                    <button
+                      key={account.email}
+                      type="button"
+                      onClick={() => quickLogin(account)}
+                      className="flex items-center gap-2 rounded-md border border-border bg-background p-2 text-left transition-colors hover:bg-accent/40"
+                      title={account.description}
+                    >
+                      <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${account.color}`} aria-hidden="true">
+                        <Icon className="h-3.5 w-3.5" />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block truncate text-xs font-medium">{account.label}</span>
+                        <span className="block truncate text-[10px] text-muted-foreground">{account.email}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="px-3 pb-2 text-[10px] text-muted-foreground">
+                Пароль всех демо-аккаунтов: Demo123! (сид scripts/db/setup.mjs)
+              </p>
+            </details>
           </TabsContent>
 
           {/* Register */}

@@ -19,11 +19,18 @@
         admin localhost:2019
 }
 
-# Основной домен + www-редирект
-conditera.ru, www.conditera.ru {
-        # Редирект www → корень (если зашли на www.conditera.ru)
-        # (Caddy автоматически делает это через 'www.conditera.ru' в сертификате)
+# ===== www → apex: канонический хост =====
+# Раньше www.conditera.ru обслуживал тот же сайт без редиректа (комментарий
+# ниже ошибочно утверждал авто-редирект). OAuth-cookies (state/PKCE-verifier)
+# и сессионные cd_* — host-only: сессия, начатая на www, ломалась в callback
+# на conditera.ru («неверный state — повторите вход»), и наоборот. Явный
+# редирект делает conditera.ru единственным каноническим хостом.
+www.conditera.ru {
+        redir https://conditera.ru{uri} permanent
+}
 
+# Основной домен (apex)
+conditera.ru {
         # ===== Доверенный прокси: X-Real-IP (v4.6, P0-antifraud) =====
         # Приложение (extractIp/getClientIP) доверяет ТОЛЬКО перезаписанному
         # proxy-значению X-Real-IP. Без header_up клиентский (подделанный)
