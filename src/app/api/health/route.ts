@@ -69,10 +69,14 @@ interface HealthResponse {
     recipe_marketplace: boolean;  // миграция 0012
     loyalty_partners: boolean;
     ai_assistant: boolean;
-    escrow: boolean;
+    direct_settlement: boolean;   // ТЗ v3.1: прямой расчёт покупатель↔кондитер (первая платёжная модель)
     rbac: boolean;
     csrf_protection: boolean;
     rate_limiting: boolean;
+    notifications: boolean;       // ТЗ v3.1/Master v4 §19: собственная подсистема уведомлений
+    rag: boolean;                 // Master v4 §16: RAG на pgvector в той же БД
+    voice: boolean;               // Master v4 §18: голосовой интерфейс
+    escrow: boolean;              // ТЗ v3.1: выключен по умолчанию, будущий режим
   };
   dependencies: DependencyStatus[];
 }
@@ -325,14 +329,20 @@ export async function GET(): Promise<NextResponse> {
     uptime: process.uptime(),
     environment: process.env.NODE_ENV || "development",
     features: {
-      roles_v2: true,           // 30 ролей (миграция 0012 добавила RECIPE_DEVELOPER, LOYALTY_PARTNER, AI_ASSISTANT)
+      roles_v2: true,           // 30 ролей (миграция 0012 добавила RECIPE_DEVELOPER, LOYALTY_PARTNER, AI_ASSISTANT; 0107 выровняла Prisma-enum "UserRole")
       recipe_marketplace: true,  // /api/recipes/marketplace (GET, POST, /:id, /:id/purchase)
       loyalty_partners: true,    // /api/loyalty/partners, /api/loyalty/cross-actions
       ai_assistant: true,        // /api/ai-assistant/chat, /conversations, /feedback
-      escrow: true,              // escrow_release cron + escrow_accounts table
+      direct_settlement: true,   // ТЗ v3.1 «Платежи»: прямой расчёт покупатель↔кондитер — /api/orders/[id]/direct-payment + direct_payments
       rbac: true,                // role-guards.ts с requireRole/requireAnyRole
       csrf_protection: true,     // middleware с double-submit cookie + timing-safe comparison
       rate_limiting: true,       // @/lib/rate-limit
+      // ТЗ v3.1 / Master v4: подсистемы ниже спроектированы схемой (миграция 0107),
+      // но их исполнимый контур ещё не реализован — флаг false, пока реально не работает:
+      notifications: false,      // схема готова (notification_outbox/templates/deliveries/provider_configs); worker/адаптеры — план
+      rag: false,                // схема готова (knowledge_*); retrieval-конвейер/pgvector-индексация — план
+      voice: false,              // схема готова (voice_sessions/consents); STT/TTS-контур — план
+      escrow: false,             // ТЗ v3.1: escrow выключен по умолчанию — только будущий режим (таблицы сохранены)
     },
     dependencies,
   };

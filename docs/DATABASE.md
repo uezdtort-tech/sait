@@ -510,6 +510,25 @@ camelCase-схему `confectioners`, сирот заказов, застряв�
 
 ---
 
+## Миграция 0107 — выравнивание с ТЗ v3.1 / Master Prompt v4 (2026-12-15)
+
+Реестр соответствия: `docs/TZ_V3.1_ALIGNMENT.md`. Все изменения аддитивные, идемпотентные.
+
+**Новые подсистемы (та же БД `conditera`, отдельные БД запрещены):**
+
+| Семья | Таблицы | Назначение |
+|---|---|---|
+| RAG (Master v4 §16) | `knowledge_sources`, `knowledge_documents`, `knowledge_chunks`, `knowledge_embeddings` | Источники → документы (версии, статус, срок актуальности, ACL-scope) → чанки → эмбеддинги. Ветвь по pgvector: в Supabase Runtime — `vector(1536)` + HNSW; в embedded dev-PG без расширения — jsonb-фолбэк (полнотекстовый поиск PostgreSQL работает, векторный не имитируется) |
+| Уведомления (Master v4 §19) | `notification_outbox`, `notification_templates`, `notification_deliveries`, `notification_provider_configs` | Transactional outbox → шаблоны (code/channel/locale/version) → журнал доставок (masked destination, provider message id, correlation) → реестр провайдеров (секреты — только ссылки на secret store). n8n не владеет этими таблицами |
+| AI-инструменты (Master v4 §15.2) | `ai_tool_calls` | Журнал продуктовых backend-tools: субъект/роль/аргументы/результат/authorized/correlation_id. Изолирован от developer MCP |
+| Голос (Master v4 §18) | `voice_sessions`, `voice_consents` | Сессии с `audio_retained=false` по умолчанию (аудио не храним), согласия пользователя |
+
+**Роли:** Prisma-совместимый enum `"UserRole"` доведён до 30 значений ТЗ §2.1 (добавлены `RECIPE_DEVELOPER`, `LOYALTY_PARTNER`, `AI_ASSISTANT`, `INSPECTOR`); `user_role` — 30 (было).
+
+**Платежи:** прямой расчёт покупатель↔кондитер — `direct_payments` (уже существовала, дубликат `direct_settlements` не создаётся). Escrow-таблицы сохранены как выключенная будущая capability; health `escrow=false`.
+
+**RLS:** на новых таблицах включается автоматически только в Supabase-окружении (при наличии роли `authenticated`); в embedded dev-PG остаётся выключенной (задокументировано, RLS обязательна в целевом Runtime).
+
 ## Контакты
 
 - **Документация по миграциям:** `supabase/migrations/README.md` (в каждом файле)
