@@ -53,6 +53,25 @@ interface SanitizedUser {
   isVerified: boolean;
 }
 
+interface DbProfile {
+  id: string;
+  email: string;
+  name: string | null;
+  phone: string | null;
+  password_hash: string | null;
+  is_blocked: boolean;
+  blocked_reason: string | null;
+  account_type: string;
+  city: string | null;
+  bonus_balance: number | null;
+  loyalty_level: string | null;
+  is_verified: boolean | null;
+  deleted_at: string | null;
+  two_factor_enabled: boolean | null;
+  two_factor_secret: string | null;
+  last_login_at: string | null;
+}
+
 /**
  * Получить роли пользователя из таблицы user_roles.
  */
@@ -227,20 +246,22 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       );
     }
 
+    const dbUser = user as unknown as DbProfile;
+
     // 4. Проверка блокировки и удаления аккаунта
-    if (user.deleted_at) {
+    if (dbUser.deleted_at) {
       return NextResponse.json({ error: "Аккаунт удалён и больше не может использоваться" }, { status: 403 });
     }
-    if (user.is_blocked) {
+    if (dbUser.is_blocked) {
       return NextResponse.json(
-        { error: `Аккаунт заблокирован: ${user.blocked_reason || "причина не указана"}` },
+        { error: `Аккаунт заблокирован: ${dbUser.blocked_reason || "причина не указана"}` },
         { status: 403 }
       );
     }
 
     // Канонический email профиля (при входе по телефону идентификатор — не email,
     // поэтому для GoTrue-сессии берём email из найденного профиля).
-    const canonicalEmail = String(user.email || identifier).toLowerCase();
+    const canonicalEmail = String(dbUser.email || identifier).toLowerCase();
 
     // 5. verifyPassword (bcryptjs cost 10 — src/lib/auth.ts, см. R4).
     // Переходный период (двойная auth-система): у пользователей, зарегистрированных
@@ -248,8 +269,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // для них доверяем GoTrue signInWithPassword как источнику истины по паролю.
     let goTrueAuthed = false;
     let isValid = false;
-    if (user.password_hash) {
-      isValid = await verifyPassword(password, user.password_hash);
+    if (dbUser.password_hash) {
+      isValid = await verifyPassword(password, dbUser.password_hash);
     } else {
       try {
         const precheck = await getSupabaseServer();
@@ -273,15 +294,15 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }
 
     // Получить роли пользователя
-    const userRoles = await getUserRoles(user.id);
+    const userRoles = await getUserRoles(dbUser.id);
 
     // 6. 2FA GATE
-    if (user.two_factor_enabled && user.two_factor_secret) {
+    if (dbUser.two_factor_enabled && dbUser.two_factor_secret) {
       const tfaTempToken = await createTfaLoginToken({
-        userId: user.id,
-        email: user.email,
+        userId: dbUser.id,
+        email: dbUser.email,
         roles: userRoles,
-        accountType: user.account_type,
+        accountType: dbUser.account_type,
       });
 
       return NextResponse.json({
@@ -310,7 +331,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           // учётных данных подтверждён, поэтому подтверждаем email через admin API и повторяем.
           if (gtErr.message === "Email not confirmed") {
             const { error: upErr } = await supabaseAdmin.auth.admin
-              .updateUserById(user.id, { email_confirm: true });
+              .updateUserById(dbUser.id, { email_confirm: true });
             if (!upErr) {
               await ssr.auth.signInWithPassword({ email: canonicalEmail, password });
             } else {
@@ -328,7 +349,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
             // и для таких пользователей. Fail-safe: сбой — non-fatal, app-сессия
             // выдаётся независимо.
             const { error: healErr } = await supabaseAdmin.auth.admin
-              .updateUserById(user.id, { password });
+              .updateUserById(dbUser.id, { password });
             if (healErr) {
               console.warn(
                 "[login] GoTrue password sync failed (stub user):",
@@ -353,37 +374,37 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }
 
     const tokenPayload = {
-      userId: user.id,
-      email: user.email,
+      userId: dbUser.id,
+      email: dbUser.email,
       // name — для /api/auth/session (приветствие в дашборде), чтобы не
       // фолбэчиться на email-префикс до загрузки профиля
-      name: user.name || user.email?.split("@")[0] || "Пользователь",
+      name: dbUser.name || dbUser.email?.split("@")[0] || "Пользователь",
       roles: userRoles,
-      accountType: user.account_type,
+      accountType: dbUser.account_type,
     };
 
     const accessToken = await createAccessToken(tokenPayload);
-    const refreshToken = await createRefreshToken({ userId: user.id });
+    const refreshToken = await createRefreshToken({ userId: dbUser.id });
 
     // Обновить last_login_at (non-blocking)
     supabaseAdmin
       .from("profiles")
       .update({ last_login_at: new Date().toISOString() })
-      .eq("id", user.id)
+      .eq("id", dbUser.id)
       .then(() => { /* fire-and-forget */ });
 
     // 8. Sanitize response
     const safeUser: SanitizedUser = {
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      phone: user.phone,
+      id: dbUser.id,
+      email: dbUser.email,
+      name: dbUser.name,
+      phone: dbUser.phone,
       roles: userRoles,
-      accountType: user.account_type,
-      city: user.city,
-      bonusBalance: Number(user.bonus_balance) || 0,
-      loyaltyLevel: user.loyalty_level,
-      isVerified: Boolean(user.is_verified),
+      accountType: dbUser.account_type,
+      city: dbUser.city,
+      bonusBalance: Number(dbUser.bonus_balance) || 0,
+      loyaltyLevel: dbUser.loyalty_level || "",
+      isVerified: Boolean(dbUser.is_verified),
     };
 
     const response = NextResponse.json({
