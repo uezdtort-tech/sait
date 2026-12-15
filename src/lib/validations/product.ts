@@ -28,6 +28,10 @@ export const productCompositionSchema = z.object({
     .array(z.string().min(1).max(80))
     .max(30, "Максимум 30 аллергенов")
     .optional(),
+  sugarSubstitutes: z
+    .array(z.string().min(1).max(80))
+    .max(10, "Максимум 10 сахарозаменителей")
+    .optional(),
   nutritionalValue: z
     .object({
       calories: z.number().min(0).max(10000).optional(),

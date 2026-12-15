@@ -2,7 +2,8 @@
  * Регрессионная проверка расширения карточки товара (медиа + модерация).
  *
  * Покрывает требования ТЗ (п.25):
- *  - лимиты: 1 фото PASS, 10 фото PASS, 11 REJECT; 1/3 видео PASS, 4 REJECT;
+ *  - лимиты: 1 фото PASS, 6 фото PASS (ТЗ карточки, миграция 0108), 7 REJECT;
+ *    1/3 видео PASS, 4 REJECT;
  *  - модерация: pending не виден публично, approved виден, rejected не виден;
  *  - безопасность: чужой пользователь не может грузить/удалять/модерировать;
  *    владелец не может сам-одобрить; админ может;
@@ -29,7 +30,7 @@ const CUSTOMER_EMAIL = "customer@demo.ru";
 const OWNER_USER_ID = "11111111-1111-4111-8111-111111111101";
 const ADMIN_USER_ID = "11111111-1111-4111-8111-111111111107";
 
-const MAX_PHOTOS = 10;
+const MAX_PHOTOS = 6; // ТЗ карточки: до 6 изображений (0108)
 const MAX_VIDEOS = 3;
 
 // ---------------------------------------------------------------------------
@@ -169,7 +170,7 @@ async function main() {
   createdProducts.push({ id: productId, storageRoot: null });
 
   // ─────────────────────────────────────────────────────────────────────────
-  section("Фотографии: 1 → PASS, 10 → PASS, 11 → REJECT");
+  section(`Фотографии: 1 → PASS, ${MAX_PHOTOS} → PASS, ${MAX_PHOTOS + 1} → REJECT`);
   const photoIds = [];
   for (let i = 1; i <= MAX_PHOTOS + 1; i++) {
     const fd = new FormData();
@@ -193,7 +194,7 @@ async function main() {
         `SELECT count(*)::int AS n FROM product_media WHERE product_id = $1 AND media_type = 'photo'`,
         [productId]
       );
-      assert("в БД ровно 10 фото", rows[0].n === MAX_PHOTOS, `got ${rows[0].n}`);
+      assert(`в БД ровно ${MAX_PHOTOS} фото`, rows[0].n === MAX_PHOTOS, `got ${rows[0].n}`);
     }
   }
   {
@@ -206,7 +207,7 @@ async function main() {
     } catch {
       files = -1;
     }
-    assert("orphan-файлов нет: в pending/photos ровно 10 файлов", files === MAX_PHOTOS, `got ${files}`);
+    assert(`orphan-файлов нет: в pending/photos ровно ${MAX_PHOTOS} файлов`, files === MAX_PHOTOS, `got ${files}`);
   }
 
   section("Видео: 1 → PASS, 3 → PASS, 4 → REJECT");
@@ -379,7 +380,7 @@ async function main() {
     const list = await api("GET", `/api/products/${productId}/media`, { token: owner });
     const photoOrder = (list.json?.photos ?? []).map((p) => p.id);
     assert("обложка первая в списке", photoOrder[0] === photoIds[2], JSON.stringify(photoOrder.slice(0, 3)));
-    assert("counts.photos = 10 (1 approved, 8 pending, 1 rejected)", JSON.stringify(list.json?.counts?.photos) === JSON.stringify({ pending: 8, approved: 1, rejected: 1 }), JSON.stringify(list.json?.counts?.photos));
+    assert(`counts.photos = ${MAX_PHOTOS} (1 approved, ${MAX_PHOTOS - 2} pending, 1 rejected)`, JSON.stringify(list.json?.counts?.photos) === JSON.stringify({ pending: MAX_PHOTOS - 2, approved: 1, rejected: 1 }), JSON.stringify(list.json?.counts?.photos));
     assert("counts.videos = 3 pending", JSON.stringify(list.json?.counts?.videos) === JSON.stringify({ pending: 3, approved: 0, rejected: 0 }), JSON.stringify(list.json?.counts?.videos));
 
     const reorder = await api("POST", `/api/products/${productId}/media/reorder`, {

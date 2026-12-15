@@ -34,6 +34,7 @@ const num = (v: unknown): number => {
 export interface RealProductComposition {
   ingredients: string[];
   allergens: string[];
+  sugarSubstitutes?: string[];
   nutritionalValue?: { calories?: number; protein?: number; fat?: number; carbs?: number };
   storageConditions?: string;
   shelfLife?: string;
@@ -100,6 +101,11 @@ export function normalizeComposition(
   return {
     ingredients: asStringArray(input.ingredients),
     allergens: asStringArray(input.allergens),
+    // sugarSubstitutes — опциональное поле (заполняется кондитером по желанию):
+    // пустой массив в jsonb не пишем, чтобы не менять существующие составы.
+    ...(asStringArray(input.sugarSubstitutes).length > 0
+      ? { sugarSubstitutes: asStringArray(input.sugarSubstitutes) }
+      : {}),
     ...(hasNv && nv
       ? {
           nutritionalValue: {

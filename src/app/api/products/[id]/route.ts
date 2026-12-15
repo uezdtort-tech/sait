@@ -17,7 +17,7 @@
  *   - status 'blocked' — только ADMIN/SUPER_ADMIN (403 STATUS_NOT_ALLOWED для остальных)
  *   - переход в 'published': проверка объединённой строки (текущая + патч):
  *     title ≥3, description ≥10, price ≥1 → иначе 422 PUBLISH_VALIDATION_FAILED
- *     { missing }; media не обязательны (0..10 фото по ТЗ);
+ *     { missing }; media не обязательны (0..6 фото по ТЗ);
  *     published_at = now() только если был null
  *   - 'draft'/'archived' — свободно (owner+admin)
  *   - deleted_at IS NULL иначе 404; товар не существует → 404
@@ -355,7 +355,7 @@ export async function PATCH(
     const patchInput = parsed.data as UpdateProductInput;
 
     // 5. Переход в 'published': валидация ОБЪЕДИНЁННОЙ строки (текущая + патч).
-    //    media НЕ обязательны (0..10 фото по ТЗ).
+    //    media НЕ обязательны (0..6 фото по ТЗ).
     const nextStatus = patchInput.status;
     const patch: Record<string, unknown> = mapCardFieldsToSnake(patchInput);
 

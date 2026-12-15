@@ -603,6 +603,7 @@ export interface Product {
   composition?: {
     ingredients: string[];        // основные ингредиенты ("Мука пшеничная", "Сахар", "Масло сливочное 82.5%")
     allergens: string[];          // аллергены ("Глютен", "Молоко", "Яйца", "Орехи")
+    sugarSubstitutes?: string[];  // сахарозаменители (опционально, по желанию кондитера: "Стевия", "Эритрит", ...)
     nutritionalValue?: {          // КБЖУ на 100г
       calories?: number;         // ккал
       protein?: number;          // белки, г

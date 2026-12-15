@@ -93,6 +93,17 @@ const COMMON_ALLERGENS = [
   "Кунжут",
 ];
 
+// Сахарозаменители — опциональный раздел состава (тогглы в табе «Состав»)
+const COMMON_SUGAR_SUBSTITUTES = [
+  "Стевия",
+  "Эритрит",
+  "Фруктоза",
+  "Мальтит",
+  "Ксилит",
+  "Сироп агавы",
+  "Сироп топинамбура",
+];
+
 type ProductStatus = "draft" | "published" | "archived";
 
 const STATUS_LABELS: Record<ProductStatus, string> = {
@@ -510,6 +521,7 @@ interface EditFormState {
   productionTimeHours: number | null;
   ingredients: string[];
   allergens: string[];
+  sugarSubstitutes: string[];
   calories: number | null;
   protein: number | null;
   fat: number | null;
@@ -548,6 +560,7 @@ function formFromProduct(p: Product): EditFormState {
     productionTimeHours: p.productionTimeHours ?? null,
     ingredients: c.ingredients || [],
     allergens: c.allergens || [],
+    sugarSubstitutes: c.sugarSubstitutes || [],
     calories: c.nutritionalValue?.calories ?? null,
     protein: c.nutritionalValue?.protein ?? null,
     fat: c.nutritionalValue?.fat ?? null,
@@ -700,6 +713,7 @@ function ProductEditAdminDialog({
     const currentComposition = {
       ingredients: form.ingredients,
       allergens: form.allergens,
+      sugarSubstitutes: form.sugarSubstitutes,
       nutritionalValue: {
         ...(form.calories != null ? { calories: form.calories } : {}),
         ...(form.protein != null ? { protein: form.protein } : {}),
@@ -712,6 +726,7 @@ function ProductEditAdminDialog({
     const initialComposition = {
       ingredients: initial.ingredients,
       allergens: initial.allergens,
+      sugarSubstitutes: initial.sugarSubstitutes,
       nutritionalValue: {
         ...(initial.calories != null ? { calories: initial.calories } : {}),
         ...(initial.protein != null ? { protein: initial.protein } : {}),
@@ -902,6 +917,10 @@ function ProductEditAdminDialog({
     set("allergens", form.allergens.includes(name)
       ? form.allergens.filter((a) => a !== name)
       : [...form.allergens, name]);
+  const toggleSugarSubstitute = (name: string) =>
+    set("sugarSubstitutes", form.sugarSubstitutes.includes(name)
+      ? form.sugarSubstitutes.filter((s) => s !== name)
+      : [...form.sugarSubstitutes, name]);
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -1289,6 +1308,27 @@ function ProductEditAdminDialog({
             </div>
 
             <div>
+              <Label>
+                Сахарозаменители <span className="text-xs font-normal text-muted-foreground">(необязательно, по желанию кондитера)</span>
+              </Label>
+              <div className="flex flex-wrap gap-3 pt-1">
+                {COMMON_SUGAR_SUBSTITUTES.map((s) => (
+                  <div key={s} className="flex items-center gap-1.5">
+                    <Switch
+                      checked={form.sugarSubstitutes.includes(s)}
+                      onCheckedChange={() => toggleSugarSubstitute(s)}
+                      id={`sugar-sub-${s}`}
+                    />
+                    <Label htmlFor={`sugar-sub-${s}`} className="text-sm cursor-pointer">{s}</Label>
+                  </div>
+                ))}
+              </div>
+              <p className="text-[11px] text-muted-foreground mt-1">
+                Блок «Сахарозаменители» появляется в публичной карточке только при заполнении.
+              </p>
+            </div>
+
+            <div>
               <Label>КБЖУ на 100 г</Label>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-1">
                 <div>
@@ -1415,7 +1455,7 @@ interface ConfectionerOption {
 }
 
 /** Лимиты фото при создании товара — повторяют серверный контракт POST /api/products/{id}/media. */
-const CREATE_MAX_PHOTOS = 10;
+const CREATE_MAX_PHOTOS = 6; // ТЗ карточки: до 6 изображений (первое — обложка)
 const CREATE_PHOTO_MAX_MB = 8;
 const CREATE_PHOTO_ACCEPT = "image/jpeg,image/png,image/webp";
 const CREATE_PHOTO_MIMES = ["image/jpeg", "image/png", "image/webp"];
@@ -1437,7 +1477,7 @@ function CreateProductDialog({ onClose }: { onClose: () => void }) {
     const next: File[] = [];
     for (const f of Array.from(files)) {
       if (stagedPhotos.length + next.length >= CREATE_MAX_PHOTOS) {
-        toast.error("Не более 10 фотографий на товар", {
+        toast.error(`Не более ${CREATE_MAX_PHOTOS} фотографий на товар`, {
           description: "Остальные можно добавить позже во вкладке «Медиа».",
         });
         break;

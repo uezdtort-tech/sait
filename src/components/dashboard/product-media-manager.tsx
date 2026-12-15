@@ -3,7 +3,7 @@
 /**
  * ProductMediaManager — управление медиа карточки товара (Task 4-a).
  *
- * Секции «Фотографии» (до 10) и «Видео» (до 3):
+ * Секции «Фотографии» (до 6) и «Видео» (до 3):
  *   • загрузка файлов (multipart POST /api/products/{id}/media);
  *   • drag-and-drop сортировка (@dnd-kit) → POST .../media/reorder;
  *   • статусы (pending/approved/rejected) с бейджами как в admin-fillings-tab;
@@ -86,7 +86,8 @@ interface MediaResponse {
   counts: { photos: MediaCounts; videos: MediaCounts };
 }
 
-const MAX_PHOTOS = 10;
+// ТЗ карточки: до 6 изображений (0108 — лимит БД 6 фото), видео — до 3.
+const MAX_PHOTOS = 6;
 const MAX_VIDEOS = 3;
 
 // Бейджи статусов — палитра из admin-fillings-tab (amber/emerald/red, без синего)
@@ -378,7 +379,7 @@ export function ProductMediaManager({
         <EmptyState
           icon={ImagePlus}
           title="Медиа пока нет"
-          text="Пока нет медиа — загрузите до 10 фото и до 3 видео"
+          text="Пока нет медиа — загрузите до 6 фото и до 3 видео"
           action="+ Добавить фото"
           onAction={() => photoInputRef.current?.click()}
         />

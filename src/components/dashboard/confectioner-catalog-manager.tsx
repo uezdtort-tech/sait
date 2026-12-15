@@ -53,6 +53,7 @@ import {
   Eye,
   Loader2,
   Banknote,
+  Leaf,
 } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { useCategories } from "@/lib/supabase/use-marketplace";
@@ -101,8 +102,11 @@ const CATEGORIES = [
 
 const COMMON_ALLERGENS = ["Глютен", "Молоко", "Яйца", "Орехи", "Арахис", "Соя", "Кунжут", "Мёд"];
 
+/** Сахарозаменители — опциональный раздел состава (кондитер указывает по желанию). */
+const COMMON_SUGAR_SUBSTITUTES = ["Стевия", "Эритрит", "Фруктоза", "Мальтит", "Ксилит", "Сироп агавы", "Сироп топинамбура"];
+
 /** Лимиты фото при загрузке файлов — контракт POST /api/products/{id}/media. */
-const PHOTO_MAX_COUNT = 10;
+const PHOTO_MAX_COUNT = 6; // ТЗ карточки: до 6 изображений (обложка — первое загруженное)
 const PHOTO_MAX_MB = 8;
 const PHOTO_ACCEPT = "image/jpeg,image/png,image/webp";
 const PHOTO_MIMES = ["image/jpeg", "image/png", "image/webp"];
@@ -124,6 +128,7 @@ interface ProductFormData {
   composition: {
     ingredients: string[];
     allergens: string[];
+    sugarSubstitutes: string[];
     nutritionalValue?: { calories?: number; protein?: number; fat?: number; carbs?: number };
     storageConditions?: string;
     shelfLife?: string;
@@ -145,7 +150,7 @@ const EMPTY_FORM: ProductFormData = {
   fillings: [],
   coatings: [],
   decorations: [],
-  composition: { ingredients: [], allergens: [] },
+  composition: { ingredients: [], allergens: [], sugarSubstitutes: [] },
   detailImages: [],
 };
 
@@ -197,7 +202,7 @@ export function ConfectionerCatalogManager({
     const next: File[] = [];
     for (const f of Array.from(files)) {
       if (stagedPhotos.length + next.length >= PHOTO_MAX_COUNT) {
-        toast.error("Не более 10 фотографий на товар");
+        toast.error(`Не более ${PHOTO_MAX_COUNT} фотографий на товар`);
         break;
       }
       if (!PHOTO_MIMES.includes(f.type)) {
@@ -256,7 +261,12 @@ export function ConfectionerCatalogManager({
       fillings: [],
       coatings: [],
       decorations: [],
-      composition: product.composition ?? { ingredients: [], allergens: [] },
+      composition: product.composition
+        ? {
+            ...product.composition,
+            sugarSubstitutes: product.composition.sugarSubstitutes ?? [],
+          }
+        : { ingredients: [], allergens: [], sugarSubstitutes: [] },
       detailImages: [],
     });
     setEditingProduct(product);
@@ -558,6 +568,20 @@ export function ConfectionerCatalogManager({
                           </div>
                         )}
 
+                        {/* Sugar substitutes (опционально) */}
+                        {(product.composition.sugarSubstitutes ?? []).length > 0 && (
+                          <div>
+                            <div className="text-xs font-semibold text-muted-foreground mb-1 flex items-center gap-1">
+                              <Leaf className="h-3 w-3" /> Сахарозаменители
+                            </div>
+                            <div className="flex flex-wrap gap-1">
+                              {(product.composition.sugarSubstitutes ?? []).map((s, i) => (
+                                <Badge key={i} className="text-[10px] bg-emerald-100 text-emerald-700">{s}</Badge>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
                         {/* Nutritional value */}
                         {product.composition.nutritionalValue && (
                           <div>
@@ -732,6 +756,19 @@ function ProductEditDialog({
         allergens: has
           ? form.composition.allergens.filter((a) => a !== allergen)
           : [...form.composition.allergens, allergen],
+      },
+    });
+  };
+
+  const toggleSugarSubstitute = (sub: string) => {
+    const has = form.composition.sugarSubstitutes.includes(sub);
+    setForm({
+      ...form,
+      composition: {
+        ...form.composition,
+        sugarSubstitutes: has
+          ? form.composition.sugarSubstitutes.filter((s) => s !== sub)
+          : [...form.composition.sugarSubstitutes, sub],
       },
     });
   };
@@ -1009,6 +1046,35 @@ function ProductEditDialog({
                   </button>
                 ))}
               </div>
+            </div>
+
+            {/* Sugar substitutes — необязательно, по желанию кондитера */}
+            <div className="space-y-2">
+              <Label className="flex items-center gap-1">
+                <Leaf className="h-3.5 w-3.5 text-emerald-600" />
+                Сахарозаменители
+                <span className="text-[11px] font-normal text-muted-foreground">(необязательно)</span>
+              </Label>
+              <div className="flex flex-wrap gap-1">
+                {COMMON_SUGAR_SUBSTITUTES.map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => toggleSugarSubstitute(s)}
+                    className={`px-2 py-1 rounded-md text-xs border transition-colors ${
+                      form.composition.sugarSubstitutes.includes(s)
+                        ? "bg-emerald-100 text-emerald-700 border-emerald-300"
+                        : "bg-background text-muted-foreground border-border hover:border-emerald-300"
+                    }`}
+                  >
+                    {s}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Заполняется по желанию: если изделие приготовлено на стевии, эритрите и других заменителях сахара —
+                укажите их для покупателей с ограничениями по сахару. В карточке товара блок появляется только при заполнении.
+              </p>
             </div>
 
             {/* Nutritional value */}

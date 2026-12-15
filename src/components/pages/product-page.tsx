@@ -47,6 +47,7 @@ import {
   Shapes,
   Layers,
   ClipboardList,
+  Leaf,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -556,7 +557,7 @@ export function ProductPage() {
           <p className="text-muted-foreground leading-relaxed">{product.description}</p>
 
           {/* Состав продукта */}
-          {product.composition && ((product.composition.ingredients?.length ?? 0) > 0 || (product.composition.allergens?.length ?? 0) > 0) && (
+          {product.composition && ((product.composition.ingredients?.length ?? 0) > 0 || (product.composition.allergens?.length ?? 0) > 0 || (product.composition.sugarSubstitutes?.length ?? 0) > 0) && (
             <div className="space-y-3 p-4 bg-muted/30 rounded-lg">
               {product.composition.ingredients.length > 0 && (
                 <div>
@@ -578,6 +579,19 @@ export function ProductPage() {
                   <div className="flex flex-wrap gap-1">
                     {product.composition.allergens.map((a, i) => (
                       <Badge key={i} className="text-xs bg-red-100 text-red-700">{a}</Badge>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {/* Сахарозаменители — опциональный блок: кондитер указывает по желанию */}
+              {(product.composition.sugarSubstitutes ?? []).length > 0 && (
+                <div>
+                  <div className="text-sm font-semibold mb-1 flex items-center gap-1 text-emerald-700">
+                    <Leaf className="h-4 w-4" /> Сахарозаменители
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {(product.composition.sugarSubstitutes ?? []).map((s, i) => (
+                      <Badge key={i} className="text-xs bg-emerald-100 text-emerald-700">{s}</Badge>
                     ))}
                   </div>
                 </div>
