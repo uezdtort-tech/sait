@@ -1,7 +1,18 @@
 // GET /api/search?q=торт&category=cakes&maxPrice=3000&sort=price:asc
-// Полнотекстовый поиск через Meilisearch с фильтрами и фасетами.
+// Каскадный поиск: Meilisearch (если сконфигурирован) → Postgres FTS+trigram fallback.
+//
+// Контракт ответа:
+//   hits, totalHits, processingTimeMs, limit, offset — как раньше;
+//   engine: "meilisearch" | "postgres" — какой движок реально отвечал;
+//   degraded: true — Meili был ожидаем (сконфигурирован), но отвёл и запрос
+//           обслужен Postgres-фоллбэком; false — штатный путь.
+//   503 — только когда недоступны ОБОИ движка (поиск объективно сломан).
+//
+// Если MEILI_MASTER_KEY не задан — Postgres является первичным движком
+// (degraded=false: деградации нет, это штатная конфигурация).
 import { NextRequest, NextResponse } from "next/server";
-import { searchProducts } from "@/lib/meilisearch";
+import { searchProducts, isMeilisearchConfigured } from "@/lib/meilisearch";
+import { searchProductsPostgres } from "@/lib/search-fallback";
 import { z } from "zod";
 
 const searchSchema = z.object({
@@ -20,6 +31,18 @@ const searchSchema = z.object({
   offset: z.coerce.number().int().min(0).default(0),
 });
 
+function engine503(meiliStage: string, pgError: unknown) {
+  console.error("[search] оба движка недоступны:", { meiliStage, pgError });
+  return NextResponse.json(
+    {
+      error: "Search unavailable",
+      message: "Оба поисковых движка недоступны. Повторите попытку позже.",
+      engines: { meilisearch: meiliStage, postgres: "error" },
+    },
+    { status: 503 }
+  );
+}
+
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
@@ -37,7 +60,7 @@ export async function GET(request: NextRequest) {
     }
 
     const params = parse.data;
-    const results = await searchProducts(params.q, {
+    const options = {
       category: params.category,
       confectionerId: params.confectionerId,
       city: params.city,
@@ -50,15 +73,49 @@ export async function GET(request: NextRequest) {
       sort: params.sort,
       limit: params.limit,
       offset: params.offset,
-    });
+    } as const;
+
+    let result;
+    let engine: "meilisearch" | "postgres";
+    let degraded = false;
+
+    if (isMeilisearchConfigured()) {
+      try {
+        result = await searchProducts(params.q, options);
+        engine = "meilisearch";
+      } catch (meiliError) {
+        // Meili сконфигурирован, но отвёл — обслуживаем Postgres-фоллбэком.
+        console.warn(
+          "[search] Meilisearch недоступен → Postgres fallback:",
+          (meiliError as Error).message
+        );
+        try {
+          result = await searchProductsPostgres(params.q, options);
+          engine = "postgres";
+          degraded = true;
+        } catch (pgError) {
+          return engine503("error", pgError);
+        }
+      }
+    } else {
+      // Meili не сконфигурирован — Postgres первичен по умолчанию.
+      try {
+        result = await searchProductsPostgres(params.q, options);
+        engine = "postgres";
+      } catch (pgError) {
+        return engine503("not-configured", pgError);
+      }
+    }
 
     return NextResponse.json({
       query: params.q,
-      hits: results.hits,
-      totalHits: results.totalHits,
-      processingTimeMs: results.processingTimeMs,
+      hits: result.hits,
+      totalHits: result.totalHits,
+      processingTimeMs: result.processingTimeMs,
       limit: params.limit,
       offset: params.offset,
+      engine,
+      degraded,
     });
   } catch (error) {
     console.error("GET /api/search error:", error);

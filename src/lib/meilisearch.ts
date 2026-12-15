@@ -42,6 +42,14 @@ function getClient(): Meilisearch | null {
   return client
 }
 
+/**
+ * Сконфигурирован ли Meilisearch (наличие MEILI_MASTER_KEY).
+ * Роут поиска использует это для выбора первичного движка и флага degraded.
+ */
+export function isMeilisearchConfigured(): boolean {
+  return !!process.env.MEILI_MASTER_KEY
+}
+
 // ===== Index names =====
 export const INDEXES = {
   products: 'products',
@@ -255,16 +263,15 @@ interface ProductRow {
   id: string;
   title: string;
   description: string | null;
-  category: string;
+  category_id: string | null;
   price: number;
   old_price: number | null;
   images: string[] | null;
   confectioner_id: string;
   rating_average: number | null;
   reviews_count: number | null;
-  is_popular: boolean | null;
-  is_new: boolean | null;
-  is_hit: boolean | null;
+  is_featured: boolean | null;
+  sales_count: number | null;
   tags: string[] | null;
   weight_grams: number | null;
   servings: number | null;
@@ -272,6 +279,7 @@ interface ProductRow {
 }
 
 interface ConfectionerForProductRow {
+  userId: string;
   businessName: string | null;
   city: string | null;
 }
@@ -290,14 +298,19 @@ export async function reindexAllProducts(): Promise<number> {
   const c = getClient()
   if (!c) return 0
 
-  // Загружаем все товары из БД через supabaseAdmin
-  const { data: products, error } = await supabaseAdmin
+  // Загружаем только опубликованные и не удалённые товары (как в RPC search_products).
+  // ВАЖНО: колонки реальные (category_id/is_featured/sales_count); прежний select
+  // category/is_popular/is_new/is_hit ссылался на несуществующие колонки —
+  // PostgREST 400, переиндексация никогда не работала.
+  const { data: products, error } = (await supabaseAdmin
     .from("products")
     .select(`
-      id, title, description, category, price, old_price, images,
-      confectioner_id, rating_average, reviews_count, is_popular, is_new, is_hit,
+      id, title, description, category_id, price, old_price, images,
+      confectioner_id, rating_average, reviews_count, is_featured, sales_count,
       tags, weight_grams, servings, created_at
-    `) as { data: ProductRow[] | null; error: SupabaseError | null };
+    `)
+    .eq("status", "published")
+    .is("deleted_at", null)) as { data: ProductRow[] | null; error: SupabaseError | null };
 
   if (error) {
     console.error("[meilisearch] products load failed:", error.message);
@@ -308,34 +321,55 @@ export async function reindexAllProducts(): Promise<number> {
     return 0;
   }
 
-  // Загружаем confectioners для businessName и city
+  // Загружаем confectioners по userId (ключ связки: products.confectioner_id = userId;
+  // колонка id содержит короткие legacy-коды c0/c1 и товарные UUID не матчится)
   const confectionerIds = [...new Set(products.map((p) => p.confectioner_id))];
   const { data: confectioners, error: confErr } = await supabaseAdmin
     .from("confectioners")
-    .select("id, businessName, city")
-    .in("id", confectionerIds) as { data: Array<{ id: string } & ConfectionerForProductRow> | null; error: SupabaseError | null };
+    .select("userId, businessName, city")
+    .in("userId", confectionerIds) as { data: ConfectionerForProductRow[] | null; error: SupabaseError | null };
 
   if (confErr) {
     console.warn("[meilisearch] confectioners load failed:", confErr.message);
   }
 
+  // Загружаем product_categories для slug (в БД только category_id)
+  const categoryIds = [...new Set(products.map((p) => p.category_id).filter(Boolean))] as string[];
+  const { data: categories, error: catErr } = await supabaseAdmin
+    .from("product_categories")
+    .select("id, slug")
+    .in("id", categoryIds) as { data: Array<{ id: string; slug: string | null }> | null; error: SupabaseError | null };
+
+  if (catErr) {
+    console.warn("[meilisearch] product_categories load failed:", catErr.message);
+  }
+
   // Мапа confectioner_id → { businessName, city }
   const confMap = new Map<string, { businessName: string; city: string }>();
   for (const c of confectioners || []) {
-    confMap.set(c.id, {
+    confMap.set(c.userId, {
       businessName: c.businessName || "",
       city: c.city || "",
     });
   }
 
-  // Мапим в формат Meilisearch
+  // Мапа category_id → slug
+  const catMap = new Map<string, string>();
+  for (const c of categories || []) {
+    if (c.slug) catMap.set(c.id, c.slug);
+  }
+
+  // Мапим в формат Meilisearch (isNew — окно 30 дней от created_at, как в фоллбэке)
+  const NEW_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+  const nowMs = Date.now();
   const docs: ProductSearchDocument[] = products.map((p) => {
     const conf = confMap.get(p.confectioner_id) || { businessName: "", city: "" };
+    const createdAtMs = new Date(p.created_at).getTime();
     return {
       id: p.id,
       title: p.title,
       description: p.description || "",
-      category: p.category,
+      category: catMap.get(p.category_id || "") || "",
       price: p.price,
       oldPrice: p.old_price || undefined,
       images: p.images || [],
@@ -344,9 +378,9 @@ export async function reindexAllProducts(): Promise<number> {
       city: conf.city,
       rating: p.rating_average || 0,
       reviewsCount: p.reviews_count || 0,
-      isPopular: p.is_popular || false,
-      isNew: p.is_new || false,
-      isHit: p.is_hit || false,
+      isPopular: p.is_featured || false,
+      isNew: nowMs - createdAtMs < NEW_WINDOW_MS,
+      isHit: (p.sales_count || 0) > 0,
       tags: p.tags || [],
       weight: p.weight_grams ? String(p.weight_grams) : undefined,
       servings: p.servings || undefined,
