@@ -8,11 +8,11 @@
  * Параметры читает RouteFallback (URLSearchParams → store.nav.params.id).
  */
 import { RouteFallback } from "@/components/route-fallback";
+import { pageMetadata } from "@/lib/seo-pages";
 
-export const metadata = {
-  title: "Товар — Уездный кондитер",
-  description: "Карточка кондитерского изделия: состав, цена, отзывы и заказ у частного кондитера.",
-};
+// SEO-аудит 2026-12-16 (#2/#3/#7): единые метаданные из seo-pages
+// (canonical → /catalog, query-URL ?id=… — класс дублей).
+export const metadata = pageMetadata("product");
 
 export default function Page() {
   return <RouteFallback view="product" />;

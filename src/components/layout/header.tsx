@@ -52,6 +52,10 @@ import {
 } from "@/hooks/use-published-cms";
 import type { ViewKey, Role } from "@/lib/types";
 import { dashboardViewForRole } from "@/lib/primary-role";
+// SEO-аудит 2026-12-16 (#5): навигация шапки — настоящие <a href> (SmartNavLink):
+// раньше в HTML не было ни одной ссылки на разделы — краулер не мог пройти
+// перелинковку ни с главной, ни с внутренних страниц.
+import { SmartNavLink } from "@/components/layout/smart-nav-link";
 
 // ===== Навигация: основные разделы =====
 const NAV_MAIN: { label: string; view: ViewKey; icon: typeof Cake }[] = [
@@ -91,7 +95,7 @@ const NAV_BUSINESS: { label: string; view: ViewKey; icon: typeof ChefHat; desc: 
 ];
 
 // ===== Промо-баннер (верхняя полоска) — мягкая =====
-function TopPromoBar({ onNavigate }: { onNavigate: (view: ViewKey) => void }) {
+function TopPromoBar() {
   const [visible, setVisible] = useState(true);
   const [index, setIndex] = useState(0);
 
@@ -125,12 +129,12 @@ function TopPromoBar({ onNavigate }: { onNavigate: (view: ViewKey) => void }) {
     <div className="bg-primary/5 border-b border-primary/10 text-foreground text-xs">
       <div className="container mx-auto px-4 h-8 flex items-center justify-center gap-3 relative">
         <span className="text-muted-foreground hidden sm:inline">•</span>
-        <button
-          onClick={() => onNavigate(promos[index].action)}
+        <SmartNavLink
+          view={promos[index].action}
           className="text-center text-muted-foreground hover:text-primary transition-colors truncate max-w-[80%]"
         >
           {promos[index].text}
-        </button>
+        </SmartNavLink>
         <span className="text-muted-foreground hidden sm:inline">→</span>
         <button onClick={handleClose} className="absolute right-2 hover:bg-accent rounded p-0.5 text-muted-foreground hover:text-foreground" aria-label="Закрыть">
           <X className="h-3 w-3" />
@@ -285,19 +289,24 @@ export function Header() {
 
   return (
     <>
-      <TopPromoBar onNavigate={navigate} />
+      <TopPromoBar />
 
       <header className="header-glass sticky top-0 z-40 w-full [backdrop-filter:blur(18px)_saturate(1.7)]!">
         <div className="container mx-auto px-2 sm:px-4">
           <div className="flex h-16 items-center justify-between gap-0.5 sm:gap-3">
             {/* Logo */}
-            <button onClick={() => navigate("home")} className="flex items-center gap-2 shrink-0 group" aria-label="Уездный кондитер — на главную">
+            {/* Logo — SEO-аудит 2026-12-16: настоящая ссылка на главную */}
+            <SmartNavLink
+              view="home"
+              className="flex items-center gap-2 shrink-0 group"
+              ariaLabel="Уездный кондитер — на главную"
+            >
               <img src={brand.logoUrl ?? "/logo.png"} alt="Уездный кондитер" className="h-10 w-10 sm:h-12 sm:w-12 rounded-full object-cover shadow-md group-hover:scale-105 transition-transform" />
               {/* W3C: button допускает только phrasing content — span, не div */}
               <span className="hidden sm:block text-left leading-tight">
                 <span className="logo-text text-lg text-foreground block">Уездный кондитер</span>
               </span>
-            </button>
+            </SmartNavLink>
 
             {/* Город-селектор (ТЗ v1.0): десктоп-поповер / мобайл компакт-триггер.
                 Один компонент: внутри — Popover (hidden md:flex) и Sheet (md:hidden). */}
@@ -321,9 +330,17 @@ export function Header() {
 
             {/* Actions */}
             <div className="flex items-center gap-0.5 sm:gap-2 ml-auto">
-              {/* Конструктор */}
-              <Button variant="default" size="sm" onClick={() => navigate("cake-builder")} className="btn-primary-gradient hidden md:flex">
-                <Cake className="h-4 w-4 mr-1.5" />Конструктор
+              {/* Конструктор — настоящая ссылка (SEO-аудит #5) */}
+              <Button variant="default" size="sm" className="btn-primary-gradient hidden md:flex" asChild>
+                <a
+                  href="/cake-builder"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate("cake-builder");
+                  }}
+                >
+                  <Cake className="h-4 w-4 mr-1.5" />Конструктор
+                </a>
               </Button>
 
               {/* Favorites */}
@@ -438,17 +455,26 @@ export function Header() {
 
                   <div className="p-3 space-y-1 max-h-[calc(100vh-80px)] overflow-y-auto">
                     {/* Конструктор */}
-                    <Button className="btn-primary-gradient w-full" onClick={() => { navigate("cake-builder"); setMobileMenuOpen(false); }}>
-                      <Cake className="h-4 w-4 mr-2" />Конструктор торта
+                    <Button className="btn-primary-gradient w-full" asChild>
+                      <a
+                        href="/cake-builder"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          navigate("cake-builder");
+                          setMobileMenuOpen(false);
+                        }}
+                      >
+                        <Cake className="h-4 w-4 mr-2" />Конструктор торта
+                      </a>
                     </Button>
 
                     {/* Основная навигация */}
                     <div className="pt-2">
                       <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold px-2 mb-1">Навигация</div>
                       {NAV_MAIN.map((link) => (
-                        <button key={link.view} onClick={() => { navigate(link.view); setMobileMenuOpen(false); }} className={`w-full flex items-center gap-2 px-3 py-2.5 text-sm font-medium rounded-md ${isActive(link.view) ? "bg-primary/10 text-primary" : "hover:bg-accent"}`}>
+                        <SmartNavLink key={link.view} view={link.view} onNavigate={() => setMobileMenuOpen(false)} className={`w-full flex items-center gap-2 px-3 py-2.5 text-sm font-medium rounded-md ${isActive(link.view) ? "bg-primary/10 text-primary" : "hover:bg-accent"}`}>
                           <link.icon className="h-4 w-4" />{link.label}
-                        </button>
+                        </SmartNavLink>
                       ))}
                     </div>
 
@@ -479,9 +505,9 @@ export function Header() {
                       {expandedSection === "b2b" && (
                         <div className="space-y-0.5 px-1 pb-2">
                           {NAV_B2B.map((link) => (
-                            <button key={link.view} onClick={() => { navigate(link.view); setMobileMenuOpen(false); }} className="w-full flex items-center gap-2 px-2 py-2 text-sm hover:bg-accent rounded-md">
+                            <SmartNavLink key={link.view} view={link.view} onNavigate={() => setMobileMenuOpen(false)} className="w-full flex items-center gap-2 px-2 py-2 text-sm hover:bg-accent rounded-md">
                               <link.icon className="h-4 w-4 text-muted-foreground" /><span>{link.label}</span>
-                            </button>
+                            </SmartNavLink>
                           ))}
                         </div>
                       )}
@@ -496,9 +522,9 @@ export function Header() {
                       {expandedSection === "biz" && (
                         <div className="space-y-0.5 px-1 pb-2">
                           {NAV_BUSINESS.map((link) => (
-                            <button key={link.view} onClick={() => { navigate(link.view); setMobileMenuOpen(false); }} className="w-full flex items-center gap-2 px-2 py-2 text-sm hover:bg-accent rounded-md">
+                            <SmartNavLink key={link.view} view={link.view} onNavigate={() => setMobileMenuOpen(false)} className="w-full flex items-center gap-2 px-2 py-2 text-sm hover:bg-accent rounded-md">
                               <link.icon className="h-4 w-4 text-muted-foreground" /><div><div>{link.label}</div><div className="text-[10px] text-muted-foreground">{link.desc}</div></div>
-                            </button>
+                            </SmartNavLink>
                           ))}
                         </div>
                       )}
@@ -513,9 +539,9 @@ export function Header() {
                       {expandedSection === "info" && (
                         <div className="space-y-0.5 px-1 pb-2">
                           {NAV_INFO.map((link) => (
-                            <button key={link.view} onClick={() => { navigate(link.view); setMobileMenuOpen(false); }} className="w-full flex items-center gap-2 px-2 py-2 text-sm hover:bg-accent rounded-md">
+                            <SmartNavLink key={link.view} view={link.view} onNavigate={() => setMobileMenuOpen(false)} className="w-full flex items-center gap-2 px-2 py-2 text-sm hover:bg-accent rounded-md">
                               <link.icon className="h-4 w-4 text-muted-foreground" /><span>{link.label}</span>
-                            </button>
+                            </SmartNavLink>
                           ))}
                         </div>
                       )}
@@ -568,12 +594,12 @@ export function Header() {
                       <div className="flex items-center gap-1.5 mb-2 px-2"><span>{CATEGORY_GROUPS[0].icon}</span><span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{CATEGORY_GROUPS[0].name}</span></div>
                       <div className="space-y-0.5">
                         {confectioneryCats.slice(0, 10).map((cat) => (
-                          <button key={cat.slug} role="menuitem" onClick={() => navigate("catalog", { category: cat.slug })} className="w-full flex items-center gap-2 text-xs px-2 py-1.5 hover:bg-accent rounded-md text-left group">
+                          <SmartNavLink key={cat.slug} view="catalog" params={{ category: cat.slug }} className="w-full flex items-center gap-2 text-xs px-2 py-1.5 hover:bg-accent rounded-md text-left group">
                             <span className="text-base">{cat.icon}</span><span className="flex-1 group-hover:text-primary">{cat.name}</span>
                             {cat.count > 0 && <span className="text-[10px] text-muted-foreground">{cat.count}</span>}
-                          </button>
+                          </SmartNavLink>
                         ))}
-                        <button role="menuitem" onClick={() => navigate("catalog")} className="w-full flex items-center gap-1 text-xs px-2 py-1.5 hover:bg-accent rounded-md text-primary font-medium">Все категории <ChevronRight className="h-3 w-3" /></button>
+                        <SmartNavLink view="catalog" className="w-full flex items-center gap-1 text-xs px-2 py-1.5 hover:bg-accent rounded-md text-primary font-medium">Все категории <ChevronRight className="h-3 w-3" /></SmartNavLink>
                       </div>
                     </div>
                     <div className="p-3 border-r">
@@ -582,10 +608,10 @@ export function Header() {
                         {supplyCats.map((cat) => {
                           const link = (cat as { link?: string }).link;
                           return (
-                            <button key={cat.slug} role="menuitem" onClick={() => link ? navigate(link as never) : navigate("catalog", { category: cat.slug })} className="w-full flex items-center gap-2 text-xs px-2 py-1.5 hover:bg-accent rounded-md text-left group">
+                            <SmartNavLink key={cat.slug} view={link || "catalog"} params={link ? undefined : { category: cat.slug }} className="w-full flex items-center gap-2 text-xs px-2 py-1.5 hover:bg-accent rounded-md text-left group">
                               <span className="text-base">{cat.icon}</span><span className="flex-1 group-hover:text-primary">{cat.name}</span>
                               <ChevronRight className="h-3 w-3 text-muted-foreground opacity-0 group-hover:opacity-100" />
-                            </button>
+                            </SmartNavLink>
                           );
                         })}
                       </div>
@@ -594,41 +620,41 @@ export function Header() {
                       <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2 px-1">Популярное</div>
                       <div className="space-y-2">
                         {/* W3C: menuitem внутри role=menu; span внутри button (phrasing only) */}
-                        <button role="menuitem" onClick={() => navigate("cake-builder")} className="w-full text-left p-2 rounded-lg bg-gradient-to-br from-primary/10 to-accent/40 hover:shadow-md transition group">
+                        <SmartNavLink view="cake-builder" className="w-full text-left p-2 rounded-lg bg-gradient-to-br from-primary/10 to-accent/40 hover:shadow-md transition group">
                           <span className="flex items-center gap-2 mb-1"><Cake className="h-4 w-4 text-primary" /><span className="text-sm font-semibold">Конструктор торта</span></span>
                           <span className="text-[10px] text-muted-foreground block">Соберите свой торт за 8 шагов</span>
-                        </button>
-                        <button role="menuitem" onClick={() => navigate("ready-made")} className="w-full text-left p-2 rounded-lg bg-card hover:shadow-md transition group border border-border/50">
+                        </SmartNavLink>
+                        <SmartNavLink view="ready-made" className="w-full text-left p-2 rounded-lg bg-card hover:shadow-md transition group border border-border/50">
                           <span className="flex items-center gap-2 mb-1"><Zap className="h-4 w-4 text-amber-500" /><span className="text-sm font-semibold">Готовые изделия</span></span>
                           <span className="text-[10px] text-muted-foreground block">В наличии, быстрая доставка</span>
-                        </button>
-                        <button role="menuitem" onClick={() => navigate("promotions")} className="w-full text-left p-2 rounded-lg bg-card hover:shadow-md transition group border border-border/50">
+                        </SmartNavLink>
+                        <SmartNavLink view="promotions" className="w-full text-left p-2 rounded-lg bg-card hover:shadow-md transition group border border-border/50">
                           <span className="flex items-center gap-2 mb-1"><Flame className="h-4 w-4 text-rose-500" /><span className="text-sm font-semibold">Акции и скидки</span></span>
                           <span className="text-[10px] text-muted-foreground block">Выгодные предложения</span>
-                        </button>
+                        </SmartNavLink>
                       </div>
                     </div>
                   </div>
                 </DropdownMenuContent>
               </DropdownMenu>
 
-              {/* Кондитеры */}
-              <button onClick={() => navigate("confectioners")} className={`relative px-3 py-1.5 text-sm font-medium rounded-md transition-colors whitespace-nowrap flex items-center gap-1.5 ${isActive("confectioners") || isActive("confectioner-profile") ? "text-primary bg-primary/10" : "text-foreground/80 hover:text-primary hover:bg-accent/50"}`}>
+              {/* Кондитеры — настоящая ссылка (SEO-аудит #5) */}
+              <SmartNavLink view="confectioners" className={`relative px-3 py-1.5 text-sm font-medium rounded-md transition-colors whitespace-nowrap flex items-center gap-1.5 ${isActive("confectioners") || isActive("confectioner-profile") ? "text-primary bg-primary/10" : "text-foreground/80 hover:text-primary hover:bg-accent/50"}`}>
                 <Users className="h-4 w-4" />Кондитеры
                 {(isActive("confectioners") || isActive("confectioner-profile")) && <span className="absolute bottom-0 left-1/2 -translate-x-1/2 h-0.5 w-6 bg-primary rounded-full" />}
-              </button>
+              </SmartNavLink>
 
-              {/* Акции */}
-              <button onClick={() => navigate("promotions")} className={`relative px-3 py-1.5 text-sm font-medium rounded-md transition-colors whitespace-nowrap flex items-center gap-1.5 ${isActive("promotions") ? "text-primary bg-primary/10" : "text-foreground/80 hover:text-primary hover:bg-accent/50"}`}>
+              {/* Акции — настоящая ссылка (SEO-аудит #5) */}
+              <SmartNavLink view="promotions" className={`relative px-3 py-1.5 text-sm font-medium rounded-md transition-colors whitespace-nowrap flex items-center gap-1.5 ${isActive("promotions") ? "text-primary bg-primary/10" : "text-foreground/80 hover:text-primary hover:bg-accent/50"}`}>
                 <Flame className="h-4 w-4" />Акции
                 {isActive("promotions") && <span className="absolute bottom-0 left-1/2 -translate-x-1/2 h-0.5 w-6 bg-primary rounded-full" />}
-              </button>
+              </SmartNavLink>
 
-              {/* Рецепты */}
-              <button onClick={() => navigate("recipes")} className={`relative px-3 py-1.5 text-sm font-medium rounded-md transition-colors whitespace-nowrap flex items-center gap-1.5 ${isActive("recipes") || isActive("recipe-detail") ? "text-primary bg-primary/10" : "text-foreground/80 hover:text-primary hover:bg-accent/50"}`}>
+              {/* Рецепты — настоящая ссылка (SEO-аудит #5) */}
+              <SmartNavLink view="recipes" className={`relative px-3 py-1.5 text-sm font-medium rounded-md transition-colors whitespace-nowrap flex items-center gap-1.5 ${isActive("recipes") || isActive("recipe-detail") ? "text-primary bg-primary/10" : "text-foreground/80 hover:text-primary hover:bg-accent/50"}`}>
                 <BookOpen className="h-4 w-4" />Рецепты
                 {(isActive("recipes") || isActive("recipe-detail")) && <span className="absolute bottom-0 left-1/2 -translate-x-1/2 h-0.5 w-6 bg-primary rounded-full" />}
-              </button>
+              </SmartNavLink>
 
               <div className="h-5 w-px bg-border mx-1" />
 
@@ -642,10 +668,10 @@ export function Header() {
                 <DropdownMenuContent align="start" className="w-80 p-0">
                   <div className="p-2">
                     {NAV_B2B.map((link) => (
-                      <button key={link.view} role="menuitem" onClick={() => navigate(link.view)} className="w-full flex items-start gap-3 p-2 rounded-md hover:bg-accent text-left group">
+                      <SmartNavLink key={link.view} view={link.view} className="w-full flex items-start gap-3 p-2 rounded-md hover:bg-accent text-left group">
                         <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center shrink-0 group-hover:bg-primary/20 transition"><link.icon className="h-4 w-4 text-primary" /></div>
                         <div className="flex-1 min-w-0"><div className="text-sm font-medium group-hover:text-primary">{link.label}</div><div className="text-[11px] text-muted-foreground line-clamp-1">{link.desc}</div></div>
-                      </button>
+                      </SmartNavLink>
                     ))}
                   </div>
                 </DropdownMenuContent>
@@ -661,10 +687,10 @@ export function Header() {
                 <DropdownMenuContent align="start" className="w-72 p-0">
                   <div className="p-2">
                     {NAV_BUSINESS.map((link) => (
-                      <button key={link.view} role="menuitem" onClick={() => navigate(link.view)} className="w-full flex items-start gap-3 p-2 rounded-md hover:bg-accent text-left group">
+                      <SmartNavLink key={link.view} view={link.view} className="w-full flex items-start gap-3 p-2 rounded-md hover:bg-accent text-left group">
                         <div className="w-9 h-9 rounded-lg bg-emerald-500/10 flex items-center justify-center shrink-0 group-hover:bg-emerald-500/20 transition"><link.icon className="h-4 w-4 text-emerald-600" /></div>
                         <div className="flex-1 min-w-0"><div className="text-sm font-medium group-hover:text-primary">{link.label}</div><div className="text-[11px] text-muted-foreground line-clamp-1">{link.desc}</div></div>
-                      </button>
+                      </SmartNavLink>
                     ))}
                   </div>
                 </DropdownMenuContent>
@@ -680,10 +706,10 @@ export function Header() {
                 <DropdownMenuContent align="start" className="w-72 p-0">
                   <div className="p-2">
                     {NAV_INFO.map((link) => (
-                      <button key={link.view} role="menuitem" onClick={() => navigate(link.view)} className="w-full flex items-start gap-3 p-2 rounded-md hover:bg-accent text-left group">
+                      <SmartNavLink key={link.view} view={link.view} className="w-full flex items-start gap-3 p-2 rounded-md hover:bg-accent text-left group">
                         <link.icon className="h-4 w-4 text-muted-foreground group-hover:text-primary mt-0.5 shrink-0" />
                         <div className="flex-1 min-w-0"><div className="text-sm font-medium group-hover:text-primary">{link.label}</div><div className="text-[11px] text-muted-foreground line-clamp-1">{link.desc}</div></div>
-                      </button>
+                      </SmartNavLink>
                     ))}
                   </div>
                 </DropdownMenuContent>

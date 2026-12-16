@@ -1,4 +1,8 @@
 import { RecipesRoute } from '@/components/recipes-route';
+import { pageMetadata } from '@/lib/seo-pages';
+
+// SEO-аудит 2026-12-16 (#2/#3/#7): уникальные метаданные в SSR-HTML.
+export const metadata = pageMetadata("recipes");
 
 // Next.js 15+: searchParams является Promise, нужно await
 //

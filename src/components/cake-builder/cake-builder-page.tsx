@@ -640,8 +640,12 @@ export function CakeBuilderPage() {
                 <Cake className="h-5 w-5 text-primary-foreground" />
               </div>
               <div className="min-w-0">
+                {/* SEO-аудит 2026-12-16 (#4): H1 с главным ключом страницы.
+                    Раньше текст был «Конструктор десертов» без ключей. */}
                 <h1 className="font-display text-lg lg:text-xl font-bold flex items-center gap-2 min-w-0">
-                  <span className="truncate min-w-0">{productTypeMeta ? `Конструктор: ${productTypeMeta.label}` : "Конструктор десертов"}</span>
+                  <span className="truncate min-w-0">
+                    {productTypeMeta ? `Конструктор тортов: ${productTypeMeta.label}` : "Конструктор тортов — создайте торт онлайн"}
+                  </span>
                   <Badge variant="secondary" className="text-[10px] shrink-0">
                     Шаг {step + 1} / 9
                   </Badge>
