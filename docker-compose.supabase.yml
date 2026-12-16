@@ -404,13 +404,25 @@ services:
   # ===== Прикладные миграции после инициализации Supabase Storage =====
   # Миграция 0026 создаёт RLS-политики на storage.objects и должна выполняться
   # только после того, как Storage API создал свои таблицы.
+  #
+  # ЦИКЛИЧЕСКАЯ ЗАВИСИМОСТЬ (прод-инцидент 2026-12-16): depends_on
+  # supabase-storage:service_healthy был DEADLOCK'ом — Storage не стартует без
+  # применённых миграций (RLS/бакеты из 0026/0106), а мигратор ждал Storage.
+  # Решение: мигратор НЕ зависит от storage; 0026/0106 откладываются скриптом
+  # (см. supabase/init-scripts/01-apply-migrations.sh), а restart: unless-stopped
+  # перезапускает контейнер (в т.ч. после exit 0) — отложенные миграции
+  # применяются на одном из следующих циклов, как только Storage создаст свои
+  # таблицы. Повторные прогоны дёшевы: журнал schema_migrations отфильтровывает
+  # уже применённые файлы, миграции идемпотентны.
   supabase-app-migrator:
     # PG17: клиент psql под целевой кластер supabase-db (тот же тег 17.12.0.006).
     # Мигратор client-only (bash+psql, без volume/initdb) — образ серверных
     # расширений не влияет на применяемые SQL, но версия клиента = версия сервера.
     image: supabase/postgres:17.12.0.006
     container_name: conditera-supabase-app-migrator
-    restart: "no"
+    # unless-stopped (не "no"): при ошибке/отложенных миграциях контейнер
+    # перезапускается автоматически (экспоненциальный backoff Docker).
+    restart: unless-stopped
     command: ["/bin/bash", "/scripts/01-apply-migrations.sh"]
     environment:
       PGHOST: supabase-db
@@ -426,8 +438,6 @@ services:
       - ./supabase/migrations:/conditera-migrations:ro
     depends_on:
       supabase-db:
-        condition: service_healthy
-      supabase-storage:
         condition: service_healthy
     logging: *default-logging
     networks:
@@ -566,7 +576,9 @@ services:
       supabase-meta:
         condition: service_started
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/ || exit 1"]
+      # В образе Studio НЕТ wget (прод-инцидент 2026-12-16: контейнер
+      # unhealthy при работающем UI) — проверяем через встроенный node.
+      test: ["CMD-SHELL", "node -e \"const http = require('http'); http.get('http://localhost:3000/', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', e => process.exit(1))\" || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -601,7 +613,14 @@ services:
       LOGFLARE_DASHBOARD_PASSWORD: ${LOGFLARE_DASHBOARD_PASSWORD:-devpass}
       LOGFLARE_MIN_LOG_DURATION_MS: 0
       LOGFLARE_LOGTTL: "604800"
+      # Только postgres:// (прод-инцидент 2026-12-16: опечатка в протоколе
+      # валидировалась как «не валидный протокол» — Logflare не подключался к БД).
       DB_DATABASE_URL: postgres://supabase:${POSTGRES_PASSWORD}@supabase-db:5432/supabase
+    volumes:
+      # Logflare требует gcloud.json при старте (FATAL: could not read file
+      # "gcloud.json"). В репозитории — плейсхолдер {}; при подключении
+      # реального GCP-сервис-аккаунта заменить содержимое (НЕ коммитить секрет).
+      - ./gcloud.json:/gcloud.json:ro
     depends_on:
       supabase-db:
         condition: service_healthy
@@ -671,7 +690,12 @@ services:
     container_name: conditera-supabase-pooler
     restart: unless-stopped
     env_file:
-      - .env.supabase-pooler
+      # required: false — на свежем клоне файла нет; без него compose up
+      # падал «env file not found» ещё до создания контейнеров. Все критичные
+      # переменные пула задаются в environment ниже; шаблон —
+      # .env.supabase-pooler.example (скопировать при тонкой настройке).
+      - path: .env.supabase-pooler
+        required: false
     environment:
       PORT: 4000
       POSTGRES_HOST: supabase-db

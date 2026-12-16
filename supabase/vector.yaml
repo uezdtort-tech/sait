@@ -31,7 +31,13 @@ transforms:
       }
       # Добавляем metadata
       .source = "docker"
-      .environment = get_env_var!("NODE_ENV") ?? "production"
+      # VRL-валидация (прод-инцидент 2026-12-16): get_env_var!() — НЕВАЛИДИРУЕМАЯ
+      # (bang) форма, и «??» поверх неё давало ошибку «unnecessary error
+      # coalescing operation» → vector validate падал → контейнер unhealthy.
+      # Убрать «?? "production"» нельзя: NODE_ENV в контейнере vector НЕ задан,
+      # и bang-форма паниковала бы на каждом событии. Корректная форма —
+      # fallible get_env_var() (без !) с коалесцией в дефолт.
+      .environment = get_env_var("NODE_ENV") ?? "production"
 
   # Фильтруем пустые логи
   filter_empty:

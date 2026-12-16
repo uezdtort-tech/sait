@@ -182,6 +182,27 @@ bun run lint                            # 0 ошибок — обязатель�
 4. В проде `NEXT_PUBLIC_SUPABASE_URL` → публичный Kong-эндпоинт, GoTrue
    обязателен: health `auth=ok`; configured+unreachable при
    NODE_ENV=production — критическая деградация (production-gate в /api/health).
+5. ОБЯЗАТЕЛЬНЫЕ переменные до первого старта (прод-инцидент 2026-12-16,
+   отчёт владельца — без них падают почта/чат/OAuth-админка):
+   - `SMTP_USER` + `SMTP_PASSWORD` — почта не отправляется без них
+     (health: `smtp.configured=false`);
+   - `JWT_SECRET` (+ `AUTH_SECRET` при желании, алиас — чат-сервер :3030
+     падает «КРИТИЧНО: JWT_SECRET/AUTH_SECRET не задан» без обоих);
+   - `SUPABASE_INTERNAL_URL=http://conditera-supabase-kong:8000` — ТОЛЬКО
+     Kong, НЕ PostgREST (`sait-supabase-rest-1:3000` не обрабатывает
+     `/auth/v1/*`: auth.admin.createUser → 404, OAuth «неверный state»).
+     Соответствие Caddyfile ↔ compose: `/api/auth/v1/*` →
+     `conditera-supabase-auth:9999` (GoTrue напрямую), `/api/rest|realtime|
+     storage/v1/*` → `conditera-supabase-kong:8000`.
+6. БД/пароли (2.4 отчёта): `POSTGRES_PASSWORD` обязан совпадать с паролем,
+   заданным при initdb volume `supabase_db_data`. ВРЕМЕННО на проде в
+   pg_hba.conf стоит `trust` вместо `scram-sha-256` (иначе GoTrue/Realtime/
+   Pooler/мигратор не коннектятся — пароли volume и env разошлись) —
+   ЗАДАЧА ВЛАДЕЛЬЦУ: синхронизировать пароль и вернуть `scram-sha-256`
+   (trust на все TCP — известный риск безопасности).
+7. Аналитика Logflare: в репозитории `gcloud.json` — плейсхолдер `{}`,
+   смонтирован в контейнер; при подключении реального GCP — заменить
+   содержимое (секрет, не коммитить). `DB_DATABASE_URL` — только `postgres://`.
 
 ### 8.2 AI-провайдер (по выбору владельца)
 
