@@ -2,7 +2,10 @@
 # docker-compose.supabase.yml — Self-hosted Supabase для «Уездный кондитер»
 # ====================================================================
 # ЗАПУСК — ТОЛЬКО ВМЕСТЕ С app-файлом (ADR 0001, один проект = одна сеть):
-#   docker compose -f docker-compose.yml -f docker-compose.supabase.yml up -d
+#   docker compose -f docker-compose.yml -f docker-compose.supabase.yml up -d --remove-orphans
+# (--remove-orphans ОБЯЗАТЕЛЕН при пересборке: два файла = два набора
+#  контейнеров; без флага остаются «orphan» web/n8n/caddy/chat/redis/
+#  meilisearch — отчёт владельца 2026-12-17 п.2.5)
 #
 # ЗАПРЕЩЁН отдельный запуск этого файла («docker compose -f
 # docker-compose.supabase.yml up -d»): проект получит ИМЯ по каталогу и
@@ -125,6 +128,11 @@ services:
       KONG_DATABASE: "off"
       KONG_DECLARATIVE_CONFIG: /tmp/kong.yml
       KONG_DNS_ORDER: LAST
+      # Отчёт владельца 2026-12-17 п.2.4: Lua-DNS клиент Kong 2.8.1 в db-less
+      # режиме падал на резолве Docker-имён сервисов (nil 'rec' в
+      # dns/client.lua). Апстримы в kong.yml заданы статическими IP сети
+      # conditera-net; 127.0.0.11 — встроенный DNS Docker для прочих имён.
+      KONG_DNS_RESOLVER: 127.0.0.11
       # rate-limiting ОБЯЗАТЕЛЕН: используется в supabase/kong.yml (сервис auth-v1).
       # KONG_PLUGINS полностью ЗАМЕНЯЕТ bundled-список — если плагина нет в списке,
       # Kong 2.8 упадёт на валидации декларативного конфига (plugin not available).
@@ -238,8 +246,13 @@ services:
       GOTRUE_MAILER_TEMPLATES_RECOVERY: /etc/gotrue/templates/recovery.html
       GOTRUE_MAILER_TEMPLATES_EMAIL_CHANGE: /etc/gotrue/templates/email_change.html
       GOTRUE_SMTP_ADMIN_EMAIL: ${SMTP_ADMIN_EMAIL:-noreply@conditera.ru}
-      GOTRUE_SMTP_HOST: ${SMTP_HOST}
-      GOTRUE_SMTP_PORT: ${SMTP_PORT:-587}
+      # Отчёт владельца 2026-12-17 п.2.2: без настроенного SMTP GoTrue падал
+      # 500 на отправке письма подтверждения. Регистрация теперь идёт мимо
+      # GoTrue (pg.Pool, см. src/app/api/auth/register/route.ts), внешняя
+      # отправка email выключена ниже; дефолты localhost:2525 — чтобы пустые
+      # переменные не превращались в битый SMTP upstream.
+      GOTRUE_SMTP_HOST: ${SMTP_HOST:-localhost}
+      GOTRUE_SMTP_PORT: ${SMTP_PORT:-2525}
       GOTRUE_SMTP_USER: ${SMTP_USER}
       GOTRUE_SMTP_PASS: ${SMTP_PASSWORD}
       GOTRUE_SMTP_MAX_FREQUENCY: 1s
@@ -247,7 +260,10 @@ services:
       GOTRUE_JWT_EXP: 3600
       GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
       GOTRUE_JWT_ADMIN_GROUPS: admin
-      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      # П.2.2 отчёта 2026-12-17: внешняя отправка email выключена (SMTP не
+      # настроен; GOTRUE_ENABLE_EMAIL_AUTOCONFIRM выше — письма не нужны для
+      # входа/регистрации).
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "false"
       GOTRUE_EXTERNAL_PHONE_ENABLED: "false"
       GOTRUE_EXTERNAL_GOOGLE_ENABLED: ${EXTERNAL_GOOGLE_ENABLED:-false}
       GOTRUE_EXTERNAL_GOOGLE_CLIENT_ID: ${EXTERNAL_GOOGLE_CLIENT_ID:-}
