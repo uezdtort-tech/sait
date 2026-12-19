@@ -54,6 +54,30 @@ interface SanitizedUser {
 }
 
 /**
+ * Строка profiles, которую возвращает запрос логина (pg.Pool / supabaseAdmin).
+ * Типизация для typecheck: до 2026-12-19 user был Record<string, unknown>
+ * и падал tsc --noEmit (17 ошибок TS2339/TS2322).
+ */
+type ProfileRow = {
+  id: string;
+  email: string | null;
+  name: string | null;
+  phone: string | null;
+  password_hash: string | null;
+  is_blocked: boolean | null;
+  blocked_reason: string | null;
+  account_type: string;
+  city: string | null;
+  bonus_balance: number | null;
+  loyalty_level: string | null;
+  is_verified: boolean | null;
+  deleted_at: string | null;
+  two_factor_enabled: boolean | null;
+  two_factor_secret: string | null;
+  last_login_at: string | null;
+};
+
+/**
  * Получить роли пользователя из таблицы user_roles.
  */
 async function getUserRoles(userId: string): Promise<string[]> {
@@ -126,7 +150,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // 3. Найти пользователя в profiles по email (lowercase) или телефону
     //    (нормализация: сравниваем по «хвосту» из 10 цифр — покрывает
     //    +7/8/7-форматы и любые разделители «+7 (900) 123-45-67»).
-    let user: Record<string, unknown> | null = null;
+    let user: ProfileRow | null = null;
     let error: { message: string } | null = null;
 
     if (isPhoneIdentifier) {
@@ -155,11 +179,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           [phoneTail]
         );
         user =
-          rows.find(
+          (rows.find(
             (p: Record<string, unknown>) =>
               typeof p.phone === "string" &&
               p.phone.replace(/\D/g, "").endsWith(phoneTail)
-          ) || null;
+          ) as ProfileRow | undefined) ?? null;
       } catch (phoneEx: unknown) {
         console.error("[login] phone lookup failed:", phoneEx instanceof Error ? phoneEx.message : phoneEx);
         error = { message: "phone lookup failed" };
@@ -171,7 +195,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         .select(PROFILE_COLUMNS)
         .eq("email", identifier)
         .maybeSingle();
-      user = data;
+      user = (data as unknown as ProfileRow | null) ?? null;
       error = emailErr;
     }
 
@@ -279,7 +303,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (user.two_factor_enabled && user.two_factor_secret) {
       const tfaTempToken = await createTfaLoginToken({
         userId: user.id,
-        email: user.email,
+        email: user.email || "",
         roles: userRoles,
         accountType: user.account_type,
       });
@@ -354,7 +378,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     const tokenPayload = {
       userId: user.id,
-      email: user.email,
+      email: user.email || "",
       // name — для /api/auth/session (приветствие в дашборде), чтобы не
       // фолбэчиться на email-префикс до загрузки профиля
       name: user.name || user.email?.split("@")[0] || "Пользователь",
@@ -375,14 +399,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // 8. Sanitize response
     const safeUser: SanitizedUser = {
       id: user.id,
-      email: user.email,
+      email: user.email || "",
       name: user.name,
       phone: user.phone,
       roles: userRoles,
       accountType: user.account_type,
       city: user.city,
       bonusBalance: Number(user.bonus_balance) || 0,
-      loyaltyLevel: user.loyalty_level,
+      loyaltyLevel: user.loyalty_level ?? "",
       isVerified: Boolean(user.is_verified),
     };
 

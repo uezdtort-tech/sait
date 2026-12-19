@@ -95,6 +95,10 @@ services:
       # Яндекс Метрика (аналитика)
       - NEXT_PUBLIC_YANDEX_METRIKA_ID=${NEXT_PUBLIC_YANDEX_METRIKA_ID:-111432662}
       - YANDEX_METRIKA_OAUTH_TOKEN=${YANDEX_METRIKA_OAUTH_TOKEN:-}
+      # Web Push VAPID (инцидент 2026-12-19 §5; клиент берёт ключ через /api/notifications/vapid-key)
+      - VAPID_PUBLIC_KEY=${VAPID_PUBLIC_KEY:-}
+      - VAPID_PRIVATE_KEY=${VAPID_PRIVATE_KEY:-}
+      - NEXT_PUBLIC_VAPID_PUBLIC_KEY=${NEXT_PUBLIC_VAPID_PUBLIC_KEY:-}
       # Email (SMTP для отправки + webhook keys для приёма)
       - SMTP_HOST=${SMTP_HOST:-mailu}
       - SMTP_PORT=${SMTP_PORT:-587}
