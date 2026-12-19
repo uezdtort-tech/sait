@@ -1,0 +1,4 @@
+  File "<string>", line 1
+    import sys,json; d=json.load(sys.stdin); apps=d.get(apps,{}); http=apps.get(http,{}); servers=http.get(servers,{}); srv0=servers.get(srv0,{}); print(TLS
+                                                                                                                                                        ^
+SyntaxError: '(' was never closed

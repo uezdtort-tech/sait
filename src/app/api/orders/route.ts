@@ -113,7 +113,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       .from("orders")
       .select(
         `
-        id, number, status, total, delivery_address, delivery_date,
+        id, number, total, delivery_address, delivery_date,
         delivery_time, delivery_cost, payment_method, payment_status,
         comment, confectioner_id, user_id, created_at
       `

@@ -1,0 +1,1 @@
+curl -k -X POST https://conditera.ru/api/auth/register

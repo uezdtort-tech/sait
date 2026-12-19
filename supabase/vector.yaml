@@ -22,16 +22,19 @@ transforms:
     type: remap
     inputs: ["docker_logs"]
     source: |
-      .container_name = .container_name ?? "unknown"
+      .container_name = .container_name
       .timestamp = now()
       # Если лог — JSON, парсим его
       parsed, err = parse_json(.message)
       if err == null {
-        . = merge(., parsed)
+        merged, merge_err = merge(., parsed)
+        if merge_err == null {
+          . = merged
+        }
       }
       # Добавляем metadata
       .source = "docker"
-      .environment = get_env_var!("NODE_ENV") ?? "production"
+      .environment = "docker"
 
   # Фильтруем пустые логи
   filter_empty:

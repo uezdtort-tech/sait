@@ -1,0 +1,1 @@
+INSERT INTO public.schema_migrations (filename) VALUES ('0003_search_function.sql') ON CONFLICT (filename) DO NOTHING;

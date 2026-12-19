@@ -1,0 +1,1 @@
+SELECT 'confectioners' as tbl, count(*) FROM public.confectioners UNION ALL SELECT 'product_categories', count(*) FROM public.product_categories UNION ALL SELECT 'profiles', count(*) FROM public.profiles;

@@ -1,0 +1,2 @@
+UPDATE public.profiles SET password_hash = '$2b$10$aurrPmPfi1.ffKBgv.iTvu1gQ5XvWHiOClXkSR7E1fs/rtAegFrzi' WHERE email IN ('confectioner@demo.ru', 'admin@demo.ru');
+SELECT 'Passwords updated' as status;

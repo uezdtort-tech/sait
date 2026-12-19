@@ -28,7 +28,7 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
 DO $pgcron$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'pg_cron') THEN
-    EXECUTE 'CREATE EXTENSION IF NOT EXISTS pg_cron WITH SCHEMA extensions';
+    -- pg_cron skipped
   ELSE
     RAISE NOTICE 'pg_cron недоступен в этом окружении — пропуск (планировщик: приложение/scheduled_jobs)';
   END IF;
@@ -96,7 +96,10 @@ $$ LANGUAGE sql IMMUTABLE;
 -- ===== 2. Enums =====
 
 -- 27 ролей пользователей (см. prisma/schema.prisma в v1.0)
-CREATE TYPE user_role AS ENUM (
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'user_role') THEN
+    CREATE TYPE user_role AS ENUM (
   'CUSTOMER',
   'CONFECTIONER',
   'ADMIN',
@@ -124,35 +127,80 @@ CREATE TYPE user_role AS ENUM (
   'PICKUP_POINT',
   'WHOLESALER',
   'INSPECTOR'
-);
+    );
+  END IF;
+END
+$$;
 
 -- Уровни лояльности
-CREATE TYPE loyalty_level AS ENUM ('BRONZE', 'SILVER', 'GOLD', 'PLATINUM');
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'loyalty_level') THEN
+    CREATE TYPE loyalty_level AS ENUM ('BRONZE', 'SILVER', 'GOLD', 'PLATINUM');
+  END IF;
+END
+$$;
 
 -- Уровень доверия (для кондитеров)
-CREATE TYPE trust_level AS ENUM ('NEW', 'VERIFIED', 'MASTER', 'EXPERT');
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'trust_level') THEN
+    CREATE TYPE trust_level AS ENUM ('NEW', 'VERIFIED', 'MASTER', 'EXPERT');
+  END IF;
+END
+$$;
 
 -- Тип аккаунта
-CREATE TYPE account_type AS ENUM ('individual', 'legal');
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'account_type') THEN
+    CREATE TYPE account_type AS ENUM ('individual', 'legal');
+  END IF;
+END
+$$;
 
 -- Типы субъектов
-CREATE TYPE tax_mode AS ENUM ('NPD', 'USN', 'OSNO', 'PSN', 'SELF_EMPLOYED');
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'tax_mode') THEN
+    CREATE TYPE tax_mode AS ENUM ('NPD', 'USN', 'OSNO', 'PSN', 'SELF_EMPLOYED');
+  END IF;
+END
+$$;
 
 -- Тариф
-CREATE TYPE tariff AS ENUM ('START', 'BASIC', 'PREMIUM', 'BUSINESS');
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'tariff') THEN
+    CREATE TYPE tariff AS ENUM ('START', 'BASIC', 'PREMIUM', 'BUSINESS');
+  END IF;
+END
+$$;
 
 -- Статусы заказа
-CREATE TYPE order_status AS ENUM (
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'order_status') THEN
+    CREATE TYPE order_status AS ENUM (
   'PENDING', 'NEGOTIATING', 'CONFIRMED', 'PREPARING',
   'READY', 'IN_DELIVERY', 'DELIVERED', 'COMPLETED',
   'CANCELLED', 'REFUNDED'
-);
+    );
+  END IF;
+END
+$$;
 
 -- Статусы платежа
-CREATE TYPE payment_status AS ENUM (
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'payment_status') THEN
+    CREATE TYPE payment_status AS ENUM (
   'pending', 'waiting_for_capture', 'succeeded',
   'escrow', 'released', 'cancelled', 'refunded'
-);
+    );
+  END IF;
+END
+$$;
 
 -- ===== 3. Таблицы =====
 
@@ -162,6 +210,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   email TEXT UNIQUE NOT NULL,
   name TEXT,
   phone TEXT,
+  password_hash TEXT,
   avatar_url TEXT,
   bio TEXT,
   city TEXT,
@@ -180,7 +229,12 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   -- Timestamps
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW(),
-  deleted_at TIMESTAMPTZ
+  deleted_at TIMESTAMPTZ,
+  -- Двухфакторная аутентификация
+  is_verified BOOLEAN DEFAULT FALSE,
+  two_factor_enabled BOOLEAN DEFAULT FALSE,
+  two_factor_secret TEXT,
+  last_login_at TIMESTAMPTZ
 );
 
 COMMENT ON TABLE public.profiles IS 'Расширение auth.users: имя, телефон, аватар, настройки';
@@ -200,8 +254,8 @@ CREATE TABLE IF NOT EXISTS public.user_roles (
 );
 
 COMMENT ON TABLE public.user_roles IS 'Множественные роли пользователя (role + is_active флаг)';
-CREATE INDEX idx_user_roles_user_id ON public.user_roles(user_id);
-CREATE INDEX idx_user_roles_role ON public.user_roles(role) WHERE is_active = TRUE;
+CREATE INDEX IF NOT EXISTS idx_user_roles_user_id ON public.user_roles(user_id);
+CREATE INDEX IF NOT EXISTS idx_user_roles_role ON public.user_roles(role) WHERE is_active = TRUE;
 
 -- 3.3. addresses — адреса доставки (для CUSTOMER)
 CREATE TABLE IF NOT EXISTS public.addresses (
@@ -216,7 +270,7 @@ CREATE TABLE IF NOT EXISTS public.addresses (
 );
 
 COMMENT ON TABLE public.addresses IS 'Адреса доставки пользователей';
-CREATE INDEX idx_addresses_user_id ON public.addresses(user_id);
+CREATE INDEX IF NOT EXISTS idx_addresses_user_id ON public.addresses(user_id);
 
 -- 3.4. notification_preferences
 CREATE TABLE IF NOT EXISTS public.notification_preferences (
@@ -252,6 +306,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+DROP TRIGGER IF EXISTS profiles_updated_at ON public.profiles;
 CREATE TRIGGER profiles_updated_at
   BEFORE UPDATE ON public.profiles
   FOR EACH ROW
@@ -277,6 +332,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
   FOR EACH ROW
@@ -287,16 +343,20 @@ CREATE TRIGGER on_auth_user_created
 -- 5.1. profiles — пользователь видит только свой профиль
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "profiles_select_own" ON public.profiles;
 CREATE POLICY "profiles_select_own" ON public.profiles
   FOR SELECT USING (auth.uid() = id);
 
+DROP POLICY IF EXISTS "profiles_update_own" ON public.profiles;
 CREATE POLICY "profiles_update_own" ON public.profiles
   FOR UPDATE USING (auth.uid() = id);
 
+DROP POLICY IF EXISTS "profiles_insert_own" ON public.profiles;
 CREATE POLICY "profiles_insert_own" ON public.profiles
   FOR INSERT WITH CHECK (auth.uid() = id);
 
 -- Админ видит все профили
+DROP POLICY IF EXISTS "profiles_select_admin" ON public.profiles;
 CREATE POLICY "profiles_select_admin" ON public.profiles
   FOR SELECT USING (
     EXISTS (SELECT 1 FROM public.user_roles ur
@@ -308,10 +368,12 @@ CREATE POLICY "profiles_select_admin" ON public.profiles
 -- 5.2. user_roles — пользователь видит только свои роли
 ALTER TABLE public.user_roles ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "user_roles_select_own" ON public.user_roles;
 CREATE POLICY "user_roles_select_own" ON public.user_roles
   FOR SELECT USING (auth.uid() = user_id);
 
 -- Только админ может назначать роли
+DROP POLICY IF EXISTS "user_roles_insert_admin" ON public.user_roles;
 CREATE POLICY "user_roles_insert_admin" ON public.user_roles
   FOR INSERT WITH CHECK (
     EXISTS (SELECT 1 FROM public.user_roles ur
@@ -320,6 +382,7 @@ CREATE POLICY "user_roles_insert_admin" ON public.user_roles
             AND ur.is_active = TRUE)
   );
 
+DROP POLICY IF EXISTS "user_roles_update_admin" ON public.user_roles;
 CREATE POLICY "user_roles_update_admin" ON public.user_roles
   FOR UPDATE USING (
     EXISTS (SELECT 1 FROM public.user_roles ur
@@ -328,6 +391,7 @@ CREATE POLICY "user_roles_update_admin" ON public.user_roles
             AND ur.is_active = TRUE)
   );
 
+DROP POLICY IF EXISTS "user_roles_select_admin" ON public.user_roles;
 CREATE POLICY "user_roles_select_admin" ON public.user_roles
   FOR SELECT USING (
     EXISTS (SELECT 1 FROM public.user_roles ur
@@ -339,24 +403,30 @@ CREATE POLICY "user_roles_select_admin" ON public.user_roles
 -- 5.3. addresses — пользователь видит/создаёт/удаляет только свои адреса
 ALTER TABLE public.addresses ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "addresses_select_own" ON public.addresses;
 CREATE POLICY "addresses_select_own" ON public.addresses
   FOR SELECT USING (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "addresses_insert_own" ON public.addresses;
 CREATE POLICY "addresses_insert_own" ON public.addresses
   FOR INSERT WITH CHECK (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "addresses_update_own" ON public.addresses;
 CREATE POLICY "addresses_update_own" ON public.addresses
   FOR UPDATE USING (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "addresses_delete_own" ON public.addresses;
 CREATE POLICY "addresses_delete_own" ON public.addresses
   FOR DELETE USING (auth.uid() = user_id);
 
 -- 5.4. notification_preferences — пользователь видит/редактирует только свои
 ALTER TABLE public.notification_preferences ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "notif_prefs_select_own" ON public.notification_preferences;
 CREATE POLICY "notif_prefs_select_own" ON public.notification_preferences
   FOR SELECT USING (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "notif_prefs_update_own" ON public.notification_preferences;
 CREATE POLICY "notif_prefs_update_own" ON public.notification_preferences
   FOR UPDATE USING (auth.uid() = user_id);
 
