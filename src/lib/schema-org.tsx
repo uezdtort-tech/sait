@@ -99,7 +99,9 @@ export function productJsonLd(p: ProductSchemaInput) {
     },
     offers: {
       "@type": "Offer",
-      url: `${APP_URL}/catalog?product=${p.id}`,
+      // SEO-аудит 2026-12-19: Offer.url → deep link карточки /product?id=…
+      // (раньше /catalog?product=… — query-URL класса дублей каталога).
+      url: `${APP_URL}/product?id=${p.id}`,
       priceCurrency: "RUB",
       price: p.price,
       availability: `https://schema.org/${p.availability || "InStock"}`,
