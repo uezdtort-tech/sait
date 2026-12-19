@@ -1,71 +1,428 @@
+/**
+ * POST /api/auth/login — вход по email и паролю.
+ *
+ * Логика:
+ *   1. Anti-fraud: не более 20 попыток логина в час с IP (защита от brute-force)
+ *   2. Валидация: email и password обязательны
+ *   3. Найти пользователя в profiles по email (lowercase)
+ *   4. Проверка is_blocked — вернуть причину блокировки
+ *   5. verifyPassword (bcrypt) — проверить пароль
+ *   6. 2FA GATE: если tfa_enabled и tfa_secret — НЕ выдаём access/refresh токены,
+ *      возвращаем tfaRequired: true + tfaTempToken для второго шага (POST /api/auth/2fa/login-verify)
+ *   7. Без 2FA — выдать access + refresh JWT токены
+ *   8. Sanitize response (без passwordHash, tfaSecret, lastLoginIp)
+ *
+ * Anti-fraud: 20 попыток в час с IP (через @/lib/anti-fraud)
+ *
+ * Соответствует таблице: profiles (поиск по email + is_blocked + tfa_enabled + tfa_secret)
+ */
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { getSupabaseServer } from "@/lib/supabase/server";
-import { getPool } from "@/lib/postgrest/pool";
-
-interface LoginRequestBody {
-  email: string;
-  password: string;
-}
+import {
+  verifyPassword,
+  createAccessToken,
+  createRefreshToken,
+  createTfaLoginToken,
+} from "@/lib/auth";
+import { safeJsonBody } from "@/lib/http-helpers";
+import { setSessionCookies } from "@/lib/session-cookies";
+import { findDevFallbackUser } from "@/lib/dev-auth";
+import { isAdminConfigured } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
 
 const FRAUD_ACTION = "login";
 const MAX_LOGIN_ATTEMPTS_PER_HOUR = 20;
 
-export async function POST(request: NextRequest) {
-  const body = await request.json();
-  const { email, password } = body;
+interface LoginRequestBody {
+  email: string;
+  password: string;
+}
 
-  // 1. Authenticate via GoTrue (Supabase Auth)
-  const supa = getSupabaseServer();
-  const { data: authData, error: authError } = await supa.auth.signInWithPassword({
-    email,
-    password,
-  });
+interface SanitizedUser {
+  id: string;
+  email: string;
+  name: string | null;
+  phone: string | null;
+  roles: string[];
+  accountType: string;
+  city: string | null;
+  bonusBalance: number;
+  loyaltyLevel: string;
+  isVerified: boolean;
+}
 
-  if (authError || !authData?.user?.id) {
+/**
+ * Строка profiles, которую возвращает запрос логина (pg.Pool / supabaseAdmin).
+ * Типизация для typecheck: до 2026-12-19 user был Record<string, unknown>
+ * и падал tsc --noEmit (17 ошибок TS2339/TS2322).
+ */
+type ProfileRow = {
+  id: string;
+  email: string | null;
+  name: string | null;
+  phone: string | null;
+  password_hash: string | null;
+  is_blocked: boolean | null;
+  blocked_reason: string | null;
+  account_type: string;
+  city: string | null;
+  bonus_balance: number | null;
+  loyalty_level: string | null;
+  is_verified: boolean | null;
+  deleted_at: string | null;
+  two_factor_enabled: boolean | null;
+  two_factor_secret: string | null;
+  last_login_at: string | null;
+};
+
+/**
+ * Получить роли пользователя из таблицы user_roles.
+ */
+async function getUserRoles(userId: string): Promise<string[]> {
+  const { data, error } = await supabaseAdmin
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", userId)
+    .eq("is_active", true);
+  if (error) {
+    console.error("[login] active role lookup failed; refusing to issue session:", error.message);
+    throw new Error("Не удалось проверить права доступа");
+  }
+  return (data || []).map((r: any) => r.role as string);
+}
+
+/**
+ * POST /api/auth/login — войти по email и паролю.
+ */
+export async function POST(request: NextRequest): Promise<NextResponse> {
+  try {
+    // 1. Anti-fraud: не более 20 попыток логина в час с IP
+    const { checkFraudLimit } = await import("@/lib/anti-fraud");
+    const fraudCheck = await checkFraudLimit(request, FRAUD_ACTION);
+    if (!fraudCheck.allowed) {
+      const retryAfter = Math.ceil((fraudCheck.resetAt - Date.now()) / 1000);
+      return NextResponse.json(
+        { error: fraudCheck.reason, retryAfter },
+        {
+          status: 429,
+          headers: { "Retry-After": String(retryAfter) },
+        }
+      );
+    }
+
+    const { data: body, error: parseErr } = await safeJsonBody<LoginRequestBody>(request);
+    if (parseErr || !body) {
+      return NextResponse.json(
+        { error: "Невалидный JSON в теле запроса" },
+        { status: 400 }
+      );
+    }
+    const { email, password } = body;
+
+    // 2. Валидация
+    if (!email || !password) {
+      return NextResponse.json(
+        { error: "Email и пароль обязательны" },
+        { status: 400 }
+      );
+    }
+    if (typeof email !== "string" || typeof password !== "string") {
+      return NextResponse.json(
+        { error: "Email и пароль должны быть строками" },
+        { status: 400 }
+      );
+    }
+
+    const identifier = email.toLowerCase().trim();
+    // Единый идентификатор: email ИЛИ телефон (модалка входа имеет вкладку
+    // «По телефону» и присылает телефон в том же поле). Раньше телефон
+    // искался по колонке email и всегда давал 401.
+    const isPhoneIdentifier = !identifier.includes("@") && /\d/.test(identifier);
+
+    const PROFILE_COLUMNS = `
+        id, email, name, phone, password_hash, is_blocked, blocked_reason,
+        account_type, city, bonus_balance, loyalty_level, is_verified, deleted_at,
+        two_factor_enabled, two_factor_secret, last_login_at
+      `;
+
+    // 3. Найти пользователя в profiles по email (lowercase) или телефону
+    //    (нормализация: сравниваем по «хвосту» из 10 цифр — покрывает
+    //    +7/8/7-форматы и любые разделители «+7 (900) 123-45-67»).
+    let user: ProfileRow | null = null;
+    let error: { message: string } | null = null;
+
+    if (isPhoneIdentifier) {
+      const digits = identifier.replace(/\D/g, "");
+      const phoneTail = digits.length > 10 ? digits.slice(-10) : digits;
+      if (!phoneTail) {
+        return NextResponse.json(
+          { error: "Укажите корректный email или телефон" },
+          { status: 400 }
+        );
+      }
+      // PostgREST `like` не умеет нормализацию («+7 (900) 000-00-01» не
+      // содержит подстроку «9000000001»), поэтому сравниваем по
+      // нормализованному телефону через regexp_replace (pg.Pool — тот же
+      // механизм, что в OAuth callback/register fallback).
+      try {
+        const { getPool } = await import("@/lib/postgrest/pool");
+        const { rows } = await getPool().query(
+          `SELECT id, email, name, phone, password_hash, is_blocked, blocked_reason,
+                  account_type, city, bonus_balance, loyalty_level, is_verified, deleted_at,
+                  two_factor_enabled, two_factor_secret, last_login_at
+           FROM public.profiles
+           WHERE phone IS NOT NULL
+             AND regexp_replace(phone, '\\D', '', 'g') LIKE '%' || $1
+           LIMIT 5`,
+          [phoneTail]
+        );
+        user =
+          (rows.find(
+            (p: Record<string, unknown>) =>
+              typeof p.phone === "string" &&
+              p.phone.replace(/\D/g, "").endsWith(phoneTail)
+          ) as ProfileRow | undefined) ?? null;
+      } catch (phoneEx: unknown) {
+        console.error("[login] phone lookup failed:", phoneEx instanceof Error ? phoneEx.message : phoneEx);
+        error = { message: "phone lookup failed" };
+        user = null;
+      }
+    } else {
+      const { data, error: emailErr } = await supabaseAdmin
+        .from("profiles")
+        .select(PROFILE_COLUMNS)
+        .eq("email", identifier)
+        .maybeSingle();
+      user = (data as unknown as ProfileRow | null) ?? null;
+      error = emailErr;
+    }
+
+    // 3.a DEV-FALLBACK: Supabase не настроен (isAdminConfigured() === false)
+    // — например, локальная dev-среда/preview без запущенного стека.
+    // Аутентифицируем по demo-списку и выпускаем НАСТОЯЩИЙ JWT (тот же
+    // механизм, тот же секрет, те же роли). В production с настроенным
+    // Supabase эта ветка недостижима (см. src/lib/dev-auth.ts).
+    if ((error || !user) && !isAdminConfigured()) {
+      const devUser = findDevFallbackUser(identifier, password);
+      if (devUser) {
+        console.warn(
+          `[login] DEV-FALLBACK: вход ${devUser.email} без Supabase (dev-сессия).`
+        );
+        const devPayload = {
+          userId: devUser.id,
+          email: devUser.email,
+          roles: devUser.roles,
+          accountType: devUser.accountType,
+        };
+        const devAccessToken = await createAccessToken(devPayload);
+        const devRefreshToken = await createRefreshToken({ userId: devUser.id });
+        const devSafeUser = {
+          id: devUser.id,
+          email: devUser.email,
+          name: devUser.name,
+          phone: devUser.phone,
+          roles: devUser.roles,
+          accountType: devUser.accountType,
+          city: devUser.city,
+          bonusBalance: devUser.bonusBalance,
+          loyaltyLevel: devUser.loyaltyLevel,
+          isVerified: devUser.isVerified,
+        };
+        const devResponse = NextResponse.json({
+          user: devSafeUser,
+          accessToken: devAccessToken,
+          refreshToken: devRefreshToken,
+          sessionMode: "dev-fallback",
+        });
+        // Cookie-сессия — каноничный канал для браузера (см. session-cookies.ts)
+        return setSessionCookies(devResponse, {
+          accessToken: devAccessToken,
+          refreshToken: devRefreshToken,
+        });
+      }
+    }
+
+    if (error || !user) {
+      return NextResponse.json(
+        { error: "Неверный email или пароль" },
+        { status: 401 }
+      );
+    }
+
+    // 4. Проверка блокировки и удаления аккаунта
+    if (user.deleted_at) {
+      return NextResponse.json({ error: "Аккаунт удалён и больше не может использоваться" }, { status: 403 });
+    }
+    if (user.is_blocked) {
+      return NextResponse.json(
+        { error: `Аккаунт заблокирован: ${user.blocked_reason || "причина не указана"}` },
+        { status: 403 }
+      );
+    }
+
+    // Канонический email профиля (при входе по телефону идентификатор — не email,
+    // поэтому для GoTrue-сессии берём email из найденного профиля).
+    const canonicalEmail = String(user.email || identifier).toLowerCase();
+
+    // 5. verifyPassword (bcryptjs cost 10 — src/lib/auth.ts, см. R4).
+    // Переходный период (двойная auth-система): у пользователей, зарегистрированных
+    // через SupabaseAuthModal (GoTrue signInWithSignUp), password_hash в profiles нет —
+    // для них доверяем GoTrue signInWithPassword как источнику истины по паролю.
+    let goTrueAuthed = false;
+    let isValid = false;
+    if (user.password_hash) {
+      isValid = await verifyPassword(password, user.password_hash);
+    } else {
+      try {
+        const precheck = await getSupabaseServer();
+        const { error: gtPreErr } = await precheck.auth.signInWithPassword({
+          email: canonicalEmail,
+          password,
+        });
+        if (!gtPreErr) {
+          isValid = true;
+          goTrueAuthed = true;
+        }
+      } catch {
+        // GoTrue недоступен — считаем пароль неверным (как и раньше)
+      }
+    }
+    if (!isValid) {
+      return NextResponse.json(
+        { error: "Неверный email или пароль" },
+        { status: 401 }
+      );
+    }
+
+    // Получить роли пользователя
+    const userRoles = await getUserRoles(user.id);
+
+    // 6. 2FA GATE
+    if (user.two_factor_enabled && user.two_factor_secret) {
+      const tfaTempToken = await createTfaLoginToken({
+        userId: user.id,
+        email: user.email || "",
+        roles: userRoles,
+        accountType: user.account_type,
+      });
+
+      return NextResponse.json({
+        tfaRequired: true,
+        tfaTempToken,
+        message: "Введите код из приложения-аутентификатора",
+      });
+    }
+
+    // 7. Без 2FA — выдать токены
+
+    // 7.a GoTrue-сессия (best effort): Supabase SSR API (/api/confectioner/*, дашборды)
+    // читают sb-* cookies через getSession(). Пароли GoTrue и profiles.password_hash
+    // совпадают, т.к. register создаёт пользователя в обоих хранилищах.
+    // Для GoTrue-only пользователей сессия уже получена на шаге 5 (goTrueAuthed).
+    if (!goTrueAuthed) {
+      try {
+        const ssr = await getSupabaseServer();
+        const { error: gtErr } = await ssr.auth.signInWithPassword({
+          email: canonicalEmail,
+          password,
+        });
+        if (gtErr) {
+          // Email не подтверждён в GoTrue (register делает email_confirm: false для prod-флоу
+          // письма-подтверждения). Пароль уже проверен bcrypt по profiles выше — владелец
+          // учётных данных подтверждён, поэтому подтверждаем email через admin API и повторяем.
+          if (gtErr.message === "Email not confirmed") {
+            const { error: upErr } = await supabaseAdmin.auth.admin
+              .updateUserById(user.id, { email_confirm: true });
+            if (!upErr) {
+              await ssr.auth.signInWithPassword({ email: canonicalEmail, password });
+            } else {
+              console.warn("[login] GoTrue email confirm update failed:", upErr.message);
+            }
+          } else if (
+            /invalid login credentials/i.test(gtErr.message) ||
+            /invalid credentials/i.test(gtErr.message)
+          ) {
+            // Пользователь зарегистрирован через fallback (cb42589): строка
+            // auth.users существует, но encrypted_password пуст — пароль канонично
+            // хранится в profiles.password_hash (bcrypt), который УЖЕ проверен выше.
+            // Лечим зеркало GoTrue: записываем проверенный пароль в GoTrue (admin API),
+            // после чего sb-* сессия (Supabase-SSR-роуты, Storage-аплоады) работает
+            // и для таких пользователей. Fail-safe: сбой — non-fatal, app-сессия
+            // выдаётся независимо.
+            const { error: healErr } = await supabaseAdmin.auth.admin
+              .updateUserById(user.id, { password });
+            if (healErr) {
+              console.warn(
+                "[login] GoTrue password sync failed (stub user):",
+                healErr.message,
+              );
+            } else {
+              await ssr.auth.signInWithPassword({ email: canonicalEmail, password });
+            }
+          } else {
+            console.warn(
+              "[login] GoTrue signInWithPassword failed (legacy-only user?):",
+              gtErr.message,
+            );
+          }
+        }
+      } catch (gtEx) {
+        console.warn(
+          "[login] GoTrue session skipped:",
+          gtEx instanceof Error ? gtEx.message : gtEx,
+        );
+      }
+    }
+
+    const tokenPayload = {
+      userId: user.id,
+      email: user.email || "",
+      // name — для /api/auth/session (приветствие в дашборде), чтобы не
+      // фолбэчиться на email-префикс до загрузки профиля
+      name: user.name || user.email?.split("@")[0] || "Пользователь",
+      roles: userRoles,
+      accountType: user.account_type,
+    };
+
+    const accessToken = await createAccessToken(tokenPayload);
+    const refreshToken = await createRefreshToken({ userId: user.id });
+
+    // Обновить last_login_at (non-blocking)
+    supabaseAdmin
+      .from("profiles")
+      .update({ last_login_at: new Date().toISOString() })
+      .eq("id", user.id)
+      .then(() => { /* fire-and-forget */ });
+
+    // 8. Sanitize response
+    const safeUser: SanitizedUser = {
+      id: user.id,
+      email: user.email || "",
+      name: user.name,
+      phone: user.phone,
+      roles: userRoles,
+      accountType: user.account_type,
+      city: user.city,
+      bonusBalance: Number(user.bonus_balance) || 0,
+      loyaltyLevel: user.loyalty_level ?? "",
+      isVerified: Boolean(user.is_verified),
+    };
+
+    const response = NextResponse.json({
+      user: safeUser,
+      accessToken,
+      refreshToken,
+    });
+    // Cookie-сессия — каноничный канал для браузера: после этого все API,
+    // читающие getUserFromRequest(), работают без ручного Bearer-заголовка.
+    return setSessionCookies(response, { accessToken, refreshToken });
+  } catch (error: any) {
+    console.error("Login error:", error?.message);
     return NextResponse.json(
-      { error: "Неверный email или пароль" },
-      { status: 401 }
+      { error: "Внутренняя ошибка сервера", detail: error?.message },
+      { status: 500 }
     );
   }
-
-  const userId = authData.user.id;
-
-  // 2. Get roles via getPool (single shared pool, correct DATABASE_URL handling)
-  const pool = getPool();
-  const { rows } = await pool.query(
-    `SELECT role FROM public.user_roles WHERE user_id = $1 AND is_active = true`,
-    [userId]
-  );
-  const roles = rows.map((r: any) => r.role);
-
-  // 3. Build session user record
-  interface SanitizedUser {
-    id: string;
-    name: string | null;
-    email: string;
-    phone: string | null;
-    loyaltyLevel: string | null;
-    bonusBalance: number;
-    isVerified: boolean;
-    accountType: string | null;
-    city: string | null;
-  }
-
-  // 4. Return user with roles
-  const user: SanitizedUser = {
-    id: authData.user.id,
-    name: authData.user.user_metadata?.full_name || null,
-    email: authData.user.email,
-    phone: authData.user.user_metadata?.phone || null,
-    loyaltyLevel: authData.user.user_metadata?.loyaltyLevel || null,
-    bonusBalance: authData.user.user_metadata?.bonusBalance || 0,
-    isVerified: authData.user.email_confirm || false,
-    accountType: authData.user.user_metadata?.accountType || null,
-    city: authData.user.user_metadata?.city || null,
-  };
-
-  return NextResponse.json({ user, roles });
 }

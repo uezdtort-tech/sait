@@ -39,6 +39,7 @@ yarn-error.log*
 /mailu.env
 .merge-ws/
 !.env.supabase-runtime.example
+!.env.supabase-pooler.example
 # MCP: локальный conditera-local-mcp не требует секретов кроме DATABASE_URL (см. docs/MCP_SETUP.md)
 
 # vercel

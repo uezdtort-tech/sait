@@ -1,5 +1,21 @@
 # Kong declarative configuration — маршрутизация запросов внутри Supabase stack
 # Документация: https://docs.konghq.com/2.8.x/db-less-and-declarative-config/
+#
+# ВАЖНО (отчёт владельца 2026-12-17 п.2.4): Kong 2.8.1 в db-less режиме
+# (KONG_DATABASE=off) НЕ резолвит имена Docker-сервисов — Lua-DNS клиент
+# падает («attempt to index local 'rec' (a nil value)» в dns/client.lua).
+# Поэтому апстримы заданы СТАТИЧЕСКИМИ IP сети conditera-net (172.18.0.0/16):
+#   172.18.0.6 → supabase-auth (GoTrue:9999)
+#   172.18.0.14 → supabase-rest (PostgREST:3000)
+#   172.18.0.10 → supabase-realtime (:4000)
+#   172.18.0.17 → supabase-storage (:5000)
+#   172.18.0.12 → supabase-edge-functions (:9000)
+#   172.18.0.13 → supabase-meta (:8080)
+# При пересоздании сети IP могут сместиться — сверять с
+# `docker network inspect <проект>_conditera-net` и при расхождении либо
+# поправить этот файл, либо закрепить IP через ipv4_address в
+# docker-compose.supabase.yml (networks.conditera-net.ipam + networks:
+#   conditera-net: ipv4_address: 172.18.0.x у каждого сервиса).
 
 _format_version: "2.1"
 _transform: true
@@ -7,7 +23,7 @@ _transform: true
 services:
   # ===== Auth (GoTrue) =====
   - name: auth-v1
-    url: http://supabase-auth:9999
+    url: http://172.18.0.6:9999
     routes:
       # Brute-force защита — только на чувствительных путях.
       # /auth/v1/health и /auth/v1/user остаются без лимита: иначе health-мониторинг
@@ -41,7 +57,7 @@ services:
 
   # ===== REST (PostgREST) =====
   - name: rest-v1
-    url: http://supabase-rest:3000
+    url: http://172.18.0.14:3000
     routes:
       - name: rest-v1-all
         strip_path: true
@@ -61,7 +77,7 @@ services:
 
   # ===== Realtime =====
   - name: realtime-v1
-    url: http://supabase-realtime:4000
+    url: http://172.18.0.10:4000
     routes:
       - name: realtime-v1-all
         strip_path: true
@@ -81,7 +97,7 @@ services:
 
   # ===== Storage =====
   - name: storage-v1
-    url: http://supabase-storage:5000
+    url: http://172.18.0.17:5000
     routes:
       - name: storage-v1-all
         strip_path: true
@@ -97,7 +113,7 @@ services:
 
   # ===== Edge Functions (internal service-role only) =====
   - name: functions-v1
-    url: http://supabase-edge-functions:9000/
+    url: http://172.18.0.12:9000/
     routes:
       - name: functions-v1-all
         strip_path: true
@@ -117,7 +133,7 @@ services:
 
   # ===== [REDACTED]-meta =====
   - name: meta
-    url: http://supabase-meta:8080
+    url: http://172.18.0.13:8080
     routes:
       - name: meta-all
         strip_path: true

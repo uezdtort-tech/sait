@@ -99,7 +99,9 @@ export function productJsonLd(p: ProductSchemaInput) {
     },
     offers: {
       "@type": "Offer",
-      url: `${APP_URL}/catalog?product=${p.id}`,
+      // SEO-аудит 2026-12-19: Offer.url → deep link карточки /product?id=…
+      // (раньше /catalog?product=… — query-URL класса дублей каталога).
+      url: `${APP_URL}/product?id=${p.id}`,
       priceCurrency: "RUB",
       price: p.price,
       availability: `https://schema.org/${p.availability || "InStock"}`,
@@ -193,6 +195,67 @@ export function breadcrumbJsonLd(items: { name: string; url: string }[]) {
       name: item.name,
       item: item.url.startsWith("http") ? item.url : `${APP_URL}${item.url}`,
     })),
+  };
+}
+
+// ===== ProfilePage — SEO-страница профиля кондитера (/confectioners/<slug>) =====
+// SEO-аудит 2026-12-16 (#8): structured data для профилей кондитеров.
+// Данные — только реальные (из public.confectioners): имя, описание, город,
+// аватар, рейтинг/отзывы (если есть), верификация. Никаких выдуманных значений.
+export interface ConfectionerProfileSchemaInput {
+  name: string;
+  slug: string;
+  description?: string | null;
+  avatar?: string | null;
+  city?: string | null;
+  rating?: number | null;
+  reviewsCount?: number | null;
+  verified?: boolean | null;
+  specialization?: string[] | null;
+}
+
+export function confectionerProfileJsonLd(c: ConfectionerProfileSchemaInput) {
+  const imageUrl = c.avatar
+    ? c.avatar.startsWith("http")
+      ? c.avatar
+      : `${APP_URL}${c.avatar}`
+    : undefined;
+  return {
+    "@context": "https://schema.org",
+    "@type": "ProfilePage",
+    name: c.name,
+    url: `${APP_URL}/confectioners/${c.slug}`,
+    mainEntity: {
+      "@type": "Person",
+      name: c.name,
+      description: c.description || undefined,
+      image: imageUrl,
+      jobTitle: "Частный кондитер",
+      worksFor: { "@type": "Organization", name: "Уездный кондитер", url: APP_URL },
+      address: c.city
+        ? { "@type": "PostalAddress", addressCountry: "RU", addressLocality: c.city }
+        : undefined,
+      knowsAbout: c.specialization && c.specialization.length > 0 ? c.specialization : undefined,
+      ...(c.rating && c.reviewsCount && c.reviewsCount > 0
+        ? {
+            aggregateRating: {
+              "@type": "AggregateRating",
+              ratingValue: c.rating,
+              reviewCount: c.reviewsCount,
+              bestRating: 5,
+              worstRating: 1,
+            },
+          }
+        : {}),
+      ...(c.verified
+        ? {
+            hasCredential: {
+              "@type": "EducationalOccupationalCredential",
+              name: "Верифицированный кондитер «Уездного кондитера»",
+            },
+          }
+        : {}),
+    },
   };
 }
 

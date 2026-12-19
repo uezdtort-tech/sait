@@ -25,10 +25,17 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
 -- (contrib-образы его не поставляют). Планировщик не критичен для схемы:
 -- периодические задачи обслуживаются приложением (таблица scheduled_jobs),
 -- поэтому отсутствие расширения — NOTICE, а не отказ.
+-- Прод-инцидент 2026-12-16: даже при доступном pg_cron создание может упасть
+-- («can only be created in database <cron.database_name>» — GUC указывает на
+-- другую БД) — ловим ANY и идём дальше, чтобы миграция сходилась на ретрае.
 DO $pgcron$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'pg_cron') THEN
-    -- pg_cron skipped
+    BEGIN
+      EXECUTE 'CREATE EXTENSION IF NOT EXISTS pg_cron WITH SCHEMA extensions';
+    EXCEPTION WHEN OTHERS THEN
+      RAISE NOTICE 'pg_cron не создан в этой БД (%). Планировщик: приложение/scheduled_jobs', SQLERRM;
+    END;
   ELSE
     RAISE NOTICE 'pg_cron недоступен в этом окружении — пропуск (планировщик: приложение/scheduled_jobs)';
   END IF;
@@ -94,39 +101,44 @@ CREATE OR REPLACE FUNCTION auth.uid() RETURNS UUID AS $$
 $$ LANGUAGE sql IMMUTABLE;
 
 -- ===== 2. Enums =====
+-- Все enums ИДЕМПОТЕНТНЫ (прод-инцидент 2026-12-16: мигратор упал посреди
+-- файла — на ретрае CREATE TYPE уже существующих enum'ов ронял миграцию).
+-- PG не поддерживает CREATE TYPE IF NOT EXISTS — гвардим через pg_type
+-- (в связке с pg_namespace — тип ищем строго в public).
 
 -- 27 ролей пользователей (см. prisma/schema.prisma в v1.0)
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'user_role') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+                 WHERE t.typname = 'user_role' AND n.nspname = 'public') THEN
     CREATE TYPE user_role AS ENUM (
-  'CUSTOMER',
-  'CONFECTIONER',
-  'ADMIN',
-  'SUPER_ADMIN',
-  'COURIER',
-  'SUPPLIER',
-  'VENUE_OWNER',
-  'ANIMATOR_AGENCY',
-  'RECREATION_CENTER',
-  'KIDS_CLUB',
-  'GUEST',
-  'MODERATOR',
-  'SUPPORT',
-  'STUDIO',
-  'BLOGGER',
-  'TASTER',
-  'FRANCHISEE',
-  'NUTRITIONIST',
-  'CORPORATE_CLIENT',
-  'QUALITY_INSPECTOR',
-  'CERTIFICATION_AGENT',
-  'COPYWRITER',
-  'FOOD_SERVICE',
-  'EVENT_ORGANIZER',
-  'PICKUP_POINT',
-  'WHOLESALER',
-  'INSPECTOR'
+      'CUSTOMER',
+      'CONFECTIONER',
+      'ADMIN',
+      'SUPER_ADMIN',
+      'COURIER',
+      'SUPPLIER',
+      'VENUE_OWNER',
+      'ANIMATOR_AGENCY',
+      'RECREATION_CENTER',
+      'KIDS_CLUB',
+      'GUEST',
+      'MODERATOR',
+      'SUPPORT',
+      'STUDIO',
+      'BLOGGER',
+      'TASTER',
+      'FRANCHISEE',
+      'NUTRITIONIST',
+      'CORPORATE_CLIENT',
+      'QUALITY_INSPECTOR',
+      'CERTIFICATION_AGENT',
+      'COPYWRITER',
+      'FOOD_SERVICE',
+      'EVENT_ORGANIZER',
+      'PICKUP_POINT',
+      'WHOLESALER',
+      'INSPECTOR'
     );
   END IF;
 END
@@ -135,7 +147,8 @@ $$;
 -- Уровни лояльности
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'loyalty_level') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+                 WHERE t.typname = 'loyalty_level' AND n.nspname = 'public') THEN
     CREATE TYPE loyalty_level AS ENUM ('BRONZE', 'SILVER', 'GOLD', 'PLATINUM');
   END IF;
 END
@@ -144,7 +157,8 @@ $$;
 -- Уровень доверия (для кондитеров)
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'trust_level') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+                 WHERE t.typname = 'trust_level' AND n.nspname = 'public') THEN
     CREATE TYPE trust_level AS ENUM ('NEW', 'VERIFIED', 'MASTER', 'EXPERT');
   END IF;
 END
@@ -153,7 +167,8 @@ $$;
 -- Тип аккаунта
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'account_type') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+                 WHERE t.typname = 'account_type' AND n.nspname = 'public') THEN
     CREATE TYPE account_type AS ENUM ('individual', 'legal');
   END IF;
 END
@@ -162,7 +177,8 @@ $$;
 -- Типы субъектов
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'tax_mode') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+                 WHERE t.typname = 'tax_mode' AND n.nspname = 'public') THEN
     CREATE TYPE tax_mode AS ENUM ('NPD', 'USN', 'OSNO', 'PSN', 'SELF_EMPLOYED');
   END IF;
 END
@@ -171,7 +187,8 @@ $$;
 -- Тариф
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'tariff') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+                 WHERE t.typname = 'tariff' AND n.nspname = 'public') THEN
     CREATE TYPE tariff AS ENUM ('START', 'BASIC', 'PREMIUM', 'BUSINESS');
   END IF;
 END
@@ -180,11 +197,12 @@ $$;
 -- Статусы заказа
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'order_status') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+                 WHERE t.typname = 'order_status' AND n.nspname = 'public') THEN
     CREATE TYPE order_status AS ENUM (
-  'PENDING', 'NEGOTIATING', 'CONFIRMED', 'PREPARING',
-  'READY', 'IN_DELIVERY', 'DELIVERED', 'COMPLETED',
-  'CANCELLED', 'REFUNDED'
+      'PENDING', 'NEGOTIATING', 'CONFIRMED', 'PREPARING',
+      'READY', 'IN_DELIVERY', 'DELIVERED', 'COMPLETED',
+      'CANCELLED', 'REFUNDED'
     );
   END IF;
 END
@@ -193,10 +211,11 @@ $$;
 -- Статусы платежа
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'payment_status') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+                 WHERE t.typname = 'payment_status' AND n.nspname = 'public') THEN
     CREATE TYPE payment_status AS ENUM (
-  'pending', 'waiting_for_capture', 'succeeded',
-  'escrow', 'released', 'cancelled', 'refunded'
+      'pending', 'waiting_for_capture', 'succeeded',
+      'escrow', 'released', 'cancelled', 'refunded'
     );
   END IF;
 END
@@ -210,7 +229,6 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   email TEXT UNIQUE NOT NULL,
   name TEXT,
   phone TEXT,
-  password_hash TEXT,
   avatar_url TEXT,
   bio TEXT,
   city TEXT,
@@ -229,12 +247,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   -- Timestamps
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW(),
-  deleted_at TIMESTAMPTZ,
-  -- Двухфакторная аутентификация
-  is_verified BOOLEAN DEFAULT FALSE,
-  two_factor_enabled BOOLEAN DEFAULT FALSE,
-  two_factor_secret TEXT,
-  last_login_at TIMESTAMPTZ
+  deleted_at TIMESTAMPTZ
 );
 
 COMMENT ON TABLE public.profiles IS 'Расширение auth.users: имя, телефон, аватар, настройки';
@@ -306,6 +319,8 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+-- Триггеры: PG не умеет CREATE TRIGGER IF NOT EXISTS — перевешиваем через
+-- DROP IF EXISTS (определение всегда актуально, повторный запуск сходится).
 DROP TRIGGER IF EXISTS profiles_updated_at ON public.profiles;
 CREATE TRIGGER profiles_updated_at
   BEFORE UPDATE ON public.profiles
@@ -339,6 +354,9 @@ CREATE TRIGGER on_auth_user_created
   EXECUTE FUNCTION public.handle_new_user();
 
 -- ===== 5. RLS политики =====
+-- Политики ИДЕМПОТЕНТНЫ: PG не умеет CREATE POLICY IF NOT EXISTS — каждая
+-- перевешивается через DROP IF EXISTS (окно между DROP и CREATE fail-closed:
+-- RLS без применимой политики запрещает доступ, на свежей БД трафика нет).
 
 -- 5.1. profiles — пользователь видит только свой профиль
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;

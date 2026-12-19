@@ -1,0 +1,15 @@
+# .gitattributes — гарантия LF для файлов, выполняемых в Linux-контейнерах.
+#
+# Прод-инцидент 2026-12-16: checkout репозитория на Windows-хосте
+# (C:/Conditera.ru/sait) превратил LF в CRLF, из-за чего в контейнерах падали:
+#   • scripts/n8n-entrypoint.sh            → set: illegal option -
+#   • supabase/init-scripts/01-apply-migrations.sh → $'\r': command not found
+# Правила ниже делают eol=lf И на checkout (рабочая копия), и на коммит,
+# независимо от core.autocrlf локальной git-конфигурации.
+*.sh text eol=lf
+*.sql text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+Caddyfile text eol=lf
+*.env* text eol=lf
+.env.supabase-pooler text eol=lf

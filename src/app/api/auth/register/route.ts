@@ -8,14 +8,16 @@
  *   4. Проверка уникальности телефона в profiles (по полю phone)
  *   5. Проверка чёрного списка (email + phone) в blacklist таблице
  *   6. Проверка организации через DaData (если accountType=legal и есть ИНН)
- *   7. Создание пользователя в Supabase Auth (admin.createUser с паролем);
- *      при НЕДОСТУПНОСТИ GoTrue (нет Supabase в окружении, 501-заглушка,
- *      сетевой сбой) — fallback: строка auth.users напрямую через pg-пул
- *      (пароль канонично хранит profiles.password_hash (bcrypt), логин
- *      от GoTrue не зависит) — во ВСЕХ окружениях, включая production.
- *      Исключение: определённые отказы GoTrue НЕ обходятся fallback'ом —
- *      «User already registered» → 409 (дубликат не создаётся; раньше
- *      это давало бесполезный 500 «Ошибка при создании профиля»).
+ *   7. Создание пользователя в auth.users НАПРЯМУЮ через pg-пул — БЕЗ GoTrue
+ *      во всех окружениях, включая production (отчёт владельца 2026-12-17).
+ *      bcrypt-хеш пишется в auth.users.encrypted_password И в
+ *      profiles.password_hash; логин (/api/auth/login) проверяет
+ *      profiles.password_hash и от GoTrue не зависит.
+ *      История бага: GoTrue без SMTP падал 500 «Ошибка при создании
+ *      профиля», а fallback вставлял строку auth.users с ПУСТЫМ
+ *      encrypted_password — профиль не создавался (FK profiles.id →
+ *      auth.users.id). Дубликат email (строка auth.users без профиля) —
+ *      честный 409 по UNIQUE-конфликту вставки, а не 500.
  *   8. Создание записи в profiles (с hash пароля, ролями, accountType, loyaltyLevel)
  *   9. Создание referral записи (реферальный код из имени + id)
  *  10. Генерация access + refresh JWT токенов (через @/lib/auth)
@@ -33,7 +35,7 @@
  *  - profiles (создание записи пользователя)
  *  - blacklist (проверка чёрного списка email/phone)
  *  - referrals (создание реферального кода)
- *  - auth.users (создание в Supabase Auth)
+ *  - auth.users (прямая вставка через pg-пул, без GoTrue)
  */
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
@@ -171,9 +173,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       );
     }
 
-    // Формат email — до обращений к БД/GoTrue: иначе невалидный email доходит
-    // до auth.users (GoTrue отклонит — в лучшем случае 500 «Ошибка при
-    // создании профиля», в худшем — мусорная строка через fallback).
+    // Формат email — до обращений к БД: иначе невалидный email доходит до
+    // auth.users и даёт бессмысленный 500 вместо честного 400.
     // Практичный RFC-приближённый паттерн: local@domain.tld, без пробелов,
     // TLD ≥ 2 символа. Не претендует на полную RFC 5322 — отсекает мусор.
     const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -285,78 +286,48 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       }
     }
 
-    // 7. Создание пользователя в Supabase Auth
-    const { data: authData, error: authErr } = await supabaseAdmin.auth.admin.createUser({
-      email: emailLower,
-      password,
-      email_confirm: false,
-      user_metadata: { name, phone, role: finalRole, accountType },
-    });
+    // 7. Создание пользователя в auth.users НАПРЯМУЮ через pg-пул (без GoTrue).
+    // Логин работает по profiles.password_hash (bcrypt, см. /api/auth/login),
+    // поэтому регистрация использует тот же путь во всех окружениях.
+    // FK profiles.id → auth.users.id требует существования строки auth.users;
+    // триггер on_auth_user_created создаст профиль + роль CUSTOMER
+    // (см. 0001_init.sql). Дубликат email (строка auth.users без профиля,
+    // например профиль удалён вручную) — честный 409 по UNIQUE-конфликту
+    // вставки, а не бесполезный 500 «Ошибка при создании профиля».
+    const { getPool } = await import("@/lib/postgrest/pool");
+    const userId = crypto.randomUUID();
+    const passwordHash = await hashPassword(password);
 
-    // === Разбор ошибки GoTrue: что обходить fallback'ом, что — нет ===
-    // Случай: email уже есть в auth.users, но отсутствует в profiles
-    // (например, профиль удалён вручную). Раньше это проваливалось в
-    // fallback: стаб auth.users бился по UNIQUE(email), profiles upsert
-    // бился по FK — бесполезный 500 «Ошибка при создании профиля».
-    // Теперь — честный 409. Дубликаты невозможны на уровне БД:
-    // profiles.email UNIQUE, profiles.id → FK auth.users(id),
-    // auth.users.email UNIQUE.
-    const authErrStatus = (authErr as { status?: number } | null)?.status;
-    const authErrCode = (authErr as { code?: string } | null)?.code;
-    const authErrMessage = authErr?.message || "";
-    const emailTakenInGoTrue =
-      authErrCode === "user_already_exists" ||
-      (authErrStatus === 422 && /already registered/i.test(authErrMessage));
-
-    if (emailTakenInGoTrue) {
-      console.warn(
-        "[register] GoTrue reports email already registered (no profile row):",
-        emailLower
+    try {
+      await getPool().query(
+        `INSERT INTO auth.users (id, email, encrypted_password, email_confirmed_at, raw_user_meta_data, created_at, updated_at)
+         VALUES ($1, $2, $3, now(), $4::jsonb, now(), now())
+         ON CONFLICT (id) DO NOTHING`,
+        [userId, emailLower, passwordHash, JSON.stringify({ name, phone, role: finalRole, accountType })]
       );
-      return NextResponse.json(
-        { error: "Email уже зарегистрирован" },
-        { status: 409 }
-      );
-    }
-
-    if (authErr) {
-      // Остальные ошибки = недоступность GoTrue (нет Supabase в окружении,
-      // 501-заглушка локального рантайма, сетевой сбой/таймаут — статус
-      // отсутствует, либо статус 5xx). Регистрация НЕ падает: пароль
-      // канонично хранит profiles.password_hash (bcrypt), логин от GoTrue
-      // не зависит. Создаём строку auth.users напрямую — FK
-      // profiles.id → auth.users.id требует её существования. Триггер
-      // on_auth_user_created создаст профиль + роль CUSTOMER (см. 0001_init.sql).
-      // Дальнейшие шаги (profiles/user_roles) остаются fail-closed по факту
-      // ошибки БД: при недоступной БД регистрация вернёт 500 с деталями,
-      // без частично созданного пользователя (компенсации на шагах 8-9).
-      console.error(
-        "[register] supabase auth createUser error (fallback to auth.users stub):",
-        authErrMessage
-      );
-    }
-
-    const userId = authData?.user?.id || crypto.randomUUID();
-
-    if (authErr) {
-      try {
-        const { getPool } = await import("@/lib/postgrest/pool");
-        await getPool().query(
-          `INSERT INTO auth.users (id, email, encrypted_password, email_confirmed_at, raw_user_meta_data, created_at, updated_at)
-           VALUES ($1, $2, '', now(), $3::jsonb, now(), now())
-           ON CONFLICT (id) DO NOTHING`,
-          [userId, emailLower, JSON.stringify({ name, phone, role: finalRole, accountType })]
+    } catch (authInsertErr: any) {
+      if (
+        authInsertErr?.code === "23505" ||
+        /duplicate key|unique constraint/i.test(authInsertErr?.message || "")
+      ) {
+        console.warn(
+          "[register] auth.users email conflict (no profile row):",
+          emailLower
         );
-      } catch (stubErr: any) {
-        console.warn("[register] auth.users stub insert failed (non-fatal):", stubErr?.message);
+        return NextResponse.json(
+          { error: "Email уже зарегистрирован" },
+          { status: 409 }
+        );
       }
+      // Остальные ошибки БД — fail-closed 500 без частично созданного
+      // пользователя (компенсации на шагах 8-9.5).
+      throw authInsertErr;
     }
 
     // 8. Создание записи в profiles.
-    // UPSERT: триггер on_auth_user_created (реальный Supabase или auth.users
-    // stub выше) уже мог создать профиль — обновляем его нашим данными
-    // (password_hash, phone, account_type) вместо дублирования PK.
-    const passwordHash = await hashPassword(password);
+    // UPSERT: триггер on_auth_user_created мог уже создать профиль —
+    // обновляем его нашими данными (password_hash, phone, account_type)
+    // вместо дублирования PK. Хеш тот же, что и в auth.users (шаг 7).
     const { data: profile, error: profileErr } = await supabaseAdmin
       .from("profiles")
       .upsert({
@@ -377,9 +348,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     if (profileErr) {
       console.error("[register] profiles insert error:", profileErr.message);
-      // Если создали в Auth, но не создали в profiles — откатываем Auth
-      if (authData?.user?.id) {
-        await supabaseAdmin.auth.admin.deleteUser(authData.user.id);
+      // Компенсация: удаляем строку auth.users, чтобы не оставлять
+      // пользователя без профиля (GoTrue больше не участвует в регистрации —
+      // auth.admin.deleteUser недоступен/не нужен).
+      try {
+        const { getPool } = await import("@/lib/postgrest/pool");
+        await getPool().query("DELETE FROM auth.users WHERE id = $1", [userId]);
+      } catch (cleanupError: any) {
+        console.error("[register] auth.users rollback failed:", cleanupError?.message);
       }
       return NextResponse.json(
         { error: "Ошибка при создании профиля", details: profileErr.message },
@@ -407,8 +383,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       );
     if (roleErr) {
       console.error("[register] user_roles insert error:", roleErr.message);
-      if (authData?.user?.id) {
-        await supabaseAdmin.auth.admin.deleteUser(authData.user.id);
+      try {
+        const { getPool } = await import("@/lib/postgrest/pool");
+        await getPool().query("DELETE FROM auth.users WHERE id = $1", [userId]);
+      } catch (cleanupError: any) {
+        console.error("[register] auth.users rollback failed:", cleanupError?.message);
       }
       await supabaseAdmin.from("profiles").delete().eq("id", userId);
       return NextResponse.json(
@@ -465,15 +444,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const { error: consentErr } = await supabaseAdmin.from("user_consent_events").insert(consentEvents);
     if (consentErr) {
       console.error("[register] consent journal insert error:", consentErr.message);
-      if (authData?.user?.id) {
-        await supabaseAdmin.auth.admin.deleteUser(authData.user.id);
-      } else if (authErr) {
-        try {
-          const { getPool } = await import("@/lib/postgrest/pool");
-          await getPool().query("DELETE FROM auth.users WHERE id = $1", [userId]);
-        } catch (cleanupError) {
-          console.error("[register] local auth rollback failed:", cleanupError);
-        }
+      try {
+        const { getPool } = await import("@/lib/postgrest/pool");
+        await getPool().query("DELETE FROM auth.users WHERE id = $1", [userId]);
+      } catch (cleanupError: any) {
+        console.error("[register] auth.users rollback failed:", cleanupError?.message);
       }
       await supabaseAdmin.from("user_roles").delete().eq("user_id", userId);
       await supabaseAdmin.from("profiles").delete().eq("id", userId);

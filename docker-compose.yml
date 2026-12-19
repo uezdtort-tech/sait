@@ -65,7 +65,7 @@ services:
       # Единый Supabase-стек (docker-compose.supabase.yml): DATABASE_URL от
       # supabase-db/supabase-pooler (Supavisor) — собственные conditera-db и
       # pgbouncer удалены (ADR 0001, отказ от split-brain двух PostgreSQL).
-      - DATABASE_URL=postgresql://supabase:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}@supabase-db:5432/supabase
+      - DATABASE_URL=${SUPABASE_DATABASE_URL:?set in .env.production}
       # DIRECT_DATABASE_URL больше не указывает на отдельный «app-Postgres»:
       # цели та же единая БД Supabase (миграции/DDL — только через
       # supabase-app-migrator, см. ADR 0001).
@@ -95,6 +95,10 @@ services:
       # Яндекс Метрика (аналитика)
       - NEXT_PUBLIC_YANDEX_METRIKA_ID=${NEXT_PUBLIC_YANDEX_METRIKA_ID:-111432662}
       - YANDEX_METRIKA_OAUTH_TOKEN=${YANDEX_METRIKA_OAUTH_TOKEN:-}
+      # Web Push VAPID (инцидент 2026-12-19 §5; клиент берёт ключ через /api/notifications/vapid-key)
+      - VAPID_PUBLIC_KEY=${VAPID_PUBLIC_KEY:-}
+      - VAPID_PRIVATE_KEY=${VAPID_PRIVATE_KEY:-}
+      - NEXT_PUBLIC_VAPID_PUBLIC_KEY=${NEXT_PUBLIC_VAPID_PUBLIC_KEY:-}
       # Email (SMTP для отправки + webhook keys для приёма)
       - SMTP_HOST=${SMTP_HOST:-mailu}
       - SMTP_PORT=${SMTP_PORT:-587}
@@ -140,10 +144,6 @@ services:
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
       - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}
       - GOOGLE_OAUTH_REDIRECT=${GOOGLE_OAUTH_REDIRECT:-}
-      # Web Push (VAPID) keys for push notifications
-      - VAPID_PUBLIC_KEY=${VAPID_PUBLIC_KEY:-}
-      - VAPID_PRIVATE_KEY=${VAPID_PRIVATE_KEY:-}
-      - NEXT_PUBLIC_VAPID_PUBLIC_KEY=${NEXT_PUBLIC_VAPID_PUBLIC_KEY:-}
     depends_on:
       redis:
         condition: service_healthy
@@ -314,12 +314,14 @@ services:
       - N8N_PORT=5678
       - N8N_PROTOCOL=http
       - N8N_WEBHOOK_URL=https://${DOMAIN:-conditera.ru}/n8n/
-      - N8N_EDITOR_BASE_URL=https://${DOMAIN:-conditera.ru}/n8n
       - N8N_PROXY_HOPS=1
       - N8N_WEBHOOK_SECRET=${N8N_WEBHOOK_SECRET:-}
       - GENERIC_TIMEZONE=Europe/Moscow
       - APP_URL=http://web:3000
       - CRON_SECRET=${CRON_SECRET:?CRON_SECRET required}
+      - N8N_BASIC_AUTH_ACTIVE=true
+      - N8N_BASIC_AUTH_USER=admin
+      - N8N_BASIC_AUTH_PASSWORD=${N8N_ADMIN_PASSWORD:?N8N_ADMIN_PASSWORD required}
     volumes:
       - n8n_data:/home/node/.n8n
       - ./n8n-workflows:/imports
@@ -370,6 +372,9 @@ services:
       chat-service:
         condition: service_healthy
     healthcheck:
+      # wget ОТСУТСТВУЕТ в Alpine-образе Caddy (прод-инцидент 2026-12-16:
+      # контейнер unhealthy при рабочем сайте). pgrep проверяет живой
+      # процесс; admin API :2019 закреплён в Caddyfile (global block).
       test: ["CMD-SHELL", "pgrep caddy"]
       interval: 30s
       timeout: 5s

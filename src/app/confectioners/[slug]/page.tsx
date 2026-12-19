@@ -13,6 +13,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import type { ConfectionerPublic } from "@/lib/supabase/use-marketplace";
 import type { Confectioner } from "@/lib/types";
 import { ConfectionerSlugPage } from "@/components/pages/confectioner-slug-page";
+import { JsonLd, breadcrumbJsonLd, confectionerProfileJsonLd } from "@/lib/schema-org";
 
 export const revalidate = 60;
 
@@ -85,11 +86,26 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug } = await params;
   const conf = await fetchConfectionerBySlug(slug);
-  if (!conf) return { title: "Кондитер не найден" };
+  if (!conf) return { title: "Кондитер не найден", robots: { index: false, follow: false } };
+  // SEO-аудит 2026-12-16 (#7): hreflang + og для чистых slug-URL
   return {
     title: `${conf.businessName}${conf.city ? `, ${conf.city}` : ""} — кондитер на «Уездном кондитере»`,
     description: conf.description?.slice(0, 160),
-    alternates: { canonical: `/confectioners/${conf.slug}` },
+    alternates: {
+      canonical: `/confectioners/${conf.slug}`,
+      languages: {
+        "ru-RU": `/confectioners/${conf.slug}`,
+        ru: `/confectioners/${conf.slug}`,
+        "x-default": `/confectioners/${conf.slug}`,
+      },
+    },
+    openGraph: {
+      title: `${conf.businessName}${conf.city ? `, ${conf.city}` : ""} — кондитер на «Уездном кондитере»`,
+      description: conf.description?.slice(0, 160) || undefined,
+      url: `/confectioners/${conf.slug}`,
+      type: "profile",
+      images: conf.avatar ? [conf.avatar] : undefined,
+    },
   };
 }
 
@@ -101,5 +117,31 @@ export default async function ConfectionerRoute({
   const { slug } = await params;
   const conf = await fetchConfectionerBySlug(slug);
   if (!conf) notFound();
-  return <ConfectionerSlugPage confectioner={toConfectioner(conf)} />;
+  return (
+    <>
+      {/* SEO-аудит 2026-12-16 (#8/#9): ProfilePage + BreadcrumbList в SSR-HTML.
+          Данные — реальные значения профиля из БД. */}
+      <JsonLd
+        data={[
+          breadcrumbJsonLd([
+            { name: "Главная", url: "/" },
+            { name: "Частные кондитеры", url: "/confectioners" },
+            { name: conf.businessName, url: `/confectioners/${conf.slug}` },
+          ]),
+          confectionerProfileJsonLd({
+            name: conf.businessName,
+            slug: conf.slug,
+            description: conf.description,
+            avatar: conf.avatar,
+            city: conf.city,
+            rating: conf.rating,
+            reviewsCount: conf.reviewsCount,
+            verified: conf.verified,
+            specialization: conf.specialization,
+          }),
+        ]}
+      />
+      <ConfectionerSlugPage confectioner={toConfectioner(conf)} />
+    </>
+  );
 }

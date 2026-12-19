@@ -2,7 +2,10 @@
 # docker-compose.supabase.yml — Self-hosted Supabase для «Уездный кондитер»
 # ====================================================================
 # ЗАПУСК — ТОЛЬКО ВМЕСТЕ С app-файлом (ADR 0001, один проект = одна сеть):
-#   docker compose -f docker-compose.yml -f docker-compose.supabase.yml up -d
+#   docker compose -f docker-compose.yml -f docker-compose.supabase.yml up -d --remove-orphans
+# (--remove-orphans ОБЯЗАТЕЛЕН при пересборке: два файла = два набора
+#  контейнеров; без флага остаются «orphan» web/n8n/caddy/chat/redis/
+#  meilisearch — отчёт владельца 2026-12-17 п.2.5)
 #
 # ЗАПРЕЩЁН отдельный запуск этого файла («docker compose -f
 # docker-compose.supabase.yml up -d»): проект получит ИМЯ по каталогу и
@@ -113,9 +116,7 @@ services:
           memory: 1G
     logging: *default-logging
     networks:
-      conditera-net:
-        aliases:
-          - db
+      - conditera-net
 
   # ===== Kong API Gateway =====
   # Единая точка входа для всех Supabase сервисов
@@ -127,6 +128,10 @@ services:
       KONG_DATABASE: "off"
       KONG_DECLARATIVE_CONFIG: /tmp/kong.yml
       KONG_DNS_ORDER: LAST
+      # Отчёт владельца 2026-12-17 п.2.4: Lua-DNS клиент Kong 2.8.1 в db-less
+      # режиме падал на резолве Docker-имён сервисов (nil 'rec' в
+      # dns/client.lua). Апстримы в kong.yml заданы статическими IP сети
+      # conditera-net; 127.0.0.11 — встроенный DNS Docker для прочих имён.
       KONG_DNS_RESOLVER: 127.0.0.11
       # rate-limiting ОБЯЗАТЕЛЕН: используется в supabase/kong.yml (сервис auth-v1).
       # KONG_PLUGINS полностью ЗАМЕНЯЕТ bundled-список — если плагина нет в списке,
@@ -222,7 +227,7 @@ services:
       GOTRUE_API_PORT: 9999
       API_EXTERNAL_URL: ${API_EXTERNAL_URL:-http://localhost:8000}
       GOTRUE_DB_DRIVER: postgres
-      GOTRUE_DB_DATABASE_URL: postgresql://supabase:${POSTGRES_PASSWORD}@supabase-db:5432/supabase?search_path=auth
+      GOTRUE_DB_DATABASE_URL: postgres://supabase:${POSTGRES_PASSWORD}@supabase-db:5432/supabase?search_path=auth
       GOTRUE_SITE_URL: ${SITE_URL:-http://localhost:3000}
       GOTRUE_URI_ALLOW_LIST: ${ADDITIONAL_REDIRECT_URLS:-}
       GOTRUE_DISABLE_SIGNUP: "false"
@@ -241,6 +246,11 @@ services:
       GOTRUE_MAILER_TEMPLATES_RECOVERY: /etc/gotrue/templates/recovery.html
       GOTRUE_MAILER_TEMPLATES_EMAIL_CHANGE: /etc/gotrue/templates/email_change.html
       GOTRUE_SMTP_ADMIN_EMAIL: ${SMTP_ADMIN_EMAIL:-noreply@conditera.ru}
+      # Отчёт владельца 2026-12-17 п.2.2: без настроенного SMTP GoTrue падал
+      # 500 на отправке письма подтверждения. Регистрация теперь идёт мимо
+      # GoTrue (pg.Pool, см. src/app/api/auth/register/route.ts), внешняя
+      # отправка email выключена ниже; дефолты localhost:2525 — чтобы пустые
+      # переменные не превращались в битый SMTP upstream.
       GOTRUE_SMTP_HOST: ${SMTP_HOST:-localhost}
       GOTRUE_SMTP_PORT: ${SMTP_PORT:-2525}
       GOTRUE_SMTP_USER: ${SMTP_USER}
@@ -250,8 +260,10 @@ services:
       GOTRUE_JWT_EXP: 3600
       GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
       GOTRUE_JWT_ADMIN_GROUPS: admin
-      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
-      # SMTP-заглушка для dev — email подтверждения не требуются (autoconfirm=true)
+      # П.2.2 отчёта 2026-12-17: внешняя отправка email выключена (SMTP не
+      # настроен; GOTRUE_ENABLE_EMAIL_AUTOCONFIRM выше — письма не нужны для
+      # входа/регистрации).
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "false"
       GOTRUE_EXTERNAL_PHONE_ENABLED: "false"
       GOTRUE_EXTERNAL_GOOGLE_ENABLED: ${EXTERNAL_GOOGLE_ENABLED:-false}
       GOTRUE_EXTERNAL_GOOGLE_CLIENT_ID: ${EXTERNAL_GOOGLE_CLIENT_ID:-}
@@ -339,7 +351,7 @@ services:
       supabase-db:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-sf", "http://127.0.0.1:4000/"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4000/ || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -408,13 +420,25 @@ services:
   # ===== Прикладные миграции после инициализации Supabase Storage =====
   # Миграция 0026 создаёт RLS-политики на storage.objects и должна выполняться
   # только после того, как Storage API создал свои таблицы.
+  #
+  # ЦИКЛИЧЕСКАЯ ЗАВИСИМОСТЬ (прод-инцидент 2026-12-16): depends_on
+  # supabase-storage:service_healthy был DEADLOCK'ом — Storage не стартует без
+  # применённых миграций (RLS/бакеты из 0026/0106), а мигратор ждал Storage.
+  # Решение: мигратор НЕ зависит от storage; 0026/0106 откладываются скриптом
+  # (см. supabase/init-scripts/01-apply-migrations.sh), а restart: unless-stopped
+  # перезапускает контейнер (в т.ч. после exit 0) — отложенные миграции
+  # применяются на одном из следующих циклов, как только Storage создаст свои
+  # таблицы. Повторные прогоны дёшевы: журнал schema_migrations отфильтровывает
+  # уже применённые файлы, миграции идемпотентны.
   supabase-app-migrator:
     # PG17: клиент psql под целевой кластер supabase-db (тот же тег 17.12.0.006).
     # Мигратор client-only (bash+psql, без volume/initdb) — образ серверных
     # расширений не влияет на применяемые SQL, но версия клиента = версия сервера.
     image: supabase/postgres:17.12.0.006
     container_name: conditera-supabase-app-migrator
-    restart: "no"
+    # unless-stopped (не "no"): при ошибке/отложенных миграциях контейнер
+    # перезапускается автоматически (экспоненциальный backoff Docker).
+    restart: unless-stopped
     command: ["/bin/bash", "/scripts/01-apply-migrations.sh"]
     environment:
       PGHOST: supabase-db
@@ -430,8 +454,6 @@ services:
       - ./supabase/migrations:/conditera-migrations:ro
     depends_on:
       supabase-db:
-        condition: service_healthy
-      supabase-storage:
         condition: service_healthy
     logging: *default-logging
     networks:
@@ -562,12 +584,6 @@ services:
       NEXT_PUBLIC_ENABLE_INTL: "true"
       NEXT_PUBLIC_LOCALE: ru
       STUDIO_DEFAULT_PROJECT: "Conditera Production"
-      # Z-fix (2026-12-18): Studio подключался к БД _supabase (метаданные Supabase),
-      # где нет пользовательских таблиц. Все 265 таблиц приложения — в БД supabase.
-      POSTGRES_HOST: conditera-supabase-db
-      POSTGRES_PORT: 5432
-      POSTGRES_DB: supabase
-      POSTGRES_USER: supabase_admin"
     ports:
       - "127.0.0.1:8100:3000"  # Studio web UI (не публикуем админку наружу)
     depends_on:
@@ -576,7 +592,9 @@ services:
       supabase-meta:
         condition: service_started
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://'+require('os').hostname()+':3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      # В образе Studio НЕТ wget (прод-инцидент 2026-12-16: контейнер
+      # unhealthy при работающем UI) — проверяем через встроенный node.
+      test: ["CMD-SHELL", "node -e \"const http = require('http'); http.get('http://localhost:3000/', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', e => process.exit(1))\" || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -611,24 +629,19 @@ services:
       LOGFLARE_DASHBOARD_PASSWORD: ${LOGFLARE_DASHBOARD_PASSWORD:-devpass}
       LOGFLARE_MIN_LOG_DURATION_MS: 0
       LOGFLARE_LOGTTL: "604800"
-      LOGFLARE_SINGLE_TENANT: "true"
-      LOGFLARE_SUPABASE_MODE: "true"
-      DB_USERNAME: supabase_admin
-      DB_DATABASE: _supabase
-      DB_HOSTNAME: supabase-db
-      DB_PORT: 5432
-      DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
-      DB_SCHEMA: _analytics
-      LOGFLARE_FEATURE_FLAG_OVERRIDE: multibackend=true
-      LOGFLARE_SHUTDOWN_WITHDRAWAL_TIMEOUT_MS: "0"
-      DB_DATABASE_URL: postgres://supabase_admin:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}@supabase-db:5432/_supabase
-      POSTGRES_BACKEND_URL: postgres://supabase_admin:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}@supabase-db:5432/_supabase
-      POSTGRES_BACKEND_SCHEMA: _analytics
+      # Только postgres:// (прод-инцидент 2026-12-16: опечатка в протоколе
+      # валидировалась как «не валидный протокол» — Logflare не подключался к БД).
+      DB_DATABASE_URL: postgres://supabase:${POSTGRES_PASSWORD}@supabase-db:5432/supabase
+    volumes:
+      # Logflare требует gcloud.json при старте (FATAL: could not read file
+      # "gcloud.json"). В репозитории — плейсхолдер {}; при подключении
+      # реального GCP-сервис-аккаунта заменить содержимое (НЕ коммитить секрет).
+      - ./gcloud.json:/gcloud.json:ro
     depends_on:
       supabase-db:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-sf", "http://127.0.0.1:4000/health"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4000/healthz || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -693,7 +706,12 @@ services:
     container_name: conditera-supabase-pooler
     restart: unless-stopped
     env_file:
-      - .env.supabase-pooler
+      # required: false — на свежем клоне файла нет; без него compose up
+      # падал «env file not found» ещё до создания контейнеров. Все критичные
+      # переменные пула задаются в environment ниже; шаблон —
+      # .env.supabase-pooler.example (скопировать при тонкой настройке).
+      - path: .env.supabase-pooler
+        required: false
     environment:
       PORT: 4000
       POSTGRES_HOST: supabase-db
@@ -703,7 +721,6 @@ services:
       DATABASE_URL: ecto://supabase_admin:${POSTGRES_PASSWORD}@supabase-db:5432/_supabase
       CLUSTER_POSTGRES: "true"
       SECRET_KEY_BASE: ${SECRET_KEY_BASE:?SECRET_KEY_BASE required}
-      VAULT_ENC_KEY: ${VAULT_ENC_KEY:?VAULT_ENC_KEY required}
       API_JWT_SECRET: ${JWT_SECRET:?JWT_SECRET required}
       METRICS_JWT_SECRET: ${JWT_SECRET:?JWT_SECRET required}
       REGION: local
@@ -712,7 +729,7 @@ services:
       POOLER_DEFAULT_POOL_SIZE: ${POOLER_DEFAULT_POOL_SIZE:-20}
       POOLER_MAX_CLIENT_CONN: ${POOLER_MAX_CLIENT_CONN:-200}
       POOLER_POOL_MODE: transaction
-      DB_POOL_SIZE: ${POOLER_DB_POOL_SIZE:-20}
+      DB_POOL_SIZE: ${POOLER_DB_POOL_SIZE:-5}
     command:
       - /bin/sh
       - -c

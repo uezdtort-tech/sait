@@ -7,6 +7,11 @@ import { usePublishedBrand } from "@/hooks/use-published-cms";
 import { isExternalCmsHref, cmsInternalNav } from "@/hooks/use-published-cms";
 import { Cake, Mail, Phone, MapPin, Sparkles, Send } from "lucide-react";
 import type { ViewKey } from "@/lib/types";
+// SEO-аудит 2026-12-16 (#5): колонки футера были <button onClick> — в HTML
+// не было ни одной <a href> на разделы. SmartNavLink рендерит настоящий
+// <a href="/catalog"> (краулер идёт по ссылке), перехватывая обычный клик
+// для SPA-перехода без перезагрузки.
+import { SmartNavLink } from "@/components/layout/smart-nav-link";
 
 const FOOTER_COLUMNS: {
   title: string;
@@ -172,12 +177,16 @@ export function Footer() {
               <ul className="space-y-2.5">
                 {col.links.map((link) => (
                   <li key={link.label}>
-                    <button
-                      onClick={() => link.view && navigate(link.view)}
-                      className="footer-link text-sm text-left"
-                    >
-                      {link.label}
-                    </button>
+                    {link.view ? (
+                      <SmartNavLink
+                        view={link.view}
+                        className="footer-link text-sm text-left"
+                      >
+                        {link.label}
+                      </SmartNavLink>
+                    ) : (
+                      <span className="footer-link text-sm">{link.label}</span>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -234,11 +243,14 @@ export function Footer() {
             {siteConfig.inn && ` ИНН ${siteConfig.inn}.`}
           </div>
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
-            <button onClick={() => navigate("legal", { legal: "privacy" })} className="footer-link">Политика конфиденциальности</button>
-            <button onClick={() => navigate("legal", { legal: "terms" })} className="footer-link">Пользовательское соглашение</button>
-            <button onClick={() => navigate("legal", { legal: "offer" })} className="footer-link">Договор-оферта</button>
-            <button onClick={() => navigate("legal", { legal: "consent" })} className="footer-link">Согласие на обработку ПД</button>
-            <button onClick={() => navigate("legal", { legal: "cookies" })} className="footer-link">Cookies</button>
+            {/* SEO-аудит 2026-12-16 (#5): правовые документы — настоящие ссылки
+                на /about?legal=<doc> (about-маршрут передаёт searchParams в
+                RouteFallback, view "legal" открывает нужный документ). */}
+            <SmartNavLink view="legal" params={{ legal: "privacy" }} className="footer-link">Политика конфиденциальности</SmartNavLink>
+            <SmartNavLink view="legal" params={{ legal: "terms" }} className="footer-link">Пользовательское соглашение</SmartNavLink>
+            <SmartNavLink view="legal" params={{ legal: "offer" }} className="footer-link">Договор-оферта</SmartNavLink>
+            <SmartNavLink view="legal" params={{ legal: "consent" }} className="footer-link">Согласие на обработку ПД</SmartNavLink>
+            <SmartNavLink view="legal" params={{ legal: "cookies" }} className="footer-link">Cookies</SmartNavLink>
           </div>
         </div>
       </div>

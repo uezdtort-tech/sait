@@ -88,6 +88,15 @@ const GTM_ID = process.env.NEXT_PUBLIC_GTM_ID || "GTM-NBFSHZG5";
 // VK Pixel (ретаргетинг) (указание владельца, 2026-12).
 const VK_PIXEL_ID = process.env.NEXT_PUBLIC_VK_PIXEL_ID || "882408489";
 
+// SEO-аудит conditera.ru (2026-12-16): title/description главной и дефолты
+// для всех страниц. Тексты синхронизированы с src/lib/seo-pages.ts (ключ ""
+// — главная): #2/#3 — до фикса этот же title/description отдавался на КАЖДОЙ
+// странице; #6 — description теперь развёрнут и != title (CTA + преимущества).
+// Дефолт layout'а видят только маршруты без собственного metadata.
+const SEO_HOME = `${siteConfig.name} — торты и десерты от частных кондитеров России`;
+const SEO_HOME_DESCRIPTION =
+  "Закажите домашние торты и десерты у проверенных частных кондитеров по всей России. Конструктор тортов, безопасные платежи с эскроу, доставка в ваш город — заходите и выбирайте!";
+
 export const metadata: Metadata = {
   // SEO: единый источник абсолютного URL — src/lib/app-url.ts.
   // Аудит 2026-11-28 (#2): env-переменная имела приоритет над prod-защитой,
@@ -95,36 +104,47 @@ export const metadata: Metadata = {
   // Теперь: env → если нет, prod = https://conditera.ru, dev = localhost.
   metadataBase: new URL(APP_URL),
   manifest: "/manifest.webmanifest",
-  title: `${siteConfig.name} — от торта до сладкого стола`,
-  description: siteConfig.description,
+  title: SEO_HOME,
+  description: SEO_HOME_DESCRIPTION,
   keywords: [
     siteConfig.name,
     "маркетплейс тортов",
+    "частные кондитеры",
     "домашние кондитеры",
     "конструктор тортов",
+    "заказать торт онлайн",
     "заказ торта",
     "десерты на заказ",
+    "торт на заказ с доставкой",
   ],
   authors: [{ name: siteConfig.name }],
   robots: { index: true, follow: true },
   alternates: {
     canonical: "/",
+    // Аудит #7 (hreflang): сайт русскоязычный, ориентирован на Россию.
+    // Наследуется всеми страницами, переопределяется в pageMetadata().
+    languages: {
+      "ru-RU": "/",
+      ru: "/",
+      "x-default": "/",
+    },
   },
   icons: {
     icon: "/favicon.png",
     apple: "/favicon.png",
   },
   openGraph: {
-    title: siteConfig.name,
-    description: siteConfig.description,
+    title: SEO_HOME,
+    description: SEO_HOME_DESCRIPTION,
     siteName: siteConfig.name,
     type: "website",
+    url: "/",
     images: ["/logo.png"],
   },
   twitter: {
     card: "summary_large_image",
-    title: siteConfig.name,
-    description: siteConfig.description,
+    title: SEO_HOME,
+    description: SEO_HOME_DESCRIPTION,
     images: ["/logo.png"],
   },
 };

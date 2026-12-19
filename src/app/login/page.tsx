@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getSupabaseServer } from "@/lib/supabase/server";
 import { verifyAccessToken } from "@/lib/auth";
 import { SESSION_COOKIE } from "@/lib/session-cookies";
+import { pageMetadata } from "@/lib/seo-pages";
 
 /**
  * /login — страница входа (server component).
@@ -12,6 +13,9 @@ import { SESSION_COOKIE } from "@/lib/session-cookies";
  * затем легаси Supabase GoTrue-сессия.
  * Иначе → показывает единую клиентскую AuthModal (как на главной).
  */
+
+// Приватная страница: robots noindex (SEO-аудит 2026-12-16).
+export const metadata = pageMetadata("login");
 
 export default async function LoginPage({
   searchParams,

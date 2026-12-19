@@ -106,8 +106,17 @@ conditera.ru {
         # ===== Маршрутизация Supabase и API приложения =====
         # NEXT_PUBLIC_SUPABASE_URL=https://conditera.ru/api.
         # Supabase JS обращается к /api/auth/v1, /api/rest/v1,
-        # /api/realtime/v1 и /api/storage/v1. Снимаем префикс /api
-        # и передаём запросы в Kong.
+        # /api/realtime/v1 и /api/storage/v1. Снимаем префикс /api и
+        # разводим потоки (прод-инцидент 2026-12-16, отчёт владельца):
+        #   • /auth/v1/* → GoTrue НАПРЯМУЮ (conditera-supabase-auth:9999).
+        #     Раньше всё шло на PostgREST (sait-supabase-rest-1:3000), который
+        #     не обрабатывает /auth/v1/* → 503/«неверный state» на OAuth.
+        #   • /rest|realtime|storage/v1/* → Kong (conditera-supabase-kong:8000),
+        #     он маршрутизирует по сервисам и несёт rate-limit/key-auth.
+        # Имена = container_name из docker-compose(.supabase).yml — проверены
+        # на проде 2026-12-16 (service-алиасы supabase-kong/supabase-auth
+        # тоже резолвятся в conditera-net, но используем имена, проверенные
+        # владельцем на месте установки).
         @supabase_auth path /api/auth/v1/*
         handle @supabase_auth {
                 uri strip_prefix /api

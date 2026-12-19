@@ -1,0 +1,6 @@
+# RFC 9116 — security.txt «Уездного кондитера» (SEO-аудит 2026-12-19, #8).
+# Канал для сообщений об уязвимостях: почта поддержки (мониторится ежедневно).
+Contact: mailto:support@conditera.ru
+Expires: 2027-06-30T00:00:00Z
+Preferred-Languages: ru, en
+Canonical: https://conditera.ru/.well-known/security.txt

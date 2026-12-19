@@ -20,6 +20,8 @@ import { RecentlyViewed } from "@/components/ui/enhanced-components";
 import { AnimatedCounter, GlassCard, FloatWrapper, GradientBorderCard } from "@/components/ui/modern-effects";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Reveal } from "@/components/ui/reveal";
+// SEO-аудит 2026-12-16 (#5): настоящие <a href> для перелинковки разделов
+import { SmartNavLink } from "@/components/layout/smart-nav-link";
 import { CATEGORIES } from "@/lib/mock-data";
 import {
   useCatalogCategories,
@@ -295,11 +297,14 @@ export function HomePage() {
                   {cmsHero.title}
                 </h1>
               ) : (
+                // SEO-аудит 2026-12-16 (#1): H1 с главным ключом — бренд +
+                // «частные кондитеры» + гео «по всей России» (текст совпадает
+                // с <title> главной в src/lib/seo-pages.ts и layout.tsx).
                 <h1 className="font-display text-4xl sm:text-5xl lg:text-[4.5rem] leading-[1.1] tracking-tight">
-                  Торты и десерты
+                  Уездный кондитер — торты и десерты
                   <br />
-                  <span className="marker-highlight">от уездных</span>{" "}
-                  <span className="text-gradient">кондитеров</span>
+                  <span className="marker-highlight">от частных</span>{" "}
+                  <span className="text-gradient">кондитеров</span> по всей России
                 </h1>
               )}
 
@@ -321,14 +326,24 @@ export function HomePage() {
               <AiSmartSearch variant="hero" />
 
               <div className="flex flex-wrap gap-3 justify-center lg:justify-start">
-                {/* Design Revamp V1: главный CTA — переход в каталог */}
+                {/* Design Revamp V1: главный CTA — переход в каталог.
+                    SEO-аудит 2026-12-16 (#5): была <button onClick> — теперь
+                    настоящая <a href="/catalog"> (SPA-поведение сохранено). */}
                 <Button
                   size="lg"
-                  onClick={() => navigate("catalog")}
                   className="btn-primary-gradient"
+                  asChild
                 >
-                  Смотреть каталог
-                  <ArrowRight className="h-4 w-4 ml-2" />
+                  <a
+                    href="/catalog"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigate("catalog");
+                    }}
+                  >
+                    Смотреть каталог
+                    <ArrowRight className="h-4 w-4 ml-2" />
+                  </a>
                 </Button>
                 {/* ZV31-001: CTA из CMS (hero_cta_label + hero_cta_href) */}
                 {cmsCta && (
@@ -341,13 +356,22 @@ export function HomePage() {
                     {cmsCta.label}
                   </Button>
                 )}
+                {/* SEO-аудит 2026-12-16 (#5): настоящая ссылка на конструктор */}
                 <Button
                   size="lg"
-                  onClick={() => navigate("cake-builder")}
                   className="btn-3d-light"
+                  asChild
                 >
-                  <Cake className="h-4 w-4 mr-2" />
-                  Собрать торт в конструкторе
+                  <a
+                    href="/cake-builder"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigate("cake-builder");
+                    }}
+                  >
+                    <Cake className="h-4 w-4 mr-2" />
+                    Собрать торт в конструкторе
+                  </a>
                 </Button>
                 <AICakeFinderButton />
                 <Button
@@ -1377,13 +1401,22 @@ export function HomePage() {
                 >
                   {cmsCtaPanel?.linkText ?? "Стать кондитером"}
                 </Button>
+                {/* SEO-аудит 2026-12-16 (#5): настоящая ссылка на раздел «Кондитерам» */}
                 <Button
                   size="lg"
                   variant="outline"
-                  onClick={() => navigate("for-confectioners")}
                   className="border-white/30 bg-white/5 text-white hover:bg-white/15 hover:text-white"
+                  asChild
                 >
-                  Узнать о тарифах
+                  <a
+                    href="/for-confectioners"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigate("for-confectioners");
+                    }}
+                  >
+                    Узнать о тарифах
+                  </a>
                 </Button>
               </div>
             </div>
@@ -1420,6 +1453,51 @@ export function HomePage() {
           </div>
         </div>
       </section>
+      </Reveal>
+
+      {/* ===== SEO-аудит 2026-12-16 (#5): ВНУТРЕННИЕ ССЫЛКИ НА РАЗДЕЛЫ =====
+          Раньше навигация главной состояла из <button onClick> — в SSR-HTML
+          не было ни одной <a href> на разделы, краулер не мог пройти
+          перелинковку (шапка/футер — те же кнопки). Блок реальных ссылок на
+          ключевые разделы: каталог, кондитеры, конструктор, акции, рецепты,
+          блог (рекомендации аудита) + остальные публичные разделы. */}
+      <Reveal>
+        <section aria-label="Разделы платформы" className="container mx-auto px-4 pb-6">
+          <h2 className="font-display text-2xl sm:text-3xl mb-6">Разделы платформы</h2>
+          <nav className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+            {[
+              { label: "Каталог тортов", view: "catalog" },
+              { label: "Частные кондитеры", view: "confectioners" },
+              { label: "Конструктор тортов", view: "cake-builder" },
+              { label: "Акции и скидки", view: "promotions" },
+              { label: "Рецепты", view: "recipes" },
+              { label: "Блог", view: "blog" },
+              { label: "Готовые изделия", view: "ready-made" },
+              { label: "Корпоративам", view: "corporate-events" },
+              { label: "Магазин декора", view: "decor-shop" },
+              { label: "Площадки для праздников", view: "venues" },
+              { label: "Кондитерские услуги", view: "services-shop" },
+              { label: "Поставщикам (B2B)", view: "supplier-shop" },
+              { label: "Подарочные сертификаты", view: "gift-certificates" },
+              { label: "Тендеры на торты", view: "tenders" },
+              { label: "Кондитерам", view: "for-confectioners" },
+              { label: "Отзывы", view: "reviews" },
+              { label: "О платформе", view: "about" },
+              { label: "Помощь и FAQ", view: "faq" },
+              { label: "Контакты", view: "contacts" },
+              { label: "Telegram-бот", view: "telegram-bot" },
+            ].map((l) => (
+              <SmartNavLink
+                key={l.view}
+                view={l.view}
+                className="group flex items-center justify-between rounded-xl border border-border bg-card px-4 py-3 text-sm font-medium transition-colors hover:border-primary/40 hover:bg-accent/40 hover:text-primary"
+              >
+                <span>{l.label}</span>
+                <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" aria-hidden="true" />
+              </SmartNavLink>
+            ))}
+          </nav>
+        </section>
       </Reveal>
 
       {/* P2.2: анкета «Помочь выбрать» — короткий вопросник, подбор детерминированный */}
