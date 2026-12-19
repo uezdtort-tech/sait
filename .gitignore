@@ -112,3 +112,14 @@ __pycache__/
 
 # Supabase CLI local state
 supabase/.temp/
+
+# Секреты и временные артефакты аудита (не коммитить):
+/docker-compose.override.yml
+/.zscripts/generated-keys.txt
+/.zscripts/update-keys.py
+/.zscripts/gen-jwt-keys.js
+/.zscripts/test-conn.js
+/.zscripts/fix_password.sql
+/.zscripts/reset-pw.sql
+/.zscripts/fix-pg-password.sql
+*.pids

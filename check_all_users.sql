@@ -1,0 +1,1 @@
+SELECT id, email, name, loyalty_level FROM public.profiles ORDER BY email;

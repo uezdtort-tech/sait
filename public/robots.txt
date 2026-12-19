@@ -1,0 +1,11 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://conditera.ru/sitemap.xml
+
+# Block internal/admin paths
+Disallow: /api/
+Disallow: /dashboard/
+Disallow: /auth/
+Disallow: /checkout/
+Disallow: /cart/

@@ -1,0 +1,1 @@
+docker cp supabase/migrations/0004_cake_builder_chat.sql conditera-supabase-db:/tmp/

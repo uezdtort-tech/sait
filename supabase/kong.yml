@@ -25,6 +25,24 @@ services:
   - name: auth-v1
     url: http://172.18.0.6:9999
     routes:
+      # Brute-force защита — только на чувствительных путях.
+      # /auth/v1/health и /auth/v1/user остаются без лимита: иначе health-мониторинг
+      # сам выжигает квоту и GoTrue начинает отдавать 429 (см. аудит 2026-12-18).
+      - name: auth-v1-sensitive
+        strip_path: true
+        paths:
+          - /auth/v1/token
+          - /auth/v1/signup
+          - /auth/v1/recover
+          - /auth/v1/verify
+        plugins:
+          - name: rate-limiting
+            config:
+              minute: 30
+              hour: 500
+              policy: local
+              fault_tolerant: true
+              hide_client_headers: false
       - name: auth-v1-all
         strip_path: true
         paths:
@@ -113,7 +131,7 @@ services:
           key_names: [apikey]
           hide_credentials: false
 
-  # ===== postgres-meta =====
+  # ===== [REDACTED]-meta =====
   - name: meta
     url: http://172.18.0.13:8080
     routes:
@@ -169,11 +187,3 @@ plugins:
       hide_groups_header: true
 
   # Rate limiting для auth — защита от brute force
-  - name: rate-limiting
-    service: auth-v1
-    config:
-      minute: 30
-      hour: 500
-      policy: local
-      fault_tolerant: true
-      hide_client_headers: false

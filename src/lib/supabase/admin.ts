@@ -68,6 +68,33 @@ export const supabaseAdmin = createClient(
   }
 );
 
+// ===== GoTrue Auth Admin клиент — отдельный URL, т.к. GoTrue и PostgREST — разные сервисы =====
+// Используется для auth.admin.* операций: createUser, generateLink, verifyOtp
+// SUPABASE_AUTH_URL должен указывать на GoTrue (conditera-supabase-auth:9999)
+const authUrl = process.env.SUPABASE_AUTH_URL;
+const _isAuthStub = !authUrl || !serviceRoleKey;
+if (_isAuthStub && process.env.NODE_ENV === "production" && !isBuildPhase) {
+  console.warn(
+    "[supabase/admin] SUPABASE_AUTH_URL not set. Auth admin operations will fail."
+  );
+}
+
+export const supabaseAdminAuth = createClient(
+  authUrl || "http://conditera-supabase-auth:9999",
+  serviceRoleKey || "stub-service-key",
+  {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+    global: {
+      headers: {
+        "X-Client-Info": "conditera-admin-auth/1.0",
+      },
+    },
+  }
+);
+
 /**
  * Проверить, сконфигурирован ли admin-клиент (есть ли env).
  * Если false — admin operations будут падать в runtime.
@@ -79,3 +106,4 @@ export function isAdminConfigured(): boolean {
 
 // Types helper
 export type SupabaseAdminClient = typeof supabaseAdmin;
+export type SupabaseAdminAuthClient = typeof supabaseAdminAuth;

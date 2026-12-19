@@ -60,6 +60,49 @@ conditera.ru {
                 remote_ip 127.0.0.1 ::1
         }
 
+        # ===== Внутренние Supabase API для серверных вызовов (admin, OAuth callback) =====
+        # Маршрутизирует /auth/v1/* в GoTrue, /rest/v1/* в PostgREST и т.д.
+        # Это нужно потому что supabaseAdmin использует один URL для всех операций.
+        handle /auth/v1/* {
+                reverse_proxy conditera-supabase-kong:8000 {
+                        transport http {
+                                read_timeout 60s
+                                write_timeout 60s
+                                dial_timeout 5s
+                        }
+                }
+        }
+
+        handle /rest/v1/* {
+                reverse_proxy web:3000 {
+                        transport http {
+                                read_timeout 60s
+                                write_timeout 60s
+                                dial_timeout 5s
+                        }
+                }
+        }
+
+        handle /realtime/v1/* {
+                reverse_proxy conditera-supabase-kong:8000 {
+                        transport http {
+                                read_timeout 60s
+                                write_timeout 60s
+                                dial_timeout 5s
+                        }
+                }
+        }
+
+        handle /storage/v1/* {
+                reverse_proxy conditera-supabase-kong:8000 {
+                        transport http {
+                                read_timeout 60s
+                                write_timeout 60s
+                                dial_timeout 5s
+                        }
+                }
+        }
+
         # ===== Маршрутизация Supabase и API приложения =====
         # NEXT_PUBLIC_SUPABASE_URL=https://conditera.ru/api.
         # Supabase JS обращается к /api/auth/v1, /api/rest/v1,
@@ -156,13 +199,40 @@ conditera.ru {
         # v4.6: та же политика доверенного X-Real-IP, что для web/chat —
         # n8n пишет client IP в логи/execution data; без перезаписи клиент
         # подделывал бы заголовок в журналах автоматизации.
-        handle /n8n/* {
+        # n8n static assets
+        handle /static/* {
                 reverse_proxy @loopback_peer n8n:5678 {
                         header_up X-Real-IP {header.CF-Connecting-IP}
+                        header_up Host n8n
                 }
                 reverse_proxy n8n:5678 {
                         header_up X-Real-IP {remote_host}
                         header_up -CF-Connecting-IP
+                        header_up Host n8n
+                }
+        }
+        handle /assets/* {
+                reverse_proxy @loopback_peer n8n:5678 {
+                        header_up X-Real-IP {header.CF-Connecting-IP}
+                        header_up Host n8n
+                }
+                reverse_proxy n8n:5678 {
+                        header_up X-Real-IP {remote_host}
+                        header_up -CF-Connecting-IP
+                        header_up Host n8n
+                }
+        }
+
+        handle /n8n/* {
+                uri strip_prefix /n8n
+                reverse_proxy @loopback_peer n8n:5678 {
+                        header_up X-Real-IP {header.CF-Connecting-IP}
+                        header_up Host n8n
+                }
+                reverse_proxy n8n:5678 {
+                        header_up X-Real-IP {remote_host}
+                        header_up -CF-Connecting-IP
+                        header_up Host n8n
                 }
         }
 

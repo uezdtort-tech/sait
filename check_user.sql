@@ -1,0 +1,1 @@
+SELECT id, email, confirmed_at, created_at FROM auth.users WHERE email='test@test.ru';

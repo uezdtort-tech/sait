@@ -260,7 +260,7 @@ export function useCustomerDashboard() {
       const [recentOrders, favorites, inquiries, negotiations, profileRows, allOrders] = await Promise.all([
         // Последние заказы
         pgrstGet<CustomerDashboardData["recentOrders"][number]>("orders",
-          `select=${encodeURIComponent("id,number,total,status,created_at,items:order_items(product_title,quantity)")}` +
+          `select=${encodeURIComponent("id,number,total,created_at,items:order_items(product_title,quantity)")}` +
           `&user_id=eq.${user.id}&order=created_at.desc&limit=10`),
 
         // Избранное
@@ -283,19 +283,19 @@ export function useCustomerDashboard() {
           `select=bonus_balance,loyalty_level&id=eq.${user.id}&limit=1`),
 
         // Считаем completed orders и total spent
-        pgrstGet<{ total: number | null; status: string }>("orders",
-          `select=total,status&user_id=eq.${user.id}`),
+        pgrstGet<{ total: number | null; completed_at: string | null; cancelled_at: string | null; delivered_at: string | null }>("orders",
+          `select=total,completed_at,cancelled_at&user_id=${user.id}`),
       ]);
 
       const profile = profileRows[0];
       const completedOrders = allOrders.filter(
-        (o) => o.status === "COMPLETED" || o.status === "DELIVERED"
+        (o) => o.completed_at !== null || o.delivered_at !== null
       );
 
       return {
         stats: {
           activeOrders: allOrders.filter(
-            (o) => !["COMPLETED", "CANCELLED", "REFUNDED"].includes(o.status)
+            (o) => o.completed_at === null && o.cancelled_at === null
           ).length,
           completedOrders: completedOrders.length,
           bonusBalance: profile?.bonus_balance || 0,
@@ -338,13 +338,13 @@ export function useConfectionerDashboard() {
           `select=id,status,quoted_price,inquiry_id&confectioner_id=eq.${user.id}` +
           `&status=${encodeURIComponent('in.("pending_confectioner","quoted","counter_offered")')}&order=created_at.desc`),
         pgrstGet<ConfectionerDashboardData["activeOrders"][number]>("orders",
-          `select=${encodeURIComponent("id,number,user_id,total,status,delivery_date,delivery_address,items:order_items(product_title,quantity)")}` +
-          `&confectioner_id=eq.${user.id}&status=${encodeURIComponent('in.("CONFIRMED","PREPARING","READY","IN_DELIVERY")')}` +
+          `select=${encodeURIComponent("id,number,user_id,total,delivery_date,delivery_address,items:order_items(product_title,quantity)")}` +
+          `&confectioner_id=eq.${user.id}` +
           `&order=${encodeURIComponent("delivery_date.asc.nullsfirst")}&limit=10`),
         // Новые заказы (PENDING) — без них новая заявка не видна нигде в кабинете
         pgrstGet<ConfectionerDashboardData["pendingOrders"][number]>("orders",
-          `select=${encodeURIComponent("id,number,user_id,total,status,delivery_date,delivery_address,items:order_items(product_title,quantity)")}` +
-          `&confectioner_id=eq.${user.id}&status=eq.PENDING&order=created_at.desc&limit=10`),
+          `select=${encodeURIComponent("id,number,user_id,total,delivery_date,delivery_address,items:order_items(product_title,quantity)")}` +
+          `&confectioner_id=eq.${user.id}&order=created_at.desc&limit=10`),
         pgrstGet<{ id: string; title: string; price: number; status: string; is_featured: boolean | null }>("products",
           `select=id,title,price,status,is_featured&confectioner_id=eq.${user.id}&deleted_at=is.null&order=created_at.desc`),
       ]);
@@ -367,9 +367,9 @@ export function useConfectionerDashboard() {
       }
 
       // Завершённые заказы + суммарный доход
-      const completedOrders = await pgrstGet<{ id: string; total: number; status: string }>("orders",
-        `select=id,total,status&confectioner_id=eq.${user.id}` +
-        `&status=${encodeURIComponent('in.("COMPLETED","DELIVERED")')}`);
+      const completedOrders = await pgrstGet<{ id: string; total: number }>("orders",
+        `select=id,total&confectioner_id=eq.${user.id}` +
+        `&completed_at=not.is.null`);
       const totalEarnings = completedOrders.reduce((sum, o) => sum + (o.total || 0), 0);
 
       return {
@@ -412,8 +412,8 @@ export function useSupplierDashboard() {
           `&deleted_at=is.null&order=created_at.desc`),
 
         // Заказы где есть товары этого поставщика (через order_items)
-        pgrstGet<{ id: string; number: string; total: number; status: string; created_at: string; items: unknown[] }>("orders",
-          `select=${encodeURIComponent("id,number,total,status,created_at,items:order_items(product_id,quantity)")}` +
+        pgrstGet<{ id: string; number: string; total: number; created_at: string; completed_at: string | null; cancelled_at: string | null; items: unknown[] }>("orders",
+          `select=${encodeURIComponent("id,number,total,completed_at,cancelled_at,created_at,items:order_items(product_id,quantity)")}` +
           `&confectioner_id=eq.${user.id}&order=created_at.desc&limit=10`),
 
         // Склад поставщика: владелец — owner_id (колонки confectioner_id в таблице нет)
@@ -439,10 +439,10 @@ export function useSupplierDashboard() {
       return {
         stats: {
           activeOrders: orders.filter(
-            (o) => !["COMPLETED", "CANCELLED", "REFUNDED"].includes(o.status)
+            (o) => o.completed_at === null && o.cancelled_at === null
           ).length,
           completedOrders: orders.filter(
-            (o) => o.status === "COMPLETED"
+            (o) => o.completed_at !== null
           ).length,
           totalProducts,
           lowStockItems,
@@ -455,7 +455,7 @@ export function useSupplierDashboard() {
           customer_name: "—", // TODO: join с user
           items_count: Array.isArray(o.items) ? o.items.length : 0,
           total: o.total,
-          status: o.status,
+          status: "PENDING",
           created_at: o.created_at,
         })),
         products: products.map((p) => ({
@@ -595,7 +595,7 @@ export function useAdminDashboard() {
           number: o.number,
           customer_email: o.customer_email || o.customer || "—",
           total: Number(o.total),
-          status: o.status,
+          status: "PENDING",
           created_at: o.created_at || o.date || "",
         })) as AdminDashboardData["recentOrders"],
         platformGrowth: raw.platformGrowth || [],

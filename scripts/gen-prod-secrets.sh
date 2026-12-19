@@ -68,7 +68,7 @@ command -v tr >/dev/null 2>&1 || die "tr не найден"
 
 # --- Генераторы (значения только в переменных, НЕ печатаются) ---------------
 gen_hex() { openssl rand -hex "$1"; }                       # $1 байт -> 2*$1 hex-символов
-gen_b64() { openssl rand -base64 "$1" | tr -d '\n'; }       # $1 байт -> base64
+gen_b64() { openssl rand -base64 "$1" | tr -d '\r\n'; }       # $1 байт -> base64
 
 gen_alnum() {
   # Пароль из A-Za-z0-9 (безопасен в URL и YAML; минимум $1 символов)
